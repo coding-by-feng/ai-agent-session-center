@@ -1,6 +1,6 @@
 /**
- * Synthetic UI acceptance for RESOURCES (Nov 13 2026: Library · Projects · Machines, the Library's
- * Checks view and the ☁ Cloud account dialog; AASC-63 Projects). Cloud sync's UI (AASC-62: the sync
+ * Synthetic UI acceptance for RESOURCES (Nov 13 2026: Library · Projects, the Library's
+ * Checks view; AASC-63 Projects). Cloud sync's UI (AASC-62: the sync
  * list, cloud state on Library rows, Save to cloud, the bulk bar) was removed, and this gate checks
  * an old link to it lands on the Library with no sync reads. No server/index.ts, hooks, real resources, Git, backend or
  * user browser: the real React views run against fixture APIs. Explicit-only:

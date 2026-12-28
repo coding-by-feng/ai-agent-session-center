@@ -25,7 +25,7 @@ describe('edition', () => {
 
   it('keeps the mandatory top tabs and settings, and nothing else', () => {
     expect([...LITE_NAV_ROUTES]).toEqual(['/', '/history']);
-    expect([...LITE_SETTINGS_TABS]).toEqual(['appearance', 'sound', 'translation']);
+    expect([...LITE_SETTINGS_TABS]).toEqual(['account', 'appearance', 'sound', 'translation']);
   });
 });
 

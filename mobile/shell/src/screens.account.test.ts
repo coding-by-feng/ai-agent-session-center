@@ -248,7 +248,7 @@ describe('Your computers with an account', () => {
     t.mac.setAccountEnroll(false);
     click(t.root, 'Connect to Kason-MBP');
     await until(t.root, () => t.root.querySelector('[role="alert"]') !== null);
-    expect(t.root.querySelector('[role="alert"]')?.textContent).toContain('devices panel');
+    expect(t.root.querySelector('[role="alert"]')?.textContent).toContain('Settings → Account → This computer');
     expect(heading(t.root)).toBe('Your computers');
   });
 

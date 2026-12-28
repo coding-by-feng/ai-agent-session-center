@@ -101,7 +101,7 @@ describe('computer_list', () => {
     ]);
     expect(data.computers[0]).toMatchObject({ sharedSessions: 2, needsYou: 1, notShared: 2 });
     expect(result.summary).toContain('3 other computers, 1 letting');
-    expect(result.summary).toContain('Its centrals can read shared sessions');
+    expect(result.summary).toContain('set "Its centrals can" to "Watch shared sessions"');
     expect(result.summary).toContain('"MacBook Pro"');
     // The removed computer is not asked.
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
@@ -183,7 +183,7 @@ describe('computer_session_get', () => {
   it('turns a computer that has not allowed this into DENIED, with the way to allow it', async () => {
     const err = await runRefused('computer_session_get', { computer: 'macmini', id: 'abcdef' }, makeCtx().ctx);
     expect(err.code).toBe('DENIED');
-    expect(err.message).toContain('Its centrals can read shared sessions');
+    expect(err.message).toContain('set "Its centrals can" to "Watch shared sessions"');
   });
 
   it('refuses an id the other computer would not accept, before asking it', async () => {
@@ -235,7 +235,7 @@ describe('computer_session_ask and computer_ask_wait', () => {
     answers = { [`${AIR}/sessions/air-sess-1/ask`]: () => json(403, { success: false, error: 'not-allowed' }) };
     err = await runRefused('computer_session_ask', { computer: 'macbook-air', id: 'air-sess-1', text: 'status?' }, makeCtx().ctx);
     expect(err.code).toBe('DENIED');
-    expect(err.message).toMatch(/ask them questions/);
+    expect(err.message).toMatch(/send prompts and commands/);
   });
 
   it('is refused to a room central', async () => {
@@ -292,7 +292,7 @@ describe('computer_session_act', () => {
     answers = { [`${AIR}/sessions/air-sess-1/act`]: () => json(403, { success: false, error: 'not-allowed' }) };
     const err = await runRefused('computer_session_act', { computer: 'macbook-air', id: 'air-sess-1', action: 'interrupt' }, makeCtx().ctx);
     expect(err.code).toBe('DENIED');
-    expect(err.message).toMatch(/act on their sessions/);
+    expect(err.message).toMatch(/pin, rename, queue, answer/);
     fetchMock.mockClear();
     const room = await runRefused('computer_session_act', { computer: 'macbook-air', id: 'air-sess-1', action: 'interrupt' }, makeCtx({ central: makeCentral('room', 'room-1') }).ctx);
     expect(room.code).toBe('NOT_IN_SCOPE');

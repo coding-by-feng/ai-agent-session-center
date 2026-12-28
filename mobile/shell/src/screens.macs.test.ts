@@ -199,7 +199,7 @@ describe('Your computers', () => {
       await until(t.root, () => row(t, 1).textContent?.includes('still lists this phone') ?? false);
       expect(t.vault.size).toBe(2); // nothing forgotten yet
       click(t.root, 'Remove anyway');
-      await until(t.root, () => t.root.textContent?.includes('Revoke it in the Mac’s devices panel too.') ?? false);
+      await until(t.root, () => t.root.textContent?.includes('Remove it on the Mac too: Settings → Account.') ?? false);
       expect(rowsText(t)).toEqual(['Kason-MBP']);
     });
 
@@ -331,7 +331,7 @@ describe('Mac settings', () => {
     expect(t.vault.size).toBe(2); // nothing forgotten yet
     click(t.root, 'Remove anyway');
     await until(t.root, () => heading(t.root) === 'Your computers');
-    expect(t.root.textContent).toContain('Revoke it in the Mac’s devices panel too.');
+    expect(t.root.textContent).toContain('Remove it on the Mac too: Settings → Account.');
     expect((await loadMacs(t.deps.store)).map((m) => m.name)).toEqual(['Studio']);
   });
 });

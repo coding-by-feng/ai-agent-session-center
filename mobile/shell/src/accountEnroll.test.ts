@@ -139,7 +139,7 @@ describe('enrollViaAccount', () => {
     const { t, listed } = await signedIn({ mac: { reachable: [TAILNET, LAN] }, discovery: bonjour(LAN) });
     t.mac.setAccountEnroll(false);
     const out = await enrollViaAccount(t.deps, [], listed[0], { phoneName: 'Pixel' });
-    expect(message(out)).toMatch(/devices panel/);
+    expect(message(out)).toMatch(/Settings → Account → This computer/);
     expect(enrollCalls(t)).toHaveLength(2);
     expectNothingSaved(t);
   });
