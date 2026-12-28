@@ -75,6 +75,11 @@ export interface DevicePresence {
   /** True when the device connected over loopback (the Electron app or a local browser). */
   isLocal: boolean;
   /**
+   * Its newest connection came with a pairing's own sign-in (Dec 28 2026). The User Center lists such a device by its
+   * pairing; one without it signed in with the dashboard password and is listed by this presence alone.
+   */
+  paired: boolean;
+  /**
    * Every open connection is a terminal client (`aasc`, role=cli): never the workspace writer and
    * never the restore owner (D10). One dashboard connection under the id keeps it a candidate.
    */
@@ -175,9 +180,12 @@ export function registerClient(args: {
   isLocal?: boolean;
   /** Declared by the client (clientRole.ts): a terminal client, not a dashboard. */
   cli?: boolean;
+  /** Signed in as a paired phone or computer, not with the dashboard password. */
+  paired?: boolean;
 }): DevicePresence {
   const isLocal = args.isLocal ?? isLoopbackAddress(args.address);
   const cli = args.cli === true;
+  const paired = args.paired === true;
   const clientId = args.clientId;
   const label = sanitizeDeviceLabel(args.label);
   const at = now();
@@ -190,6 +198,7 @@ export function registerClient(args: {
       label,
       address: args.address,
       isLocal,
+      paired,
       cli: existing.cliConnections + (cli ? 1 : 0) === existing.connections + 1,
       connections: existing.connections + 1,
       cliConnections: existing.cliConnections + (cli ? 1 : 0),
@@ -204,6 +213,7 @@ export function registerClient(args: {
     label,
     address: args.address,
     isLocal,
+    paired,
     cli,
     connections: 1,
     cliConnections: cli ? 1 : 0,

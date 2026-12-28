@@ -297,6 +297,7 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
       address: identity?.address ?? '',
       isLocal: client._isLocal,
       cli: client._cli,
+      paired: client._pairedId != null,
     });
   }
   log.info('ws', `Client connected (total: ${clients.size})`);

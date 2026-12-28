@@ -29,6 +29,8 @@ export interface PairedPhone {
   origin?: 'code' | 'account';
   /** The AASC Cloud account an `account` device enrolled through. */
   accountEmail?: string | null;
+  /** The AASC Cloud device an `account` pairing is (Dec 28 2026): joins it to the account's own list. Never shown. */
+  accountDeviceId?: string | null;
   /** Full control (Dec 24 2026), phones only; absent from an older server and for a computer. */
   fullControl?: boolean;
   /** This computer's list of what the phone did with it has something in it. */

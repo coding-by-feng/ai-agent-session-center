@@ -493,8 +493,12 @@ export function createMobileRouter(deps: MobileRouterDeps): Router {
   const devicesWithOnline = () => {
     const isPhoneOnline = deps.isPhoneOnline ?? (() => false);
     const isComputerOnline = deps.isComputerOnline ?? (() => false);
+    // Dec 28 2026: which AASC Cloud device each account pairing is, so the User Center shows one device as one row.
+    // Only this route says it (this computer's own signed-in page); `list()` itself stays without it.
+    const accountIds = new Map(deps.deviceAuth.accountDeviceRecords().map((r) => [r.id, r.backendDeviceId]));
     return deps.deviceAuth.list().map((d) => ({
       ...d,
+      accountDeviceId: accountIds.get(d.id) ?? null,
       online: d.platform === 'desktop' ? isComputerOnline(d.id) : isPhoneOnline(d.id),
       ...(deps.fullControl && d.platform !== 'desktop' 
         ? { fullControl: deps.fullControl.isOn(d.id), fullControlUsed: deps.fullControl.entriesOf(d.id).length > 0 }

@@ -66,7 +66,8 @@ export interface MobileDeviceRecord {
   accountEmail: string | null;
   /**
    * The phone's own backend device id an `account` device enrolled as (the redeem's phoneDeviceId): what an
-   * explicit Revoke or Unpair revokes on the backend and denies here (accountPhoneRevocation.ts). Never shown.
+   * explicit Revoke or Unpair revokes on the backend and denies here (accountPhoneRevocation.ts). Said only to this
+   * computer's own page (`accountDeviceId` on GET /api/mobile/devices), which joins its lists by it; never on screen.
    * For an `account` computer (plan 18) it is the client computer's backend device id (the redeem's
    * clientDeviceId): what a later request by the same client replaces, and what Revoke denies here
    * (accountComputerRemoval.ts). The column kept its name.

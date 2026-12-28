@@ -395,6 +395,12 @@ export const cloudApi = {
     request('/disconnect', 'POST', binding, {}, status, signal),
   revoke: (binding: CloudReviewBinding, signal?: AbortSignal) =>
     request('/revoke', 'POST', binding, {}, status, signal),
+  /**
+   * Signs this computer out of its account and forgets the connection here. `signedOut` false: it is forgotten here,
+   * but AASC Cloud couldn't be told, so the account still lists this computer.
+   */
+  signOut: (binding: CloudReviewBinding, signal?: AbortSignal) =>
+    request('/sign-out', 'POST', binding, {}, z.object({ status, signedOut: z.boolean() }).strict(), signal),
   // Remote access carries no account binding: it is this Mac's Tailscale and works with no cloud
   // connection. Its POSTs send `{}` because the server answers 415 to a write without a JSON body.
   remoteAccess: (signal?: AbortSignal) =>

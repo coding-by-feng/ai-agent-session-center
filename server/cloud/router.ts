@@ -5,6 +5,7 @@ import { CloudError, type CloudConnector } from './types.js';
 import type { GoogleSignIn } from './googleSignIn.js';
 import { z } from 'zod';
 import { exportCloudAccount } from './accountExport.js';
+import log from '../logger.js';
 /** Raw/decompressed cloud JSON cap. Mount BEFORE any global JSON parser. */
 export function cloudJsonParser(): import('express').RequestHandler {
   return json({ limit: '1mb' });
@@ -12,6 +13,26 @@ export function cloudJsonParser(): import('express').RequestHandler {
 
 /** The AASC Cloud backend the Connection form starts with; any other backend can still be typed. */
 export const DEFAULT_CLOUD_BACKEND_URL = 'https://api.aasc.work';
+
+/**
+ * Ends this computer's own device in AASC Cloud, then forgets the connection here. Forgetting happens even when the
+ * cloud couldn't be told, so signing out always works offline; the answer says which it was, because the account
+ * then still lists this computer. A device the account had already ended counts as signed out.
+ */
+async function signOutOfAccount(cloud: CloudConnector): Promise<boolean> {
+  let signedOut = cloud.status().state === 'revoked';
+  if (!signedOut) {
+    try {
+      await cloud.revokeDevice();
+      signedOut = true;
+    } catch (error) {
+      signedOut = cloud.status().state === 'revoked';
+      if (!signedOut) log.warn('cloud', `Signed out here only: ${error instanceof CloudError ? error.code : 'cloud_error'}`);
+    }
+  }
+  await cloud.disconnectCloud();
+  return signedOut;
+}
 
 /** Mount behind Resources' local gate and ordinary AASC authentication. */
 /** Sign in with Google (AASC-61): the Mac's pending sign-in and the loopback URL the backend returns to. */
@@ -138,6 +159,12 @@ export function createCloudRouter(
     if (cloud.status().connection) assertCloudBinding(cloud, bindingFromHeaders(req));
     await cloud.disconnectCloud();
     res.json({ success: true, data: cloud.status() });
+  });
+  // The User Center's "Sign out" (Dec 28 2026): out of the account in the cloud too, not only forgotten here.
+  router.post('/sign-out', async (req, res) => {
+    assertCloudBinding(cloud, bindingFromHeaders(req));
+    const signedOut = await signOutOfAccount(cloud);
+    res.json({ success: true, data: { status: cloud.status(), signedOut } });
   });
   router.post('/revoke', async (req, res) => {
     assertCloudBinding(cloud, bindingFromHeaders(req));

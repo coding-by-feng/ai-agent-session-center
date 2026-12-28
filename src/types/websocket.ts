@@ -166,6 +166,8 @@ export interface DevicePresence {
   address: string;
   /** True when connected over loopback — the desktop app or a local browser. */
   isLocal: boolean;
+  /** Signed in through a pairing (Dec 28 2026); absent from an older server. */
+  paired?: boolean;
   connections: number;
   connectedAt: number;
   lastSeenAt: number;

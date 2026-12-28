@@ -43,6 +43,7 @@ const createComputerSessionToken = vi.fn((deviceId: string) => `computer-session
 const onRevoked = vi.fn();
 const onSignedOut = vi.fn();
 const onRemovedByOwner = vi.fn();
+let deviceAuth: ReturnType<typeof createDeviceAuth>;
 /** Added to Date.now for deviceAuth and the router (the replaced-pairings rule reads days of quiet). */
 let skew = 0;
 /** What the notifier reports (Dec 24 2026). */
@@ -62,7 +63,7 @@ beforeEach(async () => {
   onRemovedByOwner.mockClear();
   skew = 0;
   pushStatus = null;
-  const deviceAuth = createDeviceAuth({ store: memoryStore(), onRevoked, onSignedOut, onRemovedByOwner, now: () => Date.now() + skew });
+  deviceAuth = createDeviceAuth({ store: memoryStore(), onRevoked, onSignedOut, onRemovedByOwner, now: () => Date.now() + skew });
   const app = express();
   app.use(express.json());
   app.use('/api/mobile', createMobileRouter({
@@ -305,6 +306,18 @@ describe('before the phone app ships (AASC-30)', () => {
     expect((await call('GET', '/devices')).body.data.pairingOffered).toBe(true);
     offered = false;
     expect((await call('GET', '/devices')).body.data.pairingOffered).toBe(false);
+  });
+
+  it('says which AASC Cloud device an account pairing is, and null for one made with a code', async () => {
+    const byCode = await pairedPhone();
+    const { device } = deviceAuth.enrollComputer({
+      label: 'Studio', accountEmail: 'owner@example.com', backendDeviceId: '00000000-0000-4000-8000-0000000000aa', approve: 'auto',
+    });
+    const rows = (await call('GET', '/devices')).body.data.devices as { id: string; accountDeviceId: string | null }[];
+    expect(rows.find((d) => d.id === device.id)?.accountDeviceId).toBe('00000000-0000-4000-8000-0000000000aa');
+    expect(rows.find((d) => d.id === byCode.deviceId)?.accountDeviceId).toBeNull();
+    // Every other caller of the list stays without it.
+    expect(JSON.stringify(deviceAuth.list())).not.toContain('0000000000aa');
   });
 
   it('phones paired before still list, get approved and revoked', async () => {

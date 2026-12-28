@@ -100,6 +100,17 @@ describe('getWorkspaceWriter with CLI clients', () => {
   });
 });
 
+describe('paired devices in the presence snapshot', () => {
+  it('says which device came through a pairing, by its newest connection', () => {
+    registerClient({ clientId: 'phone', label: 'iPhone', address: '192.168.1.9', isLocal: false, paired: true });
+    registerClient({ clientId: 'browser', label: 'Windows · Chrome', address: '192.168.1.8', isLocal: false });
+    const byId = () => Object.fromEntries(presenceSnapshot().devices.map((d) => [d.clientId, d.paired]));
+    expect(byId()).toEqual({ phone: true, browser: false });
+    registerClient({ clientId: 'browser', label: 'Windows · Chrome', address: '192.168.1.8', isLocal: false, paired: true });
+    expect(byId().browser).toBe(true);
+  });
+});
+
 describe('a dashboard on its own is unchanged', () => {
   it('local beats remote, then the oldest wins', () => {
     connect('phone', { isLocal: false });
