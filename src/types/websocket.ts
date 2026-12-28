@@ -234,6 +234,12 @@ export interface ChatGrewMessage {
   sessionId: string;
 }
 
+/** How many sessions are not shared with this device changed (Dec 29 2026): the snapshot's `hiddenCount`, kept true. */
+export interface HiddenCountMessage {
+  type: 'hidden_count';
+  hiddenCount: number;
+}
+
 /** An agenda task was added, changed or deleted (Dec 2026): the cue to re-read the list. */
 export interface AgendaUpdateMessage {
   type: 'agenda_update';
@@ -314,6 +320,7 @@ export type ServerMessage =
   | CliUpdateMessage
   | QueueSentMessage
   | ChatGrewMessage
+  | HiddenCountMessage
   | AgendaUpdateMessage
   | SnippetsUpdateMessage
   | RoomsUpdateMessage

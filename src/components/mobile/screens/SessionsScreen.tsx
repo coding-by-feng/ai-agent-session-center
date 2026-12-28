@@ -54,6 +54,8 @@ import { useSessionStore } from '@/stores/sessionStore';
 import { useWsStore } from '@/stores/wsStore';
 import { useOpenScreen, useOpenTerminalScreen } from '../app/listPane';
 import { useRoomStore } from '@/stores/roomStore';
+import { roomsInListOrder } from '@/lib/roomOrder';
+import { useMayStartCentral } from './CentralStartSheet';
 import { usePresenceStore } from '@/stores/presenceStore';
 import { useUiStore } from '@/stores/uiStore';
 import { useCentralSessionsShown } from '@/stores/centralFeatureStore';
@@ -176,10 +178,11 @@ function pinnedStepItems(
   sessions: Iterable<Session>,
   id: string,
   setPinnedOrder: (ids: readonly string[]) => void,
+  rooms: Parameters<typeof pinnedMoveOrder>[3],
 ): ContextMenuItem[] {
   const list = [...sessions];
   return ([[-1, 'pin-up', 'Move up in Pinned'], [1, 'pin-down', 'Move down in Pinned']] as const).flatMap(([step, itemId, label]) => {
-    const order = pinnedMoveOrder(list, id, step);
+    const order = pinnedMoveOrder(list, id, step, rooms);
     return order ? [{ id: itemId, label, onSelect: () => setPinnedOrder(order) }] : [];
   });
 }
@@ -264,6 +267,8 @@ export default function SessionsScreen() {
   }, []);
 
   const showCentral = useCentralSessionsShown();
+  const keepCentral = useMayStartCentral();
+  const pinnedFlat = useUiStore((s) => s.pinnedRoomFlat);
   // Put down (Nov 24 2026): this device's list, the desktop's rules (recentPutDown.ts); the clock brings them back at midnight.
   const putDownState = useRecentPutDownStore((st) => st.putDown);
   const putDownIds = useMemo(() => putDownToday(putDownState, now), [putDownState, now]);
@@ -296,8 +301,8 @@ export default function SessionsScreen() {
     [hiddenCount, sessions],
   );
   const groups = useMemo(
-    () => groupSessions({ sessions: listed, groupBy, filter, query, rooms, reads, now, showCentral, projectOrder, recentOrder, putDown: putDownIds, numbers, hideEmptyRooms: narrowed || !!query.trim() }),
-    [numbers, listed, narrowed, groupBy, filter, query, rooms, reads, now, showCentral, projectOrder, recentOrder, putDownIds],
+    () => groupSessions({ sessions: listed, groupBy, filter, query, rooms, reads, now, showCentral, keepCentral, projectOrder, recentOrder, putDown: putDownIds, numbers, hideEmptyRooms: narrowed || !!query.trim() }),
+    [numbers, listed, narrowed, groupBy, filter, query, rooms, reads, now, showCentral, keepCentral, projectOrder, recentOrder, putDownIds],
   );
   // What the live sessions said and did, for a search (the desktop's ⇧⌘F search, Oct 20 2026).
   const contentHits = useMemo(() => {
@@ -397,7 +402,7 @@ export default function SessionsScreen() {
       // The desktop's PINNED frame and respawn (Nov 2 2026; AASC-50 had kept a phone from pinning).
       { id: 'pin', label: s.pinned ? 'Unpin' : 'Pin', icon: <PinIcon />, onSelect: () => void setPinned(s, !s.pinned) },
       // The desktop drags PINNED cards; the phone steps them (Nov 18 2026). Only where a step is possible.
-      ...pinnedStepItems(sessions.values(), id, setPinnedOrder),
+      ...pinnedStepItems(sessions.values(), id, setPinnedOrder, pinnedFlat ? null : roomsInListOrder(rooms)),
       { id: 'rename', label: 'Rename', icon: <RenameIcon />, onSelect: () => openSheet(id, 'rename') },
       { id: 'remark', label: 'Remark…', onSelect: () => openSheet(id, 'remark') },
       { id: 'room', label: 'Move to room…', icon: <RoomIcon />, onSelect: () => openSheet(id, 'move-room') },
@@ -410,7 +415,7 @@ export default function SessionsScreen() {
     // glows is its alert level's (Nov 25 2026, lib/sessionAlertLevel.ts).
     const alerting = isAlerting(s, { isCurrent: false, finishedUnseen: unread, glow: sessionAlertOf(s).outputs.glow });
     return { swipeActions, menuItems, alerting, calling: called.has(id), unread, number: numbers?.get(id) };
-  }, [reads, called, numbers, markRead, setNotifications, setPinned, setPinnedOrder, sessions, openSheet, copy, putDownSession, peekItems]);
+  }, [reads, called, numbers, rooms, pinnedFlat, markRead, setNotifications, setPinned, setPinnedOrder, sessions, openSheet, copy, putDownSession, peekItems]);
 
   const pull = usePullToRefresh<HTMLDivElement>(refreshOrSay);
   const pullHost = useRef<HTMLDivElement>(null);

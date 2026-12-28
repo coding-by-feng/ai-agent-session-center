@@ -574,7 +574,7 @@
 
 .second .line {
   flex: 1 0 0;
-  min-width: 58px;
+  min-width: 44px;
   color: var(--ph-text-secondary);
 }
 

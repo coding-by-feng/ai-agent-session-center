@@ -194,3 +194,32 @@ describe('chat_grew', () => {
     expect(remote.received(WS_TYPES.QUEUE_ITEM)).toHaveLength(1);
   });
 });
+
+// hidden_count (Dec 29 2026): the phone numbers its cards only while nothing is hidden from it, so the count its
+// snapshot gave must follow what happens on the Mac afterwards.
+describe('hidden_count', () => {
+  const settled = () => new Promise((r) => setTimeout(r, 350));
+
+  it('tells a remote device, once, when a session it can’t see starts, and again when it is shared', async () => {
+    const remote = connect(REMOTE);
+    const local = connect(LOCAL);
+    await newSession('qv-later');
+    ws.broadcast({ type: WS_TYPES.SESSION_UPDATE, session: store.getSession('qv-later') });
+    ws.broadcast({ type: WS_TYPES.SESSION_UPDATE, session: store.getSession('qv-later') });
+    await settled();
+    const [first, ...more] = remote.received(WS_TYPES.HIDDEN_COUNT);
+    expect(first).toEqual({ type: WS_TYPES.HIDDEN_COUNT, hiddenCount: 3 });
+    expect(more).toEqual([]);
+    expect(JSON.stringify(remote.sent)).not.toContain('qv-later');
+
+    store.setSessionRemoteVisible('qv-later', true);
+    ws.broadcast({ type: WS_TYPES.SESSION_UPDATE, session: store.getSession('qv-later') });
+    await settled();
+    expect(remote.received(WS_TYPES.HIDDEN_COUNT).at(-1)).toEqual({ type: WS_TYPES.HIDDEN_COUNT, hiddenCount: 2 });
+    store.setSessionRemoteVisible('qv-later', false);
+    ws.revokeRemoteSessionAccess('qv-later');
+    await settled();
+    expect(remote.received(WS_TYPES.HIDDEN_COUNT).at(-1)).toEqual({ type: WS_TYPES.HIDDEN_COUNT, hiddenCount: 3 });
+    expect(local.received(WS_TYPES.HIDDEN_COUNT)).toEqual([]);
+  });
+});

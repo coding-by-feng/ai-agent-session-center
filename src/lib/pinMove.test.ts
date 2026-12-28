@@ -28,6 +28,16 @@ describe('pinnedMoveOrder', () => {
     expect(pinnedMoveOrder(sessions, 'b', 1)).toEqual(['a', 'c', 'b']);
   });
 
+  it('grouped by room, steps past the next pin of the same room, so the step always shows', () => {
+    const rooms = [
+      { id: 'r1', name: 'One', sessionIds: ['a', 'c'], roomIndex: 0 },
+      { id: 'r2', name: 'Two', sessionIds: ['b'], roomIndex: 1 },
+    ];
+    expect(pinnedMoveOrder(sessions, 'c', -1, rooms)).toEqual(['c', 'b', 'a']);
+    expect(pinnedMoveOrder(sessions, 'b', -1, rooms)).toBeNull(); // alone in its room
+    expect(pinnedMoveOrder(sessions, 'a', -1, rooms)).toBeNull();
+  });
+
   it('is null past either end, and for a session that is not in PINNED', () => {
     expect(pinnedMoveOrder(sessions, 'a', -1)).toBeNull();
     expect(pinnedMoveOrder(sessions, 'c', 1)).toBeNull();

@@ -151,6 +151,9 @@ describe('Pinned, one list or by room', () => {
     expect(rows('none')).toEqual([]);
     await user.type(screen.getByRole('searchbox'), 'Loose');
     expect(rows('none')).toEqual(['s5']);
+    // Nothing folds during a search, and Pinned, Active now and Central leave it: each match shows once.
+    expect(screen.queryByRole('button', { name: /^No room, 1 session/ })).toBeNull();
+    expect(screen.queryByTestId('room-group-recent')).toBeNull();
   });
 
   it('lists pinned sessions with no room rows inside', () => {
@@ -172,6 +175,13 @@ describe('Central’s ＋', () => {
     central();
     render(<SessionsScreen />);
     expect(start()).toBeNull();
+  });
+
+  it('is there with no central yet, on an empty group that says so', () => {
+    useFullControlStore.setState({ view: 'locked' });
+    render(<SessionsScreen />);
+    expect(start()).toBeTruthy();
+    expect(group('central').getByText('No central session yet. ＋ starts one.')).toBeTruthy();
   });
 
   it('asks which agent runs another Global', async () => {

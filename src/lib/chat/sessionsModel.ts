@@ -183,6 +183,8 @@ export interface GroupInput {
   now: number;
   /** Draw the Central group (By room). False while central sessions are off (centralFeatureStore). */
   showCentral?: boolean;
+  /** Draw Central with no central in it: this phone may start one there (Dec 29 2026). */
+  keepCentral?: boolean;
   /** By project: the order this phone keeps (project keys); A to Z without one. */
   projectOrder?: readonly string[];
   /** Active now's order (Dec 19 2026, plan D7): last work first, or newest created first, as the desktop's switch. */
@@ -208,7 +210,7 @@ const byLongestWaiting = (a: Session, b: Session) =>
 const SECTION_ORDER: readonly StatusSection[] = ['needs-you', 'working', 'finished', 'idle'];
 
 /** The listed groups, in the order they are drawn; empty groups are left out. */
-export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, now, showCentral = true, projectOrder = [], recentOrder = 'active', putDown = [], numbers, hideEmptyRooms = false }: GroupInput): SessionGroup[] {
+export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, now, showCentral = true, keepCentral = false, projectOrder = [], recentOrder = 'active', putDown = [], numbers, hideEmptyRooms = false }: GroupInput): SessionGroup[] {
   // Live, never a floating AI popup (it shows over its own session), filtered and searched.
   const live = numberedSessions(sessions).filter((s) => !s.isFloating);
   const listed = live.filter((s) => matchesFilter(s, filter) && matchesSearch(s, query, numbers?.get(s.sessionId)));
@@ -234,13 +236,16 @@ export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, 
   // frames (Oct 22 2026 for Pinned, Oct 27 2026 for Central): their rules and order
   // (sessionStrip.ts, recentSessions.ts), narrowed by the filter and search; each session also
   // stays in its room.
+  // A search draws none of them, as on the desktop (Dec 29 2026): a match shows once, in its room.
   const byRoom = groupBy === 'room';
-  const recentIds = byRoom
+  const builtins = byRoom && !query.trim();
+  const recentIds = builtins
     ? pickActiveNow(listed.filter((s) => !putDown.includes(s.sessionId)), now, recentOrder).map((s) => s.sessionId)
     : [];
   // While a session that belongs in Active now is put down, the group is drawn even when empty, or nothing could put it back.
-  const keepRecent = byRoom && live.some((s) => putDown.includes(s.sessionId) && isActiveNow(s));
-  const items = buildStripItems({ filtered: listed, all: listed, rooms, mode: groupBy, recentIds, showPinned: byRoom, showCentral: byRoom && showCentral, keepRecent });
+  const keepRecent = builtins && live.some((s) => putDown.includes(s.sessionId) && isActiveNow(s));
+  const items = buildStripItems({ filtered: listed, all: listed, rooms, mode: groupBy, recentIds, showPinned: builtins, showCentral: builtins && showCentral,
+    keepCentral: keepCentral && live.length > 0 && filter === 'all' && !hideEmptyRooms, keepRecent });
   const groups: SessionGroup[] = [];
   const loose: Session[] = [];
   const roomGroup = (room: Room, list: Session[], color: string): SessionGroup => {

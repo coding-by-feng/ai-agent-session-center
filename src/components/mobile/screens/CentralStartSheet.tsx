@@ -49,14 +49,20 @@ export default function CentralStartSheet({ seat, another, onStarted, onClose }:
   );
 }
 
-/** Drawn only for a phone the Mac allows Full control; one that is locked is asked to unlock on the tap. */
-export function CentralStartButton() {
+/** Whether this phone may start a central: the Mac allows it Full control (locked: it unlocks on the tap). */
+export function useMayStartCentral(): boolean {
   const view = useFullControlStore((s) => s.view);
   const refresh = useFullControlStore((s) => s.refresh);
+  useEffect(() => { if (view === 'unknown') void refresh(); }, [view, refresh]);
+  return view === 'open' || view === 'free' || view === 'locked';
+}
+
+/** Drawn only for a phone the Mac allows Full control; one that is locked is asked to unlock on the tap. */
+export function CentralStartButton() {
+  const mayStart = useMayStartCentral();
   const [another, setAnother] = useState<boolean | null>(null);
   const [asking, setAsking] = useState(false);
-  useEffect(() => { if (view === 'unknown') void refresh(); }, [view, refresh]);
-  if (view !== 'open' && view !== 'free' && view !== 'locked') return null;
+  if (!mayStart) return null;
   const ask = async () => {
     if (asking) return;
     setAsking(true);

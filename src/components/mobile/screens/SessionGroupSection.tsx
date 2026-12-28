@@ -130,7 +130,7 @@ export default function SessionGroupSection({ group, foldable, groupBy, now, fol
       count={group.subtreeCount ?? count}
       color={group.color}
       collapsed={frameFolded}
-      onToggle={rooms.onToggleRoom}
+      onToggle={searching ? undefined : rooms.onToggleRoom}
       onMenu={rooms.onRoomMenu}
       onGripDown={group.sub ? undefined : rooms.onRoomGripDown}
     />
@@ -141,12 +141,12 @@ export default function SessionGroupSection({ group, foldable, groupBy, now, fol
       count={count}
       color={group.color}
       collapsed={frameFolded}
-      onToggle={projects.onToggle}
+      onToggle={searching ? undefined : projects.onToggle}
       onGripDown={projects.onGripDown}
       onNew={group.launchPath && group.local !== false && onNewHere ? () => onNewHere(group.launchPath!) : undefined}
     />
   ) : loose ? (
-    <LooseGroupHeader title={group.title} count={count} collapsed={frameFolded} onToggle={() => toggleFrameFold(loose)} />
+    <LooseGroupHeader title={group.title} count={count} collapsed={frameFolded} onToggle={searching ? undefined : () => toggleFrameFold(loose)} />
   ) : (
     <div className={styles.groupHeader}>
       <h2 className={styles.groupTitle}>{group.title} · {count}</h2>
@@ -199,6 +199,8 @@ export default function SessionGroupSection({ group, foldable, groupBy, now, fol
       <ListSection label={group.title} className={styles.groupList} look={count > 0 && !folded ? look : undefined}>
       {count === 0 && rooms && group.kind === 'recent' ? (
         <li className={roomStyles.emptyRoom}>All put down for today.</li>
+      ) : count === 0 && rooms && group.kind === 'central' ? (
+        <li className={roomStyles.emptyRoom}>No central session yet. ＋ starts one.</li>
       ) : count === 0 && rooms ? (
         <li className={roomStyles.emptyRoom}>{rooms.arranging ? 'No sessions. Hold a session’s ≡ and drop it here.' : 'No sessions. Hold a session and choose Move to room.'}</li>
       ) : folded ? (

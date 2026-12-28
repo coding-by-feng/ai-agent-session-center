@@ -107,7 +107,8 @@ export interface RoomGroupHeaderProps {
   count: number;
   color?: string;
   collapsed: boolean;
-  onToggle: (roomId: string) => void;
+  /** Left out during a search (nothing folds then). */
+  onToggle?: (roomId: string) => void;
   onMenu: (roomId: string) => void;
   /** Starts the room's reorder drag (useRoomDragReorder's onPointerDown). Left out for a sub-room (Dec 14 2026),
    *  which follows its parent: no ≡, its place kept so the chevrons line up. */
@@ -121,10 +122,18 @@ function DraggableGroupHeader({ gripTestId, title, count, color, collapsed, onTo
   count: number;
   color?: string;
   collapsed: boolean;
-  onToggle: () => void;
+  /** Left out during a search, which opens every group: the name alone, with nothing to fold. */
+  onToggle?: () => void;
   onGripDown?: (e: PointerEvent) => void;
   children?: ReactNode;
 }) {
+  const label = (
+    <>
+      {onToggle && <ChevronIcon open={!collapsed} />}
+      {color && <span className={styles.swatch} style={{ '--swatch': color } as CSSProperties} aria-hidden="true" />}
+      <span className={styles.titleText}>{title} · {count}</span>
+    </>
+  );
   return (
     <div className={styles.header}>
       {/* Not a button: the drag hook ignores presses on buttons. A room's keyboard
@@ -143,17 +152,17 @@ function DraggableGroupHeader({ gripTestId, title, count, color, collapsed, onTo
         <GripIcon />
       </span>}
       <h2 className={styles.title}>
-        <button
-          type="button"
-          className={styles.toggle}
-          onClick={onToggle}
-          aria-expanded={!collapsed}
-          aria-label={`${title}, ${count} ${count === 1 ? 'session' : 'sessions'}, ${collapsed ? 'folded' : 'open'}`}
-        >
-          <ChevronIcon open={!collapsed} />
-          {color && <span className={styles.swatch} style={{ '--swatch': color } as CSSProperties} aria-hidden="true" />}
-          <span className={styles.titleText}>{title} · {count}</span>
-        </button>
+        {onToggle ? (
+          <button
+            type="button"
+            className={styles.toggle}
+            onClick={onToggle}
+            aria-expanded={!collapsed}
+            aria-label={`${title}, ${count} ${count === 1 ? 'session' : 'sessions'}, ${collapsed ? 'folded' : 'open'}`}
+          >
+            {label}
+          </button>
+        ) : <span className={styles.toggle}>{label}</span>}
       </h2>
       {children}
     </div>
@@ -168,7 +177,7 @@ export function RoomGroupHeader({ room, title, count, color, collapsed, onToggle
       count={count}
       color={color}
       collapsed={collapsed}
-      onToggle={() => onToggle(room.id)}
+      onToggle={onToggle && (() => onToggle(room.id))}
       onGripDown={onGripDown ? (e) => onGripDown(e, room.id) : undefined}
     >
       <button
@@ -190,7 +199,8 @@ export interface ProjectGroupHeaderProps {
   count: number;
   color?: string;
   collapsed: boolean;
-  onToggle: (projectKey: string) => void;
+  /** Left out during a search (nothing folds then). */
+  onToggle?: (projectKey: string) => void;
   /** Starts the project's reorder drag (useRoomDragReorder's onPointerDown). */
   onGripDown: (e: PointerEvent, projectKey: string) => void;
   /** A new session in this folder; left out for a project on another machine. */
@@ -205,7 +215,7 @@ export function ProjectGroupHeader({ projectKey, title, count, color, collapsed,
       count={count}
       color={color}
       collapsed={collapsed}
-      onToggle={() => onToggle(projectKey)}
+      onToggle={onToggle && (() => onToggle(projectKey))}
       onGripDown={(e) => onGripDown(e, projectKey)}
     >
       {onNew && (
@@ -320,7 +330,7 @@ export function CentralGroupHeader({ count, collapsed, onToggle }: { count: numb
 }
 
 /** The sessions in no room (By project: no project; Dec 29 2026): it folds as a room does, with nothing to change. */
-export function LooseGroupHeader({ title, count, collapsed, onToggle }: { title: string; count: number; collapsed: boolean; onToggle: () => void }) {
+export function LooseGroupHeader({ title, count, collapsed, onToggle }: { title: string; count: number; collapsed: boolean; onToggle?: () => void }) {
   return <DraggableGroupHeader gripTestId="" title={title} count={count} collapsed={collapsed} onToggle={onToggle} />;
 }
 

@@ -11,11 +11,14 @@
  * a paired phone may do is offered: no Share. A pinned session's Edit section can step it up or down in
  * PINNED (Nov 18 2026); the sheet stays open, so several taps move it several places.
  */
-import { useCallback, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import type { Session } from '@/types';
 import { Button, ConfirmSheet, ListRow, ListSection, Sheet } from '../../kit';
 import { ManageRoomsSheet, MoveToRoomSheet } from '../../RoomSheets';
 import { useSessionStore } from '@/stores/sessionStore';
+import { useRoomStore } from '@/stores/roomStore';
+import { useUiStore } from '@/stores/uiStore';
+import { roomsInListOrder } from '@/lib/roomOrder';
 import { showToast } from '@/components/ui/ToastContainer';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { restartNeedsConfirm } from '@/lib/restartSession';
@@ -113,11 +116,15 @@ function ActionsSheet({
 }) {
   const { busy, copy, resume, setPinned } = useSessionActions();
   const id = session.sessionId;
-  const canMoveUp = useSessionStore((st) => pinnedMoveOrder(st.sessions.values(), id, -1) !== null);
-  const canMoveDown = useSessionStore((st) => pinnedMoveOrder(st.sessions.values(), id, 1) !== null);
+  // Pinned as the list shows it: one list, or grouped by room.
+  const rooms = useRoomStore((st) => st.rooms);
+  const pinnedFlat = useUiStore((st) => st.pinnedRoomFlat);
+  const pinRooms = useMemo(() => (pinnedFlat ? null : roomsInListOrder(rooms)), [pinnedFlat, rooms]);
+  const canMoveUp = useSessionStore((st) => pinnedMoveOrder(st.sessions.values(), id, -1, pinRooms) !== null);
+  const canMoveDown = useSessionStore((st) => pinnedMoveOrder(st.sessions.values(), id, 1, pinRooms) !== null);
   const setPinnedOrder = useSessionStore((st) => st.setPinnedOrder);
   const step = (by: -1 | 1) => () => {
-    const order = pinnedMoveOrder(useSessionStore.getState().sessions.values(), id, by);
+    const order = pinnedMoveOrder(useSessionStore.getState().sessions.values(), id, by, pinRooms);
     if (order) setPinnedOrder(order);
   };
   const ended = session.status === 'ended';

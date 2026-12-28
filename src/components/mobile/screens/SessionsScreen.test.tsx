@@ -36,6 +36,7 @@ vi.mock('@/hooks/useKnownProjects', () => ({
 
 vi.mock('@/hooks/useCalledSessions', () => ({ useCalledSessions: () => new Set() }));
 import SessionsScreen from './SessionsScreen';
+import { useFullControlStore } from '@/stores/fullControlStore';
 import { usePhoneListViewStore } from '@/stores/phoneListViewStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useWsStore } from '@/stores/wsStore';
@@ -87,6 +88,8 @@ beforeEach(() => {
   resetSessionReadsForTest();
   // Every session a row here: quiet chips and the View sheet have their own tests (SessionsScreen.view.test.tsx).
   usePhoneListViewStore.setState({ look: 'card', arranging: false });
+  // No Full control: an empty Central group has its own tests (SessionsScreen.view.test.tsx).
+  useFullControlStore.setState({ view: 'off' });
   useSessionStore.setState({ sessions: fixtures(), selectedSessionId: null });
   useWsStore.setState({ snapshotReceived: true, connected: true, hiddenCount: 0 });
   useRoomStore.setState({ rooms: [room('r1', 'Mobile', ['s1', 's3'], 0), room('r2', 'Backend', ['s2'], 1)] });

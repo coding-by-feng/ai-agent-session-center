@@ -150,7 +150,7 @@ export default function SessionListRow({
 
   const marks = (
     <>
-      {!!number && <span className={styles.number} aria-hidden="true" data-testid={`session-number-${session.sessionId}`}>{number}</span>}
+      {!!number && !grip && <span className={styles.number} aria-hidden="true" data-testid={`session-number-${session.sessionId}`}>{number}</span>}
       <CliMark cli={cli} />
       {central && (
         <span className={styles.central} aria-hidden="true" data-testid={`session-central-${session.sessionId}`}>{centralGlyph(central.kind)}</span>

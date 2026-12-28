@@ -267,6 +267,12 @@ export function useWebSocket(token: string | null): WsClient | null {
 
         // A session's transcript grew while this device reads its chat (Oct 22 2026): re-read it now.
         // Only sessions this device may see are sent here (broadcastSubject).
+        // A session was started, ended, shared or hidden on the Mac: the count of those this device can't see.
+        case 'hidden_count': {
+          setHiddenCount(typeof msg.hiddenCount === 'number' ? msg.hiddenCount : 0);
+          break;
+        }
+
         case 'chat_grew': {
           const m = msg as unknown as { sessionId?: string };
           if (typeof m.sessionId === 'string') noteChatGrew(m.sessionId);

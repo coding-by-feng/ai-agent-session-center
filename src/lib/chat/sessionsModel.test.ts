@@ -250,9 +250,10 @@ describe('groupSessions', () => {
       ]);
     });
 
-    it('narrows with the filter and the search, and is left out when none is active', () => {
+    it('narrows with the filter, and is left out of a search (each match once, in its room) and when none is active', () => {
       expect(byRoom({ filter: 'needs-you' })[0].sessions.map((s) => s.sessionId)).toEqual(['loose']);
-      expect(byRoom({ query: 'run' }).map((g) => g.title)).toEqual(['Active now', 'First']);
+      expect(byRoom({ query: 'run' }).map((g) => g.title)).toEqual(['First']);
+      expect(byRoom({ query: 'pin' }).map((g) => g.title)).toEqual(['First']);
       expect(byRoom({ query: 'quiet' }).map((g) => g.title)).toEqual(['First']);
       expect(byRoom({ query: 'gone' }).map((g) => g.title)).toEqual([]);
     });
@@ -341,11 +342,22 @@ describe('groupSessions', () => {
         expect(groups.find((g) => g.kind === 'none')!.sessions.map((s) => s.sessionId)).toEqual(['c']);
       });
 
-      it('narrows with the search, and is left out with no central', () => {
-        expect(central({ query: 'b' }).some((g) => g.kind === 'central')).toBe(false);
-        expect(central({ query: 'c' })[0].sessions.map((s) => s.sessionId)).toEqual(['c']);
+      it('is left out of a search, and with no central', () => {
+        expect(central({ query: 'c' }).map((g) => [g.kind, g.sessions.map((s) => s.sessionId)])).toEqual([['none', ['c']]]);
         const plain = list.map((s) => ({ ...s, central: undefined }));
         expect(groupSessions(input(plain, { groupBy: 'room', rooms: centralRooms, now: N })).some((g) => g.kind === 'central')).toBe(false);
+      });
+
+      it('is drawn empty where this phone may start one, unless the list is narrowed or central sessions are off', () => {
+        const plain = list.map((s) => ({ ...s, central: undefined }));
+        const first = (over: Partial<GroupInput> = {}) =>
+          groupSessions(input(plain, { groupBy: 'room', rooms: centralRooms, now: N, keepCentral: true, ...over }))[0];
+        expect(first()).toMatchObject({ kind: 'central', sessions: [] });
+        expect(first({ filter: 'needs-you' })?.kind).not.toBe('central');
+        expect(first({ query: 'b' }).kind).not.toBe('central');
+        expect(first({ hideEmptyRooms: true }).kind).not.toBe('central');
+        expect(first({ showCentral: false }).kind).not.toBe('central');
+        expect(groupSessions(input([], { groupBy: 'room', rooms: [], now: N, keepCentral: true }))).toEqual([]);
       });
 
       it('is only in the By room view', () => {

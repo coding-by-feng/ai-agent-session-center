@@ -31,7 +31,7 @@ import { noteTypedInput } from './inputBoxCapture.js';
 import { isLineageAlive } from './authManager.js';
 import * as presence from './presenceManager.js';
 import { isLoopbackAddress } from './presenceManager.js';
-import { canSeeSession, filterVisibleSessions, withRemoteFamily } from './sessionVisibility.js';
+import { canSeeSession, countHiddenSessions, filterVisibleSessions, withRemoteFamily } from './sessionVisibility.js';
 import type { Session, SessionOpenedBy } from '../src/types/session.js';
 import { WS_TYPES } from './constants.js';
 import log from './logger.js';
@@ -55,6 +55,8 @@ interface WsClient extends WebSocket {
   _graceBeats: number;
   /** This device takes a session update as a patch (`caps=patch`); every other device gets it whole. */
   _patch: boolean;
+  /** How many sessions this device was last told it can't see (remote devices only). */
+  _hiddenCount: number;
   /** This device takes terminal output as a binary frame (`caps=bin`, ptyOutput.ts) rather than base64 JSON. */
   _binaryTerminal: boolean;
   /** When each session was last sent whole on this socket's request (`session_resync`), to limit the rate. */
@@ -319,6 +321,7 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
     ? visible
     : Object.fromEntries(Object.entries(visible).map(([id, s]) => [id, withRemoteFamily(s, remoteParentVisible)]));
   const hiddenCount = Object.keys(allSessions).length - Object.keys(sessions).length;
+  client._hiddenCount = hiddenCount;
   const teams = getAllTeams();
   const seq = getEventSeq();
   log.debug('ws', `Sending snapshot: ${Object.keys(sessions).length} sessions`
@@ -829,7 +832,31 @@ export function revokeRemoteSessionAccess(sessionId: string): number {
       } catch { /* client disconnected */ }
     }
   }
+  noteHiddenCount();
   return dropped;
+}
+
+/**
+ * Keep every remote device's "N not shared with you" true after its snapshot (Dec 29 2026): the phone numbers its cards
+ * only while that is 0, so a stale 0 would number them wrong. Only the number is sent, never which session.
+ * Coalesced: a busy Mac updates its sessions many times a second.
+ */
+const HIDDEN_COUNT_DELAY_MS = 250;
+let hiddenCountTimer: ReturnType<typeof setTimeout> | null = null;
+function noteHiddenCount(): void {
+  if (hiddenCountTimer || ![...clients].some((c) => !c._isLocal)) return;
+  hiddenCountTimer = setTimeout(() => {
+    hiddenCountTimer = null;
+    const hiddenCount = countHiddenSessions(false, getAllSessions());
+    for (const client of clients) {
+      if (client._isLocal || client.readyState !== 1 || client._hiddenCount === hiddenCount) continue;
+      client._hiddenCount = hiddenCount;
+      try {
+        client.send(JSON.stringify({ type: WS_TYPES.HIDDEN_COUNT, hiddenCount }));
+      } catch { /* client disconnected */ }
+    }
+  }, HIDDEN_COUNT_DELAY_MS);
+  hiddenCountTimer.unref?.();
 }
 
 /**
@@ -869,6 +896,7 @@ export function broadcast(data: { type: string; [key: string]: unknown }): void 
 
   const critical = isCriticalBroadcast(data);
   broadcastToClients(data, critical);
+  if (data.type === WS_TYPES.SESSION_UPDATE || data.type === WS_TYPES.SESSION_REMOVED) noteHiddenCount();
   for (const listener of broadcastListeners) {
     try {
       listener(data);
