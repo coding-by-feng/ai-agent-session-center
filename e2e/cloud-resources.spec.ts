@@ -23,16 +23,13 @@ test('a saved connection that reloads offline recovers with Refresh connection, 
     await a.evaluate(() => (window as any).cloudAcceptanceNotes.getState().identity),
   ).toBeNull();
   await a.getByRole('button', { name: 'Refresh connection', exact: true }).click();
-  await expect(a.getByText(/Cloud · connected/)).toBeVisible();
-  await t.control('fault', { device: 'a', kind: 'health-outage' });
-  await a.getByRole('button', { name: 'Refresh connection', exact: true }).click();
-  await expect(a.getByText(/Cloud · offline/)).toBeVisible();
-  await a.getByRole('button', { name: 'Refresh connection', exact: true }).click();
-  await expect(a.getByText(/Cloud · connected/)).toBeVisible();
+  // The bar shows only while the connection needs you, so a recovered one takes it away.
+  await expect(a.getByText(/Cloud · offline/)).toHaveCount(0);
+  await expect(a.getByRole('button', { name: 'Refresh connection', exact: true })).toHaveCount(0);
   const recoveryTraffic = (await t.control('traffic'))
     .slice(trafficBefore)
     .filter((r: any) => r.device === 'a');
-  expect(recoveryTraffic.filter((r: any) => r.path === '/v1/health')).toHaveLength(3);
+  expect(recoveryTraffic.filter((r: any) => r.path === '/v1/health')).toHaveLength(1);
   expect(recoveryTraffic.every((r: any) => r.method === 'GET')).toBe(true);
   expect(recoveryTraffic.some((r: any) => r.path.startsWith('/v1/skill-notes'))).toBe(false);
   expect(errors).toEqual([]);
