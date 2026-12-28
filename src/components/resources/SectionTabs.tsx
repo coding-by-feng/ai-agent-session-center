@@ -1,5 +1,5 @@
 /**
- * SectionTabs — the RESOURCES tab row: Library · Sync · Projects · Machines (Sync came back on
+ * SectionTabs — the RESOURCES tab row: Library · Sync · Projects (Sync came back on
  * Dec 17 2026; Health became the Library's Checks view and Connection the cloud account button
  * beside this row on Nov 13). Sync carries a count: the saved resources that still have to move. The row scrolls sideways at narrow widths and
  * keeps the open tab in view.
@@ -7,7 +7,6 @@
 import { useEffect, useRef } from 'react';
 import type { ResourceSection } from '@/lib/resourceFilters';
 import { RESOURCE_SECTIONS } from '@/lib/resourceFilters';
-import { isNativeMobileApp } from '@/lib/platform';
 import CountBadge from '@/components/ui/CountBadge';
 import styles from '@/styles/modules/Resources.module.css';
 import lib from '@/styles/modules/ResourceLibrary.module.css';
@@ -16,15 +15,12 @@ const SECTION_LABELS: Record<ResourceSection, string> = {
   library: 'Library',
   sync: 'Sync',
   projects: 'Projects',
-  machines: 'Machines',
 };
 /** How a tab's count is spoken. */
 const BADGE_LABELS: Partial<Record<ResourceSection, (n: number) => string>> = {
   sync: (n) => `${n} to sync`,
 };
 
-/** Remote access and the Mac's sign-in stay on the Mac, so the phone app has no Machines tab. */
-const PHONE_SECTIONS = RESOURCE_SECTIONS.filter((s) => s !== 'machines');
 
 export default function SectionTabs({
   baseId,
@@ -42,8 +38,7 @@ export default function SectionTabs({
   // Keep the open tab in view by scrolling the strip itself: scrollIntoView would scroll every
   // ancestor too, the page included. Again when a count changes, since a badge that loads after the
   // tab opened widens the tabs before it.
-  const sections = isNativeMobileApp() ? PHONE_SECTIONS : RESOURCE_SECTIONS;
-  const counts = sections.map((s) => badges[s] ?? 0).join(',');
+  const counts = RESOURCE_SECTIONS.map((s) => badges[s] ?? 0).join(',');
   useEffect(() => {
     const list = listRef.current;
     const tab = list?.querySelector<HTMLElement>('[aria-selected="true"]');
@@ -55,7 +50,7 @@ export default function SectionTabs({
   }, [section, counts]);
   return (
     <div ref={listRef} className={styles.sectionTabs} role="tablist" aria-label="Resource sections">
-      {sections.map((s) => {
+      {RESOURCE_SECTIONS.map((s) => {
         const count = badges[s] ?? 0;
         return (
           <button

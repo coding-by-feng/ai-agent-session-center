@@ -1,0 +1,594 @@
+/* UserCenter — Settings › Account (Dec 28 2026): the person, what needs them, one list of devices, and three rows that
+   open a page each. The sizes are the approved plan's: a device row is 56px, a setting line 48px, 24px between groups. */
+
+.center {
+  display: grid;
+  gap: 24px;
+  padding: 16px 0 8px;
+  color: var(--text-primary);
+  font-family: var(--ui-face);
+  container-type: inline-size;
+}
+
+/* A grid item takes its content's width otherwise, and one long path widens the whole page. */
+.center > * {
+  min-width: 0;
+}
+
+/* The Settings search looks for its own section class, which brings margins of its own. */
+.center section {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Text classes are doubled: `Settings.module.css` styles every `p` in a section, at one class and a tag. */
+
+/* ---- The person ---- */
+
+.me {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent-cyan) 16%, var(--bg-card));
+  color: color-mix(in srgb, var(--accent-cyan) 50%, var(--text-primary));
+  font: 700 20px var(--ui-face);
+}
+
+.avatar svg {
+  width: 24px;
+  height: 24px;
+}
+
+.name.name {
+  margin: 0;
+  color: var(--text-primary);
+  font: 700 18px/1.35 var(--ui-face);
+  letter-spacing: 0;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+
+.sub.sub {
+  margin: 0;
+  color: var(--text-secondary);
+  font: 400 13px/1.5 var(--ui-face);
+  letter-spacing: 0;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+
+.meActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@container (max-width: 520px) {
+  .me {
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+
+  .me > .meActions {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+
+/* ---- Groups ---- */
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+  margin-bottom: 8px;
+}
+
+section > .head > h4 {
+  margin: 0;
+  color: var(--text-primary);
+  font: 700 14px/1.4 var(--ui-face);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.box {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border-subtle-strong);
+  border-radius: 12px;
+  background: var(--bg-card);
+  overflow: hidden;
+  list-style: none;
+}
+
+.title.title {
+  color: var(--text-primary);
+  font: 600 14px/1.4 var(--ui-face);
+  letter-spacing: 0;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+
+/* ---- A device ---- */
+
+.row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto 24px;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 16px;
+  text-align: left;
+}
+
+.item + .item,
+.navItem + .navItem {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.row > svg {
+  justify-self: center;
+  width: 20px;
+  height: 20px;
+  color: var(--text-secondary);
+}
+
+.row > .chevron {
+  width: 16px;
+  height: 16px;
+}
+
+.rowText {
+  min-width: 0;
+}
+
+/* The row's one control: its name is the label, its hit area the whole row. */
+.expand {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  text-transform: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.expand::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.expand:focus-visible {
+  outline: none;
+}
+
+.expand:focus-visible::after {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
+  border-radius: 10px;
+}
+
+.canOpen:hover {
+  background: var(--bg-hover, var(--bg-accent));
+}
+
+.canOpen:active {
+  background: var(--bg-accent);
+}
+
+.open {
+  background: var(--bg-accent);
+}
+
+/* Above the row's own hit area. */
+.rowAction {
+  position: relative;
+  z-index: 1;
+}
+
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent-green);
+}
+
+.details {
+  padding: 4px 16px 16px 52px;
+  background: var(--bg-accent);
+  animation: unfold 150ms ease-out;
+}
+
+@keyframes unfold {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@container (max-width: 520px) {
+  .details {
+    padding-left: 16px;
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.navItem .row {
+  grid-template-columns: minmax(0, 1fr) 24px;
+}
+
+/* ---- A setting ---- */
+
+.line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  min-height: 48px;
+  padding: 8px 0;
+}
+
+.line + .line,
+.lineGroup + .line,
+.line + .lineGroup,
+.lineGroup + .lineGroup {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.box .line,
+.box .under {
+  padding: 8px 16px;
+}
+
+.item .details .line,
+.item .details .under {
+  padding: 8px 0;
+}
+
+/* What a line opens or says under itself: a form, choices, a list. */
+.under {
+  display: grid;
+  gap: 8px;
+  padding: 0 0 12px;
+}
+
+.box .lineGroup > .under {
+  padding: 0 16px 16px;
+}
+
+.item .details .lineGroup > .under {
+  padding: 0 0 12px;
+}
+
+.switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--control-line);
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 150ms ease;
+}
+
+/* A finger's target, without a taller line. */
+.switch::before {
+  content: '';
+  position: absolute;
+  inset: -12px -4px;
+}
+
+.switch:checked {
+  background: #0284c7;
+}
+
+.switch:checked::after {
+  transform: translateX(16px);
+}
+
+.switch:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.switch:active:not(:disabled)::after {
+  width: 18px;
+}
+
+.switch:checked:active:not(:disabled)::after {
+  transform: translateX(14px);
+}
+
+.switch:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--text-primary);
+  font: 400 13px/1.5 var(--ui-face);
+  overflow-wrap: anywhere;
+}
+
+/* ---- What needs the person ---- */
+
+.warn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 16px;
+  align-items: center;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--accent-orange) 55%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent-orange) 10%, var(--bg-card));
+}
+
+.warn > .meActions {
+  justify-content: flex-end;
+}
+
+.warns {
+  display: grid;
+  gap: 8px;
+}
+
+@container (max-width: 520px) {
+  .warn {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .warn > .meActions {
+    justify-content: flex-start;
+  }
+}
+
+.code {
+  color: var(--text-primary);
+  font: 700 16px var(--font-mono);
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+}
+
+/* ---- Pages ---- */
+
+.back {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.back svg {
+  width: 14px;
+  height: 14px;
+}
+
+.ask {
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px;
+  border: 1px solid var(--border-subtle-strong);
+  border-radius: 12px;
+  background: var(--bg-card);
+}
+
+.details .ask {
+  margin-top: 12px;
+}
+
+.form {
+  display: grid;
+  gap: 12px;
+  max-width: 420px;
+}
+
+/* A label over its box, both the full width: a pairing link is long. */
+.stacked.stacked {
+  display: grid;
+  justify-items: stretch;
+  gap: 4px;
+}
+
+.error.error {
+  margin: 0;
+  color: var(--danger-text, color-mix(in srgb, var(--accent-red) 50%, var(--text-primary)));
+  font: 400 13px/1.5 var(--ui-face);
+  overflow-wrap: anywhere;
+}
+
+.disclosure > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--text-secondary);
+  font: 400 13px/1.5 var(--ui-face);
+  list-style: none;
+  cursor: pointer;
+}
+
+.disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.disclosure > summary:hover {
+  color: var(--text-primary);
+}
+
+.disclosure > summary:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.disclosure > summary svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 150ms ease;
+}
+
+.disclosure[open] > summary svg {
+  transform: rotate(90deg);
+}
+
+.facts {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 16px;
+}
+
+.facts dt {
+  color: var(--text-secondary);
+  font: 400 12px/1.5 var(--ui-face);
+}
+
+.facts dd {
+  margin: 0;
+  color: var(--text-primary);
+  font: 400 13px/1.5 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.log {
+  display: grid;
+  gap: 4px;
+  max-height: 160px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.log li {
+  color: var(--text-primary);
+  font: 400 13px/1.5 var(--ui-face);
+  overflow-wrap: anywhere;
+}
+
+.log time {
+  margin-right: 8px;
+  color: var(--text-secondary);
+}
+
+.log code {
+  margin-left: 8px;
+  font-family: var(--font-mono);
+}
+
+/* ---- Add a device ---- */
+
+.pair {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+}
+
+.qr {
+  width: 168px;
+  height: 168px;
+  border-radius: 8px;
+}
+
+.qrLight {
+  fill: #fff;
+}
+
+.qrDark {
+  fill: #0a0a14;
+}
+
+.pairText {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.pairCode {
+  color: var(--text-primary);
+  font: 700 20px var(--font-mono);
+  letter-spacing: 0.12em;
+}
+
+@container (max-width: 400px) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (pointer: coarse) {
+  .check,
+  .disclosure > summary {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .details {
+    animation: none;
+  }
+
+  .switch,
+  .switch::after,
+  .disclosure > summary svg {
+    transition: none;
+  }
+}

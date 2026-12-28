@@ -1,5 +1,5 @@
 /**
- * ResourcesView — local resource catalog, restorable Uninstall, projects and machines.
+ * ResourcesView — local resource catalog, restorable Uninstall, sync and projects.
  *
  * One catalog of every Claude Code and Codex resource on this machine —
  * skills, commands, rules, CLAUDE.md/AGENTS.md, memory, agents, hooks, MCP
@@ -7,13 +7,13 @@
  * agent-skills repo copy. Everything arrives through `/api/resources`
  * (src/lib/resourcesApi.ts). Uninstall moves resources into the local trash.
  *
- * Four tabs since Dec 17 2026: **Library** (browse; its **Checks** button shows
+ * Three tabs: **Library** (browse; its **Checks** button shows
  * Checks + Sources in place of the list, the Health tab before), **Sync** (what is saved to the
- * AASC Cloud account and what still has to move, SyncPanel; its badge counts those), **Projects**
- * (the lazy CloudPanel, which never uses ProjectTab or `/api/files/*`) and
- * **Machines** (This Mac's remote access; scan and SSH machines come next). The
- * AASC Cloud account is a button at the end of the tab row (the Connection tab
- * before). Dec 17 2026 also calmed the header: Rescan and Skill suites became icon buttons, the
+ * AASC Cloud account and what still has to move, SyncPanel; its badge counts those) and **Projects**
+ * (the lazy CloudPanel, which never uses ProjectTab or `/api/files/*`). The ☁ button at the end of
+ * the tab row opens the User Center (Settings › Account), where the account, the devices and this
+ * computer's remote access live since Dec 28 2026; the Machines tab's old links lead there too.
+ * Dec 17 2026 also calmed the header: Rescan and Skill suites became icon buttons, the
  * counts line shows only while scanning, Library rows group a resource's copies across agents
  * (lib/resourceGroups.ts) and the rail counts those rows. The cloud session
  * (CloudSessionProvider) wraps the whole tab: Projects and the account need it.
@@ -78,7 +78,8 @@ import SectionTabs from '@/components/resources/SectionTabs';
 import FilterBar from '@/components/resources/FilterBar';
 import HealthPanel from '@/components/resources/HealthPanel';
 import CloudSessionProvider from '@/components/resources/cloud/CloudSessionProvider';
-import CloudAccountButton, { CLOUD_ACCOUNT_MODAL_ID } from '@/components/resources/cloud/CloudAccountButton';
+import CloudAccountButton from '@/components/resources/cloud/CloudAccountButton';
+import { useUserCenterOffered } from '@/components/settings/accountOffered';
 import { useResourceUsage } from '@/components/resources/useResourceUsage';
 import { isUsageCounted, readResourceSort, sortByUses } from '@/lib/resourceUsage';
 import { RESTORE_WINDOW_MS, UNINSTALL_MODAL_ID, UninstallDialog } from '@/components/resources/UninstallControls';
@@ -88,7 +89,6 @@ import styles from '@/styles/modules/Resources.module.css';
 import lib from '@/styles/modules/ResourceLibrary.module.css';
 
 const CloudPanel = lazy(() => import('@/components/resources/cloud/CloudPanel'));
-const MachinesPanel = lazy(() => import('@/components/resources/machines/MachinesPanel'));
 /** Types the cloud can carry, so Select (Save to cloud, Sync now) shows on their lists. */
 const SAVABLE_TYPES: ReadonlySet<ResourceType> = new Set(['skill', 'command', 'rule', 'instructions', 'memory', 'agent']);
 const detailCloud = (summary: ResourceSummary) => <DetailCloudControl summary={summary} />;
@@ -209,12 +209,10 @@ function ResourcesScreen() {
   const params = useMemo(() => readResourceParams(searchParams), [searchParams]);
   const [extraRoots, setExtraRoots] = useState<string[]>(() => readExtraRoots());
   const [storageOk, setStorageOk] = useState(true);
-  // Projects and Machines stay mounted once opened (a running job or a draft survives a switch,
+  // Projects stays mounted once opened (a running job or a draft survives a switch,
   // and Remote access reads Tailscale once per visit).
   const [projectsVisited, setProjectsVisited] = useState(false);
-  const [machinesVisited, setMachinesVisited] = useState(false);
   if (params.section === 'projects' && !projectsVisited) setProjectsVisited(true);
-  if (params.section === 'machines' && !machinesVisited) setMachinesVisited(true);
   const [detailTab, setDetailTab] = useState<DetailTab>('preview');
   const { catalog, error, unavailable, now, reload, rescan, rescanPending } = useResourceCatalog(extraRoots);
 
@@ -322,6 +320,7 @@ function ResourcesScreen() {
   const [uninstallTarget, setUninstallTarget] = useState<{ summary: ResourceSummary; otherCopies: string[] } | null>(null);
   const activeModal = useUiStore((s) => s.activeModal);
   const openModal = useUiStore((s) => s.openModal);
+  const openUserCenter = useUiStore((s) => s.openUserCenter);
   const requestUninstall = useCallback((summary: ResourceSummary, otherCopies: string[]) => {
     setUninstallTarget({ summary, otherCopies });
     openModal(UNINSTALL_MODAL_ID);
@@ -329,7 +328,7 @@ function ResourcesScreen() {
   // Leaving the tab must not strand the modal id with no dialog behind it.
   useEffect(() => () => {
     const ui = useUiStore.getState();
-    if (ui.activeModal === UNINSTALL_MODAL_ID || ui.activeModal === CLOUD_ACCOUNT_MODAL_ID) ui.closeModal();
+    if (ui.activeModal === UNINSTALL_MODAL_ID) ui.closeModal();
   }, []);
 
   // The server already dropped it from the catalog; the rescan refreshes the
@@ -371,8 +370,8 @@ function ResourcesScreen() {
   const onPhone = isNativeMobileApp();
   const openAccount = useCallback(() => {
     if (onPhone) showToast('Sign in to AASC Cloud on your Mac: Resources, then the cloud button.', 'info');
-    else openModal(CLOUD_ACCOUNT_MODAL_ID);
-  }, [onPhone, openModal]);
+    else openUserCenter();
+  }, [onPhone, openUserCenter]);
 
   // ---- Select, then Save to cloud or Sync now (Dec 7 2026 for skills; Dec 17 for every type the
   // cloud carries). The sync list is read whenever the Mac is connected (on connect and each scan,
@@ -413,13 +412,12 @@ function ResourcesScreen() {
     if (selecting) setSelection([]);
     setSelecting(!selecting);
   }, [selecting]);
-  // An old Connection link (or `account=1`) opens the account dialog once; closing it spends the link.
-  // Not where RESOURCES is unavailable: that screen has no account button to draw the dialog, and a
-  // modal id with no dialog blocks every "no modal open" check (the interrupted-sessions prompt …).
+  // An old Connection or Machines link (or `account=1`) opens the User Center once; closing it spends the link.
+  // Only in this computer's own window: another device has no User Center, and its page is the Library.
+  const offered = useUserCenterOffered();
   useEffect(() => {
-    if (params.account && !unavailable) openModal(CLOUD_ACCOUNT_MODAL_ID);
-    if (unavailable && useUiStore.getState().activeModal === CLOUD_ACCOUNT_MODAL_ID) useUiStore.getState().closeModal();
-  }, [params.account, unavailable, openModal]);
+    if (params.account && offered) openUserCenter();
+  }, [params.account, offered, openUserCenter]);
   // Rewrites the URL from what it resolved to (readResourceParams), so an old link keeps its tab
   // and Checks with no second copy of the old-link table here.
   const closeAccount = useCallback(() => {
@@ -541,9 +539,8 @@ function ResourcesScreen() {
         id={`${baseId}-panel`}
         aria-labelledby={`${baseId}-tab-${params.section}`}
       >
-        {/* Machines needs no catalog; its loading and failure belong to the other tabs. */}
-        {!catalog && !error && params.section !== 'machines' && <EmptyState fill busy title="Loading resources…" />}
-        {!catalog && error && params.section !== 'machines' && (
+        {!catalog && !error && <EmptyState fill busy title="Loading resources…" />}
+        {!catalog && error && (
           <EmptyState fill tone="error" title={error} action={<Button onClick={reload}>Retry</Button>} />
         )}
         {params.section === 'sync' && (
@@ -556,13 +553,6 @@ function ResourcesScreen() {
           <div hidden={params.section !== 'projects'} className={styles.cloudSection}>
             <Suspense fallback={<EmptyState busy title="Loading Projects…" />}>
               <CloudPanel catalog={catalog} open={params.section === 'projects'} />
-            </Suspense>
-          </div>
-        )}
-        {machinesVisited && (
-          <div hidden={params.section !== 'machines'} className={styles.cloudSection}>
-            <Suspense fallback={<EmptyState busy title="Loading Machines…" />}>
-              <MachinesPanel open={params.section === 'machines'} onAccount={openAccount} />
             </Suspense>
           </div>
         )}

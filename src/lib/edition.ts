@@ -61,8 +61,8 @@ export const APP_DISPLAY_NAME = editionProfile(RAW_EDITION).displayName;
 /** The top tabs Lite shows (HISTORY is how a user reopens an old session); Lite Plus adds REVIEW. */
 export const LITE_NAV_ROUTES: ReadonlySet<string> = new Set(editionProfile(RAW_EDITION).navRoutes);
 
-/** The Settings tabs Lite shows. */
-export const LITE_SETTINGS_TABS: ReadonlySet<string> = new Set(['appearance', 'sound', 'translation']);
+/** The Settings tabs Lite shows. `account` is its Devices page: no sign-in, teams or sync (Dec 28 2026). */
+export const LITE_SETTINGS_TABS: ReadonlySet<string> = new Set(['account', 'appearance', 'sound', 'translation']);
 
 /**
  * The session tabs Lite shows, in its order (TERMINAL first, then COMMANDS, the session's plain shell, since

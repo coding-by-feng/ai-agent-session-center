@@ -36,15 +36,6 @@
   background: var(--bg-card);
   overflow-wrap: anywhere;
 }
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  gap: 16px;
-  align-items: start;
-}
-.column {
-  min-width: 0;
-}
 .form {
   display: grid;
   gap: 16px;
@@ -68,18 +59,10 @@
 }
 /* "Your account" under the device connection (plan 18). The destructive action sits below its own
    divider: a fixed separation, never a drift to the far edge. */
-.account,
 .accountDanger {
   margin-top: 16px;
   padding-top: 16px;
   border-top: 1px solid var(--border-subtle);
-}
-.account h4 {
-  margin: 0 0 8px;
-  font-size: 13px;
-}
-.account .toolbar {
-  margin: 8px 0;
 }
 /* The inline "Delete your account?" text: one idea per paragraph, with room between them. */
 .accountDanger .banner p {
@@ -150,131 +133,6 @@
   align-items: center;
   gap: 8px;
   margin: 8px 0;
-}
-/* Machines › This Mac (Dec 20 2026): a status line over a phones table, capped so a wide window
-   does not spread a three-column table across the screen. */
-.reachStack {
-  display: grid;
-  gap: 16px;
-  max-width: 960px;
-}
-.reachStack > .card {
-  margin: 0;
-}
-.reachStack h3 {
-  margin: 0 0 8px;
-  font-size: 14px;
-}
-.reachLine {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 24px;
-}
-.reachItem {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.reachLabel {
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-}
-.reachAddress {
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-/* The actions keep a fixed gap after the facts, never a drift to the far edge. */
-.reachActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.reachNote p,
-.reachDetails p {
-  margin: 8px 0 0;
-}
-.reachDetails {
-  margin-top: 8px;
-}
-.reachDetails > summary {
-  font-size: 12px;
-}
-.srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-.phoneTable {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-  /* The card breaks anywhere (long paths); a table cell must not split a word. */
-  overflow-wrap: normal;
-}
-.phoneTable th,
-.phoneTable td {
-  padding: 8px 16px 8px 0;
-  text-align: left;
-  vertical-align: middle;
-  font-weight: 400;
-}
-.phoneTable thead th {
-  padding-top: 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-.phoneTable tbody tr {
-  border-top: 1px solid var(--border-subtle);
-}
-.phoneTable td {
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-.phoneName {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-/* A narrow card: each phone takes two lines (name, then its two facts with their own captions),
-   since three columns at this width break words mid-way. */
-@media (max-width: 600px) {
-  .phoneTable thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .phoneTable tbody tr {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 4px 16px;
-    padding: 8px 0;
-  }
-  .phoneTable tbody th {
-    grid-column: 1 / -1;
-  }
-  .phoneTable th,
-  .phoneTable td {
-    padding: 0;
-    white-space: normal;
-  }
-  .phoneTable td[data-label]::before {
-    content: attr(data-label);
-    display: block;
-    font-size: 11px;
-  }
 }
 /* The GitHub accounts block keeps a gap before the next section's header. */
 .accounts {
@@ -511,14 +369,6 @@
   justify-content: flex-end;
   gap: 8px;
 }
-.files {
-  max-height: 220px;
-  margin: 8px 0;
-  padding-left: 24px;
-  overflow: auto;
-  font-family: var(--font-mono, monospace);
-  font-size: 12px;
-}
 .card details > summary {
   display: flex;
   align-items: center;
@@ -533,28 +383,6 @@
 .card details > summary:focus-visible {
   outline: 2px solid var(--accent-text);
   outline-offset: 2px;
-}
-/* Connection's "Advanced" disclosure (AASC-61): summaries here are flex, which drops the browser's
-   own marker, so it draws its own chevron or it reads as plain text. */
-.advanced > summary {
-  gap: 8px;
-}
-.advanced > summary::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(-45deg);
-  transition: transform 150ms ease;
-}
-.advanced[open] > summary::before {
-  transform: rotate(45deg);
-}
-@media (prefers-reduced-motion: reduce) {
-  .advanced > summary::before {
-    transition: none;
-  }
 }
 /* A row's own error (a refused tag, a failed check), with a red rule. */
 .rowError {
@@ -574,24 +402,6 @@
   max-height: calc(100dvh - 48px);
   overflow: auto;
   box-sizing: border-box;
-}
-.comparison {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-  gap: 16px;
-  margin: 16px 0;
-}
-.comparison dt {
-  margin-top: 8px;
-  font-weight: 600;
-}
-.comparison dd {
-  margin: 4px 0;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-.comparison ul {
-  padding-left: 16px;
 }
 @media (pointer: coarse) {
   .card details > summary {
@@ -711,40 +521,5 @@
   min-height: 44px;
   overflow-wrap: break-word;
 }
-
-/* The same status and controls are used by User Center, Agenda and Resources. */
-.accountPanel {
-  display: grid;
-  gap: 16px;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  color: var(--text-primary);
-  font-size: 13px;
-  line-height: 1.5;
-}
-.accountPanel > * { margin: 0; min-width: 0; overflow-wrap: break-word; }
-.accountPanel > :is(.statusBar, .error, .accountControls) { grid-column: 1 / -1; }
-.accountPanel .statusBar {
-  border-radius: 8px;
-  background: var(--bg-accent);
-  padding: 8px 16px;
-}
 .connectionState { font-weight: 600; color: var(--accent-text); }
 .identity { flex: 1 1 240px; min-width: 0; overflow-wrap: break-word; }
-.accountPanel :is(h3,h4) { margin: 0 0 8px; color: var(--text-primary); }
-.accountPanel p { margin: 8px 0; line-height: 1.5; }
-.accountPanel :is(button,summary) {
-  max-width: 100%;
-  white-space: normal;
-  line-height: 1.4;
-  overflow-wrap: break-word;
-}
-.accountPanel select { min-width: 0; max-width: 100%; }
-.accountPanel .toolbar { margin: 8px 0 0; }
-.accountControls:empty { display: none; }
-.accessActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border-subtle-strong);
-}

@@ -19,7 +19,7 @@ function unpairQuestion(mac: SavedMac, step: Exclude<UnpairStep, 'idle'>, a: Act
   if (step === 'unreachable') {
     return h('div', { class: className },
       alert(`Couldn’t reach ${mac.name}, so it still lists this ${device}.`),
-      para(`Remove it from this ${device} anyway, then revoke it in the Mac’s devices panel when you can.`, 'hint'),
+      para(`Remove it from this ${device} anyway, then remove it on the Mac when you can: Settings → Account.`, 'hint'),
       actions(
         button('Remove anyway', () => a.unpair(mac.id, true), 'danger'),
         button('Keep it', () => a.keepPaired(mac.id), 'quiet')));

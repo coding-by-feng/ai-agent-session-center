@@ -88,7 +88,7 @@ export function cloudCredential(dataDir: string): CloudCredential {
   }
 }
 
-export const CLOUD_RECONNECT = 'reconnect AASC Cloud: its saved sign-in was encrypted by the desktop app, which this server can\'t read. Connect again from RESOURCES ▸ Cloud in a browser.';
+export const CLOUD_RECONNECT = 'reconnect AASC Cloud: its saved sign-in was encrypted by the desktop app, which this server can\'t read. Connect again from Settings ▸ Account in a browser.';
 
 /** Said by status and doctor: what pauses when no dashboard is open (§11). */
 export const AUTOMATION_NOTE = 'The prompt queue, loops and auto-resume run only in a connected dashboard (a browser, the desktop app or the phone). With none open they pause; sessions and hooks keep running.';
@@ -319,7 +319,7 @@ export async function runChecks(deps: DoctorDeps): Promise<CheckResult[]> {
 
   const cloud = cloudCredential(deps.dataDir);
   if (cloud === 'encrypted') add({ state: 'warn', name: 'AASC Cloud', detail: CLOUD_RECONNECT });
-  else if (cloud === 'damaged') add({ state: 'warn', name: 'AASC Cloud', detail: 'its saved sign-in is damaged', fix: 'connect again from RESOURCES ▸ Cloud in a browser' });
+  else if (cloud === 'damaged') add({ state: 'warn', name: 'AASC Cloud', detail: 'its saved sign-in is damaged', fix: 'connect again from Settings ▸ Account in a browser' });
 
   // What a small box can hold (Linux only). Advice: a finding is ok, note or warn, so no row here can
   // fail the run.

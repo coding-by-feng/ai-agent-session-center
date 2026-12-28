@@ -15,6 +15,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, within, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router';
 import ResourcesView from './ResourcesView';
+import { getClientId } from '@/lib/deviceIdentity';
+import { usePresenceStore } from '@/stores/presenceStore';
 import { useUiStore } from '@/stores/uiStore';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
@@ -36,6 +38,9 @@ import {
 } from '@/__tests__/fixtures/resourceCatalog';
 
 beforeEach(() => {
+  // This computer's own window: the only one with a User Center.
+  usePresenceStore.setState({ devices: [{ clientId: getClientId(), label: 'Fixture', address: '::1', isLocal: true, connections: 1, connectedAt: 0, lastSeenAt: 0 }] });
+  useUiStore.setState({ activeModal: null });
   stubApi();
 });
 
@@ -50,12 +55,12 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe('ResourcesView — shell', () => {
-  it('renders the title and one tab row: Library · Sync · Projects · Machines', async () => {
+  it('renders the title and one tab row: Library · Sync · Projects', async () => {
     renderView();
     await ready();
     expect(screen.getByRole('heading', { name: /^resources$/i, level: 1 })).toBeInTheDocument();
     const tabs = within(screen.getByRole('tablist', { name: 'Resource sections' })).getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Library', 'Sync', 'Projects', 'Machines']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['Library', 'Sync', 'Projects']);
     expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
     // Data is Phase D: not even as a disabled tab. There is no second row of tabs.
     expect(screen.queryByRole('tab', { name: /data/i })).not.toBeInTheDocument();
@@ -97,8 +102,8 @@ describe('ResourcesView — shell', () => {
     ['section=sync', 'Sync'],
     ['section=cloud&cloudTab=resources', 'Library'],
     ['section=cloud&cloudTab=projects', 'Projects'],
-    ['section=cloud&cloudTab=remote', 'Machines'],
-    ['section=devices', 'Machines'],
+    ['section=cloud&cloudTab=remote', 'Library'],
+    ['section=devices', 'Library'],
   ])('an old link (%s) opens %s', async (query, tab) => {
     const mock = stubApi(); renderView(`/resources?${query}`); await ready();
     expect(screen.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true');
@@ -132,67 +137,35 @@ describe('ResourcesView — shell', () => {
     expect(screen.getByRole('heading', { name: 'Warnings · 3' })).toBeInTheDocument();
   });
 
-  // Connection became the cloud account dialog, opened from the end of the tab row on every tab.
-  it('the cloud account button opens the connection in a dialog', async () => {
-    const { cloudApi } = await import('@/lib/cloudApi');
-    const status = vi.spyOn(cloudApi, 'status').mockResolvedValue({ connection: null, state: 'disconnected', lastError: null });
+  // The cloud account's window became the User Center, Settings › Account (Dec 28 2026).
+  const settingsShown = () => { const ui = useUiStore.getState(); return ui.activeModal === 'settings' && ui.settingsTab === 'account'; };
+
+  it('the cloud account button opens the User Center, not a window of its own', async () => {
     renderView(); await ready();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(settingsShown()).toBe(false);
     fireEvent.click(await screen.findByRole('button', { name: /^Cloud account/ }));
-    const dialog = await screen.findByRole('dialog', { name: 'Cloud account' });
-    expect(await within(dialog).findByRole('heading', { name: 'Device connection' }, LAZY)).toBeInTheDocument();
-    status.mockRestore();
-  });
-
-  it.each(['section=connection', 'section=cloud&cloudTab=connection'])('an old link (%s) opens the account dialog over the Library', async (query) => {
-    renderView(`/resources?${query}`); await ready();
-    expect(await screen.findByRole('dialog', { name: 'Cloud account' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Library' })).toHaveAttribute('aria-selected', 'true');
-    // The link is spent: closing the dialog leaves a plain Library URL behind.
-    fireEvent.keyDown(document, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(urlParams().get('section')).toBeNull();
-    expect(urlParams().get('account')).toBeNull();
-  });
-
-  // Machines needs no catalog: a first scan in progress or a failed read belongs to the Library
-  // and Projects, not to a full-height screen above This Mac (review, Nov 13).
-  it.each([
-    ['still loading', 'hang' as const],
-    ['failed', { status: 500, error: 'Scan broke' }],
-  ])('Machines with the catalog %s shows This Mac, not the catalog screen', async (_label, reply) => {
-    stubApi({ catalogs: [reply] });
-    renderView('/resources?section=machines');
-    expect(await screen.findByRole('region', { name: 'This Mac' }, LAZY)).toBeInTheDocument();
-    expect(screen.queryByText('Loading resources…')).not.toBeInTheDocument();
-    expect(screen.queryByText('Scan broke')).not.toBeInTheDocument();
-  });
-
-  // An old Connection bookmark on a server without RESOURCES (404): the dialog can't render, so
-  // its modal id must not stay set and block every other "no modal open" check.
-  it('an old Connection link leaves no modal open when RESOURCES is unavailable', async () => {
-    stubApi({ catalogs: [{ status: 404, error: 'Not found' }] });
-    renderView('/resources?section=connection');
-    expect(await screen.findByText(/available only on this machine/, undefined, LAZY)).toBeInTheDocument();
-    await act(async () => {});
-    expect(useUiStore.getState().activeModal).toBeNull();
+    expect(settingsShown()).toBe(true);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  // Closing the dialog spends `account=1` but keeps the tab and Checks the link resolved to.
+  // Every link that named the account, Machines or remote access. Closing Settings spends it, and keeps the rest.
   it.each([
-    ['section=cloud&cloudTab=remote&account=1', 'machines', null],
+    ['section=connection', null, null],
+    ['section=cloud&cloudTab=connection', null, null],
+    ['section=cloud&cloudTab=remote', null, null],
+    ['section=devices', null, null],
+    ['section=machines', null, null],
     ['section=projects&account=1', 'projects', null],
     ['section=health&account=1', null, '1'],
-  ])('closing the account dialog opened by %s keeps where it was', async (query, section, checks) => {
+  ])('an old link (%s) opens the User Center once', async (query, section, checks) => {
     renderView(`/resources?${query}`); await ready();
-    await screen.findByRole('dialog', { name: 'Cloud account' });
-    fireEvent.keyDown(document, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(settingsShown()).toBe(true));
+    act(() => useUiStore.getState().closeModal());
+    await waitFor(() => expect(urlParams().get('section')).toBe(section));
     expect(urlParams().get('account')).toBeNull();
     expect(urlParams().get('cloudTab')).toBeNull();
-    expect(urlParams().get('section')).toBe(section);
     expect(urlParams().get('checks')).toBe(checks);
+    expect(useUiStore.getState().activeModal).toBeNull();
   });
 
   // A failed status read is not "Not connected": the provider never invents a connection state.
@@ -224,32 +197,9 @@ describe('ResourcesView — shell', () => {
     const reconnect = screen.getAllByRole('button', { name: /reconnect/i });
     expect(reconnect).toHaveLength(1);
     fireEvent.click(reconnect[0]);
-    expect(await screen.findByRole('dialog', { name: 'Cloud account' })).toBeInTheDocument();
+    expect(settingsShown()).toBe(true);
     status.mockRestore();
     projects.mockRestore();
-  });
-
-  // Machines (Nov 13 2026) starts with This Mac: how phones and other computers reach it (the old
-  // Connection › Remote access). Scan and SSH sign-in come next.
-  it('Machines shows This Mac with its remote access', async () => {
-    renderView('/resources?section=machines'); await ready();
-    expect(screen.getByRole('tab', { name: 'Machines' })).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByRole('region', { name: 'This Mac' }, LAZY)).toBeInTheDocument();
-  });
-
-  it('Machines reads Remote access once it is opened, then stays mounted (hidden) on another tab', async () => {
-    const { cloudApi } = await import('@/lib/cloudApi');
-    const read = vi.spyOn(cloudApi, 'remoteAccess').mockRejectedValue(new Error('no Tailscale here'));
-    renderView(); await ready();
-    expect(read).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('tab', { name: 'Machines' }));
-    const thisMac = await screen.findByRole('region', { name: 'This Mac' }, LAZY);
-    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
-    expect(thisMac).not.toBeVisible();
-    expect(screen.getByRole('region', { hidden: true, name: 'This Mac' })).toBe(thisMac);
-    expect(read).toHaveBeenCalledTimes(1);
-    read.mockRestore();
   });
 
   it('shows per-agent totals, the project count and the scan age', async () => {
@@ -724,8 +674,8 @@ describe('ResourcesView — URL state after outside navigation', () => {
   it('a filter change after the RESOURCES nav tab does not resurrect an earlier sub-tab', async () => {
     renderWithNav();
     await ready();
-    fireEvent.click(screen.getByRole('tab', { name: 'Machines' }));
-    await waitFor(() => expect(urlParams().get('section')).toBe('machines'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Projects' }));
+    await waitFor(() => expect(urlParams().get('section')).toBe('projects'));
 
     fireEvent.click(screen.getByRole('button', { name: 'nav: RESOURCES tab' }));
     await waitFor(() => expect(urlParams().toString()).toBe(''));
@@ -787,19 +737,6 @@ describe('ResourcesView — shortcut commands', () => {
     fireEvent.click(within(detail()).getByRole('button', { name: 'tdd' }));
     await waitFor(() => expect(urlParams().get('id')).toBe('sk-claude-tdd'));
   });
-});
-
-it('the account dialog shows the connection status', async () => {
-  const { cloudApi } = await import('@/lib/cloudApi');
-  const status = vi.spyOn(cloudApi, 'status').mockResolvedValue({ connection: null, state: 'disconnected', lastError: null });
-  renderView('/resources?section=connection');
-  await ready();
-  const dialog = await screen.findByRole('dialog', { name: 'Cloud account' });
-  expect(await within(dialog).findByRole('heading', { name: 'Device connection' }, LAZY)).toBeInTheDocument();
-  expect(await within(dialog).findByText(/Cloud · disconnected/)).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Cloud account: not connected' })).toBeInTheDocument();
-  expect(status).toHaveBeenCalled();
-  status.mockRestore();
 });
 
 it('going to Projects and back keeps the Library filters', async () => {

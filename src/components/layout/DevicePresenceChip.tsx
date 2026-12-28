@@ -27,30 +27,23 @@
  * hence the 10000+ band shared with Tooltip (10000) and SelectionPopup (10050),
  * not the small value it would "deserve" as a NavBar child.
  *
- * ## Two parts (plan 18 stage 2, Nov 20 2026)
+ * ## One list (Dec 28 2026)
  *
- * Where the account channels exist (`electronAPI.remotes.accountMachines`: the
- * desktop app on this computer, Full and Lite), the panel has two parts:
- * **Switch** (`DevicesSwitcher`, shown each time it opens) and **This computer**,
- * which holds what the panel held before with `MachineAccountSettings` in the
- * place of the remote computers, since Switch lists those. Only the part in view
- * is mounted, so only its polls run. Everywhere else (a browser, another device,
- * an app without the channels) the panel is what it was, pinned by
- * DevicePresenceChip.unchanged.test.tsx.
+ * On this computer the panel is `DevicesPanel`: the computers to switch to, the phones and "+ Add a device". Its
+ * old second tab, This computer (password, pairing, sharing), became the User Center, Settings › Account.
+ * Another device's panel is still the list of who is connected: nothing else is its to change.
  *
  * ## From the keyboard (plan 18 §5.4)
  *
- * - **Opening on Switch puts focus in it** (`focusOnOpen`, `useSwitcherKeys`): the
+ * - **Opening puts focus in the switcher** (`focusOnOpen`, `useSwitcherKeys`): the
  *   panel is portaled to the end of <body>, so Tab from the chip never reached it.
- *   A press on a part's tab is not an opening and moves no focus.
  * - **Escape closes the panel and returns focus** to the chip, or to what had focus
  *   when the `switchDevice` key opened it. The Escape is the panel's alone: before,
  *   the same press also reached the session panel's window listener, which brought
  *   a minimized session back and so took the header, and this chip, off the screen.
- * - **`switchDevice`** (⇧⌘S / Ctrl+Shift+S, `DEVICES_SWITCH_EVENT`) opens the panel
- *   on Switch, brings an open panel to Switch, and closes one already there. Focus
+ * - **`switchDevice`** (⇧⌘S / Ctrl+Shift+S, `DEVICES_SWITCH_EVENT`) opens the panel and closes an open one. Focus
  *   moves onto the panel at once, before any row is read, so the next key is never
- *   typed into the terminal it came from. Only with the Switch part.
+ *   typed into the terminal it came from. Only with the switcher.
  * - **`chipless`**: a session panel in view hides the Header, and this chip with it,
  *   which is when the key is pressed from a terminal. App mounts a chip-less copy
  *   there: no button, no polling, nothing drawn until the key opens the same panel
@@ -60,39 +53,25 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { createPortal } from 'react-dom';
 import { usePresenceStore, isLocalDevice } from '@/stores/presenceStore';
 import { getClientId } from '@/lib/deviceIdentity';
-import { releaseAllControls } from '@/lib/presenceClient';
-import { deviceChipTitle, drivingCount, summarizePhones } from '@/lib/devicePresenceSummary';
+import { deviceChipTitle, summarizePhones } from '@/lib/devicePresenceSummary';
 import { DEVICES_SWITCH_EVENT, hasAccountChannels } from '@/lib/devicesSwitcher';
 import { keyComboToGlyphs } from '@/lib/shortcutKeys';
 import { useShortcutStore } from '@/stores/shortcutStore';
-import { usePairedPhones, usePanelNetwork } from '@/hooks/useDevicePanelData';
+import { usePairedPhones } from '@/hooks/useDevicePanelData';
 import ConnectedDeviceList from '@/components/layout/ConnectedDeviceList';
-import PanelNetworkAddress from '@/components/layout/PanelNetworkAddress';
 import DeviceKindIcon from '@/components/layout/DeviceKindIcon';
 import { useT } from '@/stores/languageStore';
-import { OPEN_DEVICE_SETTINGS } from './userCenterEvents';
-import Tabs from '@/components/ui/Tabs';
-import { showToast } from '@/components/ui/ToastContainer';
 import { useIsDesktopApp } from '@/lib/platform';
 import styles from '@/styles/modules/DevicePresence.module.css';
 
-// Lazy: the pairing section carries a QR encoder, and this chip sits in the
-// eager header chunk. It only loads when a local user opens the panel.
-const PhonePairing = lazy(() => import('@/components/layout/PhonePairing'));
-const SharingDefault = lazy(() => import('@/components/layout/SharingDefault'));
-const DashboardPassword = lazy(() => import('@/components/layout/DashboardPassword'));
-const RemoteComputers = lazy(() => import('@/components/layout/RemoteComputers'));
-const DevicesSwitcher = lazy(() => import('@/components/layout/DevicesSwitcher'));
-const MachineAccountSettings = lazy(() => import('@/components/layout/MachineAccountSettings'));
-
-/** The panel's two parts, where the account channels exist. */
-type PanelPart = 'switch' | 'this-computer';
+// Lazy: this chip sits in the eager header chunk, and the panel carries the whole switcher.
+const DevicesPanel = lazy(() => import('@/components/layout/DevicesPanel'));
 
 /** Gap kept between the panel and the viewport edge. */
 const VIEWPORT_PAD = 8;
+/** Another device's panel, and this computer's (its footer holds two buttons in one row). */
 const PANEL_WIDTH = 320;
-/** The panel with Switch and This computer (plan 18). */
-const SWITCHER_PANEL_WIDTH = 360;
+const LOCAL_PANEL_WIDTH = 360;
 
 export interface DevicePresenceChipProps {
   /** The panel without its chip, for where the Header is hidden: see "From the keyboard" above. */
@@ -107,10 +86,6 @@ export default function DevicePresenceChip({ chipless = false }: DevicePresenceC
   // subscription is what actually feeds the render.
   const controllers = usePresenceStore((s) => s.controllers);
   const [open, setOpen] = useState(false);
-  /** Which part shows; every opening starts on Switch. */
-  const [part, setPart] = useState<PanelPart>('switch');
-  /** The panel has just opened on Switch, or the key brought it there: focus goes into the part. A tab press ends it. */
-  const [arrival, setArrival] = useState(false);
   /** Where a close from the keyboard puts focus: what had it when the key opened the panel; null means the chip. */
   const returnTo = useRef<HTMLElement | null>(null);
   /** The key opened the panel: focus moves onto it as soon as it is drawn. */
@@ -125,19 +100,13 @@ export default function DevicePresenceChip({ chipless = false }: DevicePresenceC
   const deviceKey = devices.map((d) => d.clientId).join(',');
   // A chip-less copy draws no counts, so it reads none.
   const pairedPhones = usePairedPhones(isMac && !chipless, deviceKey);
-  const { networkUrl } = usePanelNetwork(open);
-
-  // Pairing answers the AASC page on this machine only; a remote device would
-  // get 404s, so the section isn't offered there.
-  const canPairPhones = isLocalDevice(devices, myId);
   // Remote computers live in Electron's main process: the desktop app on this machine only.
   const isDesktopApp = useIsDesktopApp();
-  const canPairRemotes = canPairPhones && isDesktopApp && !!window.electronAPI?.remotes;
+  const canPairRemotes = isMac && isDesktopApp && !!window.electronAPI?.remotes;
   // The account's computers (plan 18): the app's main process must offer them. A Client edition's doesn't.
   const hasSwitcher = canPairRemotes && hasAccountChannels();
   const switchCombo = useShortcutStore((s) => s.bindings.find((b) => b.actionId === 'switchDevice')?.combo ?? null);
-  // The two-part panel is a little wider: its footer holds two actions that need 327px to share a row.
-  const panelWidth = hasSwitcher ? SWITCHER_PANEL_WIDTH : PANEL_WIDTH;
+  const panelWidth = isMac ? LOCAL_PANEL_WIDTH : PANEL_WIDTH;
 
   const place = useCallback(() => {
     const trigger = triggerRef.current;
@@ -209,43 +178,23 @@ export default function DevicePresenceChip({ chipless = false }: DevicePresenceC
     };
   }, [open, place, placeInCorner, chipless, closeFromKeyboard]);
 
-  // Settings › Account's "Devices and security" opens the local settings side, not the computer switcher.
-  // The chip-less copy answers too (Dec 23 2026): with the header hidden it is the only chip mounted.
-  useEffect(() => {
-    if (!isMac) return;
-    const openSettings = () => {
-      returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      takeFocus.current = true;
-      if (chipless) placeInCorner();
-      setPart('this-computer');
-      setArrival(false);
-      setOpen(true);
-    };
-    document.addEventListener(OPEN_DEVICE_SETTINGS, openSettings);
-    return () => document.removeEventListener(OPEN_DEVICE_SETTINGS, openSettings);
-  }, [isMac, chipless, placeInCorner]);
-
   // The `switchDevice` key. setState from a listener's callback, never from the effect's own body.
   useEffect(() => {
     if (!hasSwitcher) return undefined;
     const onSwitchKey = () => {
-      if (open && part === 'switch') {
+      if (open) {
         closeFromKeyboard();
         return;
       }
-      if (!open) {
-        const active = document.activeElement;
-        returnTo.current = active instanceof HTMLElement && active !== document.body ? active : null;
-        takeFocus.current = true;
-        if (chipless) placeInCorner();
-        setOpen(true);
-      }
-      setPart('switch');
-      setArrival(true);
+      const active = document.activeElement;
+      returnTo.current = active instanceof HTMLElement && active !== document.body ? active : null;
+      takeFocus.current = true;
+      if (chipless) placeInCorner();
+      setOpen(true);
     };
     document.addEventListener(DEVICES_SWITCH_EVENT, onSwitchKey);
     return () => document.removeEventListener(DEVICES_SWITCH_EVENT, onSwitchKey);
-  }, [hasSwitcher, chipless, open, part, placeInCorner, closeFromKeyboard]);
+  }, [hasSwitcher, chipless, open, placeInCorner, closeFromKeyboard]);
 
   useEffect(() => {
     if (!open || !pos || !takeFocus.current) return;
@@ -253,58 +202,10 @@ export default function DevicePresenceChip({ chipless = false }: DevicePresenceC
     panelRef.current?.focus();
   }, [open, pos]);
 
-  const handleReleaseAll = async () => {
-    const { released } = await releaseAllControls();
-    showToast(
-      released.length > 0
-        ? t('center.cleared', { count: released.length })
-        : t('center.noActivity'),
-      'info',
-      3000,
-    );
-  };
-
-  const myControlled = drivingCount(controllers, myId);
-  const phoneSummary = summarizePhones(canPairPhones ? pairedPhones : null);
+  const phoneSummary = summarizePhones(isMac ? pairedPhones : null);
   const chipTitle = deviceChipTitle(devices.length, phoneSummary);
   // The tooltip names the `switchDevice` key as bound now (Nov 27 2026), so it is found without the shortcuts list.
   const switchHint = hasSwitcher && switchCombo !== null ? ` · Switch computer ${keyComboToGlyphs(switchCombo)}` : '';
-
-  /** What the panel held before the switcher: all of it without the account channels, the This computer part with them. */
-  const thisComputer = (
-    <>
-      {/* The actions lead, so Pair is in view without scrolling; the devices list follows them. */}
-      {canPairPhones && (
-        <Suspense fallback={null}>
-          <SharingDefault />
-          {/* Before pairing: without a password no phone or computer can connect (Nov 27 2026). */}
-          <DashboardPassword />
-          <PhonePairing />
-          {/* With the switcher, the remote computers are its rows; their place here goes to the account settings. */}
-          {hasSwitcher ? <MachineAccountSettings /> : canPairRemotes && <RemoteComputers />}
-        </Suspense>
-      )}
-
-      <div className={styles.panelHead}>Connected devices</div>
-
-      <ConnectedDeviceList devices={devices} controllers={controllers} myId={myId} />
-
-      <p className={styles.explainer}>
-        {t('center.sharing')}
-      </p>
-
-      {networkUrl && <PanelNetworkAddress url={networkUrl} />}
-
-      {myControlled > 0 && (
-        <button className={styles.releaseBtn} onClick={handleReleaseAll}>
-          {t('center.clear')}
-        </button>
-      )}
-
-      {/* No-password warning: the panel's DashboardPassword section (Nov 27 2026) says it and sets one,
-          so the old "run npm run set-password" line, which a packaged app can't follow, is gone. */}
-    </>
-  );
 
   return (
     <>
@@ -313,8 +214,6 @@ export default function DevicePresenceChip({ chipless = false }: DevicePresenceC
         className={`${styles.chip} ${open ? styles.chipOpen : ''}`}
         onClick={() => {
           returnTo.current = null;
-          setPart('switch');
-          setArrival(true);
           setOpen((v) => !v);
         }}
         aria-expanded={open}
@@ -353,35 +252,23 @@ export default function DevicePresenceChip({ chipless = false }: DevicePresenceC
             role="dialog"
             aria-label="Connected devices"
             // With the Switch part the key lands focus here first. Never a tab stop.
-            tabIndex={hasSwitcher || part === 'this-computer' ? -1 : undefined}
+            tabIndex={isMac ? -1 : undefined}
           >
-            {hasSwitcher ? (
-              <Tabs
-                tabs={[
-                  {
-                    id: 'switch',
-                    label: 'Switch',
-                    content: (
-                      // Keyed: This computer also starts with a <Suspense>, and React would reuse this one for
-                      // it, keeping the switcher mounted (hidden, still polling) while those sections load.
-                      <Suspense key="switch" fallback={null}>
-                        <DevicesSwitcher onLeave={() => setOpen(false)} focusOnOpen={arrival} />
-                      </Suspense>
-                    ),
-                  },
-                  { id: 'this-computer', label: 'This computer', content: thisComputer },
-                ]}
-                activeTab={part}
-                onTabChange={(id) => {
-                  setPart(id === 'this-computer' ? 'this-computer' : 'switch');
-                  setArrival(false);
-                }}
-                tabListClassName={styles.parts}
-                tabClassName={styles.part}
-                activeTabClassName={styles.partActive}
-                panelClassName={styles.partPanel}
-              />
-            ) : thisComputer}
+            {isMac ? (
+              <Suspense fallback={null}>
+                <DevicesPanel
+                  computers={hasSwitcher ? 'switcher' : canPairRemotes ? 'remotes' : 'none'}
+                  onLeave={() => setOpen(false)}
+                  focusOnOpen
+                />
+              </Suspense>
+            ) : (
+              <>
+                <div className={styles.panelHead}>Connected devices</div>
+                <ConnectedDeviceList devices={devices} controllers={controllers} myId={myId} />
+                <p className={styles.explainer}>{t('center.sharing')}</p>
+              </>
+            )}
           </div>,
           document.body,
         )}

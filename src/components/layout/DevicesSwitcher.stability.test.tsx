@@ -76,9 +76,7 @@ describe('DevicesSwitcher — a row stays the same row', () => {
 
 describe('DevicesSwitcher — two computers waiting for Allow at once', () => {
   async function pairByLink(): Promise<void> {
-    fireEvent.click(await screen.findByRole('button', { name: '+ Add a computer by link' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Pairing link' }), { target: { value: 'https://aasc.work/pair#v=2' } });
-    fireEvent.click(button('Pair'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pair the link' }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('On New Mac, press Allow for this computer.'));
   }
 

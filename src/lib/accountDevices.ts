@@ -1,5 +1,5 @@
 /**
- * accountDevices — a device on the AASC Cloud account, in words (RESOURCES → Machines › Devices on your account).
+ * accountDevices — a device on the AASC Cloud account, in words (Settings › Account › Devices on your account).
  *
  * The account says what a device is in three short codes, any of which can be missing or one a later backend adds:
  * `kind`, `platform` (macos · windows · linux · ios · android) and `edition` (full · lite · server · client), plus

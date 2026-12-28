@@ -170,7 +170,7 @@ export async function runStatus(deps: StatusDeps): Promise<number> {
   rows.push(['Hooks', Object.entries(hooks).map(([cli, ok]) => `${cli} ${ok ? '✓' : '✗'}`).join(' · ') || 'none enabled']);
   if (cliAuth && cliAuth.clis.length > 0) rows.push(['Login', loginLine(cliAuth.clis)]);
   if (cloud === 'encrypted') rows.push(['Cloud', CLOUD_RECONNECT]);
-  else if (cloud === 'damaged') rows.push(['Cloud', 'its saved sign-in is damaged: connect again from RESOURCES ▸ Cloud']);
+  else if (cloud === 'damaged') rows.push(['Cloud', 'its saved sign-in is damaged: connect again from Settings ▸ Account']);
   if (running) rows.push(['Automation', automation]);
 
   out(head);

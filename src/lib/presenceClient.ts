@@ -188,10 +188,6 @@ export function releaseControl(sessionId: string): Promise<{ ok: boolean; releas
   return postJson('/api/presence/control/release', { sessionId }, { ok: true, released: false });
 }
 
-export function releaseAllControls(): Promise<{ ok: boolean; released: string[] }> {
-  return postJson('/api/presence/control/release-all', {}, { ok: true, released: [] });
-}
-
 /** Ask the current holder to hand over — cooperative, does not grant anything. */
 export function requestControl(sessionId: string): Promise<{ ok: boolean; holder?: ControlHolderView }> {
   return postJson('/api/presence/control/request', { sessionId }, { ok: false });

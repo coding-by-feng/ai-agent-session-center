@@ -2,7 +2,7 @@
 // when it reads the directory (plan 18 stage 2).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, fireEvent, waitFor, act, within } from '@testing-library/react';
-import { useLocation } from 'react-router';
+import { useUiStore } from '@/stores/uiStore';
 import type { AccountDirectory, RemoteComputer, RemoteResult } from '@/types/electron';
 import {
   HERE, directoryOf, installWorld, linked, machine, ok, record, refused, renderSwitcher, type World,
@@ -15,12 +15,6 @@ const NEEDS_SIGN_IN = 'This computer signed in before its computers could be lis
 const UNREACHABLE = 'Can’t reach AASC Cloud. Computers you already connected still work.';
 const UNSUPPORTED = 'AASC Cloud can’t list your account’s computers yet. Computers you already connected still work.';
 const ONLY_THIS_ONE = 'Sign in on another computer with the same Google account and it shows up here.';
-
-/** Where the router is, for the one action that leaves the panel. */
-function Where() {
-  const location = useLocation();
-  return <span data-testid="where">{location.pathname + location.search}</span>;
-}
 
 let world: World;
 
@@ -42,7 +36,7 @@ async function expectLinkListUsable(): Promise<void> {
   const byLink = await screen.findByRole('region', { name: 'Paired by link' });
   expect(await within(byLink).findByText('Online · Tailscale · 4 shared')).toBeTruthy();
   expect(button('Open Old NUC').disabled).toBe(false);
-  expect(button('+ Add a computer by link')).toBeTruthy();
+  expect(button('+ Add a device')).toBeTruthy();
 }
 
 describe('DevicesSwitcher — the directory’s states', () => {
@@ -57,19 +51,19 @@ describe('DevicesSwitcher — the directory’s states', () => {
   it.each([
     ['signed-out', SIGNED_OUT],
     ['needs-sign-in', NEEDS_SIGN_IN],
-  ] as const)('%s: one line, and "Open AASC Cloud" goes to the account dialog on RESOURCES', async (state, words) => {
+  ] as const)('%s: one line, and "Open AASC Cloud" opens the User Center', async (state, words) => {
     world.directory = { state, machines: [] };
     world.stored = [linked()];
     const onLeave = vi.fn();
-    renderSwitcher(onLeave, <Where />);
+    useUiStore.setState({ activeModal: null });
+    renderSwitcher(onLeave);
     expect(await screen.findByText(words)).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'This computer' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'My computers' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     await expectLinkListUsable();
-    expect(screen.getByTestId('where').textContent).toBe('/');
     fireEvent.click(button('Open AASC Cloud'));
-    expect(screen.getByTestId('where').textContent).toBe('/resources?account=1');
+    expect(useUiStore.getState()).toMatchObject({ activeModal: 'settings', settingsTab: 'account' });
     expect(onLeave).toHaveBeenCalledTimes(1);
   });
 
@@ -163,56 +157,6 @@ describe('DevicesSwitcher — the directory’s states', () => {
     renderSwitcher();
     expect(await screen.findByText('Not connected yet')).toBeTruthy();
     for (const words of [SIGNED_OUT, NEEDS_SIGN_IN, UNREACHABLE, ONLY_THIS_ONE, 'Checking…']) expect(screen.queryByText(words)).toBeNull();
-  });
-});
-
-describe('DevicesSwitcher — Manage devices…', () => {
-  const MACHINES = '/resources?section=machines';
-
-  it('with the directory listed: a link beside "+ Add a computer by link" that goes to RESOURCES → Machines and closes the panel', async () => {
-    world.directory = directoryOf(HERE, machine({}));
-    const onLeave = vi.fn();
-    renderSwitcher(onLeave, <Where />);
-    const link = await screen.findByRole('link', { name: 'Manage devices…' });
-    expect(link.getAttribute('href')).toBe(MACHINES);
-    // Beside the add button: the two share one footer row (which wraps when the panel is too narrow for both).
-    expect(link.parentElement).toBe(button('+ Add a computer by link').parentElement);
-    expect(button('+ Add a computer by link').compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(link);
-    expect(screen.getByTestId('where').textContent).toBe(MACHINES);
-    expect(onLeave).toHaveBeenCalledTimes(1);
-  });
-
-  it('is there with only this computer on the account too', async () => {
-    renderSwitcher(() => {}, <Where />);
-    await screen.findByText(ONLY_THIS_ONE);
-    expect(screen.getByRole('link', { name: 'Manage devices…' })).toBeTruthy();
-  });
-
-  it.each<[string, () => Promise<RemoteResult<AccountDirectory>>, string | RegExp]>([
-    ['the first read is out', () => new Promise(() => {}), 'Checking…'],
-    ['signed-out', () => ok({ state: 'signed-out', machines: [] }), SIGNED_OUT],
-    ['needs-sign-in', () => ok({ state: 'needs-sign-in', machines: [] }), NEEDS_SIGN_IN],
-    ['unreachable', () => ok({ state: 'unreachable', machines: [] }), UNREACHABLE],
-    ['the read failed', () => refused('This window may not ask for the account’s computers.'), /may not ask/],
-  ])('is absent while %s', async (_label, respond, words) => {
-    world.api.accountMachines.mockImplementation(respond);
-    renderSwitcher(() => {}, <Where />);
-    await screen.findByText(words);
-    await screen.findByRole('button', { name: '+ Add a computer by link' });
-    expect(screen.queryByRole('link', { name: 'Manage devices…' })).toBeNull();
-    expect(screen.queryByText(/Manage devices/)).toBeNull();
-  });
-
-  it('gives way to the pairing-link form, and is back when the form closes', async () => {
-    world.directory = directoryOf(HERE, machine({}));
-    renderSwitcher(() => {}, <Where />);
-    await screen.findByRole('link', { name: 'Manage devices…' });
-    fireEvent.click(button('+ Add a computer by link'));
-    expect(screen.getByRole('textbox', { name: 'Pairing link' })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Manage devices…' })).toBeNull();
-    fireEvent.click(button('Cancel'));
-    expect(screen.getByRole('link', { name: 'Manage devices…' })).toBeTruthy();
   });
 });
 

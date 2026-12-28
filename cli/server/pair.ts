@@ -64,8 +64,8 @@ function framed(qr: string): string[] {
   const side = [
     '',
     'Phone: scan this with the AASC app.',
-    'Computer: paste the link below into',
-    'Remote computers ▸ + Add a computer.',
+    'Computer: open the devices panel, press',
+    '+ Add, and paste the link below.',
   ];
   return qr.split('\n').map((row, i) => `  ${row}${side[i] ? `      ${side[i]}` : ''}`);
 }

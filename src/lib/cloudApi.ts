@@ -152,7 +152,7 @@ const defaults: z.ZodType<CloudDefaults> = z
   .object({ backendUrl: z.string().url(), deviceName: z.string() })
   .strict();
 /**
- * One device signed in to the account (plan 18, RESOURCES → Machines). `kind`, `platform` and
+ * One device signed in to the account (plan 18, Settings › Account). `kind`, `platform` and
  * `edition` are the backend's own short codes, or one a later backend adds; times are ms.
  */
 export interface AccountDevice {
@@ -182,12 +182,14 @@ const accountDevice: z.ZodType<AccountDevice> = z.object({
   current: z.boolean(),
 });
 /** Each row is read on its own: one that cannot be read is left out, never a failure of the list. */
-const accountDevicesAnswer = z.object({ devices: z.array(z.unknown()) }).transform(({ devices }) => ({
-  devices: devices.flatMap((row) => {
+const accountDevicesAnswer = z.object({ devices: z.array(z.unknown()) }).transform(({ devices: rows }) => {
+  const devices = rows.flatMap((row) => {
     const read = accountDevice.safeParse(row);
     return read.success ? [read.data] : [];
-  }),
-}));
+  });
+  /** `unread`: rows this page can't read, so nothing may claim to have dealt with every device. */
+  return { devices, unread: rows.length - devices.length };
+});
 // Remote access (AASC-60) is this Mac's own Tailscale state, answered with no cloud connection and
 // so with no account binding. Like `status`, the view is strict: a field the server grows later
 // (an auth URL, a confirm code) is added here on purpose and never reaches the page by accident.
@@ -391,10 +393,6 @@ export const cloudApi = {
     input: { backendUrl: string; pairingCode: string; deviceName: string },
     signal?: AbortSignal,
   ) => request('/connect', 'POST', undefined, input, connection, signal),
-  disconnect: (binding: CloudReviewBinding, signal?: AbortSignal) =>
-    request('/disconnect', 'POST', binding, {}, status, signal),
-  revoke: (binding: CloudReviewBinding, signal?: AbortSignal) =>
-    request('/revoke', 'POST', binding, {}, status, signal),
   /**
    * Signs this computer out of its account and forgets the connection here. `signedOut` false: it is forgotten here,
    * but AASC Cloud couldn't be told, so the account still lists this computer.

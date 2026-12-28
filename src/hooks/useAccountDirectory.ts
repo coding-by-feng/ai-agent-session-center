@@ -49,8 +49,11 @@ async function ask(api: RemoteComputersAPI): Promise<DirectoryView> {
   }
 }
 
-export function useAccountDirectory(api: RemoteComputersAPI): AccountDirectoryState {
-  const [view, setView] = useState<DirectoryView>({ state: 'loading' });
+const LOADING: DirectoryView = { state: 'loading' };
+
+/** `account` names whose directory it is: when it changes, the old one is gone at once and the new one is read. */
+export function useAccountDirectory(api: RemoteComputersAPI, account = ''): AccountDirectoryState {
+  const [read, setRead] = useState<{ account: string; view: DirectoryView }>({ account, view: LOADING });
   const [retrying, setRetrying] = useState(false);
   /** Asks the open switcher's reader for one more read; does nothing once it has closed. */
   const request = useRef<() => void>(() => {});
@@ -59,30 +62,30 @@ export function useAccountDirectory(api: RemoteComputersAPI): AccountDirectorySt
     let alive = true;
     let inFlight = false;
     let again = false;
-    const read = async (): Promise<void> => {
+    const load = async (): Promise<void> => {
       if (inFlight) return;
       inFlight = true;
       do {
         again = false;
         const next = await ask(api);
         if (!alive) return;
-        setView(next);
+        setRead({ account, view: next });
       } while (again);
       inFlight = false;
       setRetrying(false);
     };
     request.current = () => {
       if (inFlight) again = true;
-      else void read();
+      else void load();
     };
-    void read();
-    const timer = setInterval(() => void read(), READ_EVERY_MS);
+    void load();
+    const timer = setInterval(() => void load(), READ_EVERY_MS);
     return () => {
       alive = false;
       request.current = () => {};
       clearInterval(timer);
     };
-  }, [api]);
+  }, [api, account]);
 
   const refresh = useCallback(() => request.current(), []);
 
@@ -91,5 +94,5 @@ export function useAccountDirectory(api: RemoteComputersAPI): AccountDirectorySt
     request.current();
   }, []);
 
-  return { view, retrying, refresh, retry };
+  return { view: read.account === account ? read.view : LOADING, retrying, refresh, retry };
 }

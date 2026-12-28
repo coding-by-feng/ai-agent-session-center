@@ -5,7 +5,6 @@
  * keyboard handling arrived.
  */
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
 import Button from '@/components/ui/Button';
 import Menu from '@/components/ui/Menu';
 import type { DirectoryView } from '@/hooks/useAccountDirectory';
@@ -14,6 +13,7 @@ import { sessionBadges, type RowBadge } from '@/lib/remoteComputerBadges';
 import { sessionsLine, type AccountRow } from '@/lib/remoteComputerRows';
 import { countListedSessions, countSessionsNeedingYou } from '@/lib/sessionNeeds';
 import { useSessionStore } from '@/stores/sessionStore';
+import { useUiStore } from '@/stores/uiStore';
 import rows from '@/styles/modules/RemoteComputers.module.css';
 import styles from '@/styles/modules/DevicesSwitcher.module.css';
 import { ConnectButton, MenuSlot } from './RemoteComputerRow';
@@ -29,8 +29,6 @@ const NEEDS_SIGN_IN = IS_LITE
 const UNREACHABLE = 'Can’t reach AASC Cloud. Computers you already connected still work.';
 /** The cloud answered, but its backend has no machines service: only a backend update changes it, so no Retry. */
 const UNSUPPORTED = 'AASC Cloud can’t list your account’s computers yet. Computers you already connected still work.';
-/** RESOURCES with its ☁ account dialog open (`account=1`, ResourcesView). */
-const CLOUD_ACCOUNT_PATH = '/resources?account=1';
 
 /**
  * This computer: its name and "here", and under them its sessions and how many of them need the person, when it has
@@ -187,13 +185,13 @@ export function DirectoryNotice({ view, retrying, onRetry, onLeave }: DirectoryN
 
 /** Its own component so the router is asked only where the button shows. */
 function OpenCloudButton({ onLeave }: { onLeave?: () => void }) {
-  const navigate = useNavigate();
+  const openUserCenter = useUiStore((s) => s.openUserCenter);
   return (
     <Button
       size="sm"
       onClick={() => {
-        void navigate(CLOUD_ACCOUNT_PATH);
         onLeave?.();
+        openUserCenter();
       }}
     >
       Open AASC Cloud

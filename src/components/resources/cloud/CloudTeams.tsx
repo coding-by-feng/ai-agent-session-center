@@ -20,7 +20,8 @@ import styles from '@/styles/modules/CloudResources.module.css';
 
 const errorText = (error: unknown): string => (error instanceof TeamsApiError ? error.message : 'That didn’t work. Try again.');
 
-export default function CloudTeams() {
+/** `titled`: the User Center's Teams page already carries the heading. */
+export default function CloudTeams({ titled = true }: { titled?: boolean }) {
   const session = useCloudSession();
   const signedIn = session.status.connection !== null && session.status.state !== 'revoked';
   const [overview, setOverview] = useState<TeamsOverview | null>(null);
@@ -79,8 +80,8 @@ export default function CloudTeams() {
 
   const opened = open && overview?.groups.find((g) => g.id === open);
   return (
-    <section className={styles.card} aria-labelledby="teams-title">
-      <h3 id="teams-title">Teams</h3>
+    <section className={styles.card} aria-label="Teams">
+      {titled && <h3>Teams</h3>}
       {error && <div className={styles.error} role="alert">{error}</div>}
       {opened ? (
         <TeamDetail

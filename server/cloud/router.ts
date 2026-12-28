@@ -19,7 +19,7 @@ export const DEFAULT_CLOUD_BACKEND_URL = 'https://api.aasc.work';
  * cloud couldn't be told, so signing out always works offline; the answer says which it was, because the account
  * then still lists this computer. A device the account had already ended counts as signed out.
  */
-async function signOutOfAccount(cloud: CloudConnector): Promise<boolean> {
+async function signOutOfAccount(cloud: CloudConnector, reviewed: ReturnType<typeof bindingFromHeaders>): Promise<boolean> {
   let signedOut = cloud.status().state === 'revoked';
   if (!signedOut) {
     try {
@@ -30,6 +30,8 @@ async function signOutOfAccount(cloud: CloudConnector): Promise<boolean> {
       if (!signedOut) log.warn('cloud', `Signed out here only: ${error instanceof CloudError ? error.code : 'cloud_error'}`);
     }
   }
+  // Telling the cloud can take seconds. A sign-in that finished meanwhile is not the one the person ended.
+  assertCloudBinding(cloud, reviewed);
   await cloud.disconnectCloud();
   return signedOut;
 }
@@ -162,8 +164,9 @@ export function createCloudRouter(
   });
   // The User Center's "Sign out" (Dec 28 2026): out of the account in the cloud too, not only forgotten here.
   router.post('/sign-out', async (req, res) => {
-    assertCloudBinding(cloud, bindingFromHeaders(req));
-    const signedOut = await signOutOfAccount(cloud);
+    const reviewed = bindingFromHeaders(req);
+    assertCloudBinding(cloud, reviewed);
+    const signedOut = await signOutOfAccount(cloud, reviewed);
     res.json({ success: true, data: { status: cloud.status(), signedOut } });
   });
   router.post('/revoke', async (req, res) => {

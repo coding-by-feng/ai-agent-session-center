@@ -1,8 +1,9 @@
 // DevicesSwitcher.fixtures.tsx — a fake `window.electronAPI.remotes` with the account channels, for the switcher's tests.
+import { useRef, type ReactNode } from 'react';
 import { vi } from 'vitest';
 import { render } from '@testing-library/react';
-import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
+import { useRemoteComputers } from '@/hooks/useRemoteComputers';
 import DevicesSwitcher from './DevicesSwitcher';
 import type {
   AccountDirectory, AccountMachine, RemoteComputer, RemoteComputerCheck, RemoteComputersAPI, RemoteResult,
@@ -109,10 +110,25 @@ export function fleet(world: World, account: readonly string[], links: readonly 
  * `beside`: anything else to draw inside the same router (a test's own location probe). `focusOnOpen`: draw it as
  * the panel does when it has just opened on Switch.
  */
+/** What DevicesPanel gives the switcher: its computers list, its footer, and (as its Add a device page does) a pairing. */
+export function Host({ onLeave = () => {}, focusOnOpen = false }: { onLeave?: () => void; focusOnOpen?: boolean }) {
+  const api = window.electronAPI!.remotes!;
+  const remotes = useRemoteComputers(api);
+  const add = useRef<HTMLButtonElement>(null);
+  const pair = () => void api.add('https://aasc.work/pair#v=2').then((r) => { if (r.ok) remotes.added(r.data); });
+  return (
+    <DevicesSwitcher
+      api={api} remotes={remotes} onLeave={onLeave} focusOnOpen={focusOnOpen} addButtonRef={add}
+      phones={<section aria-label="Phones" />}
+      footer={<div><button type="button" ref={add}>+ Add a device</button><button type="button" onClick={pair}>Pair the link</button></div>}
+    />
+  );
+}
+
 export function renderSwitcher(onLeave: () => void = () => {}, beside: ReactNode = null, focusOnOpen = false) {
   return render(
     <MemoryRouter initialEntries={['/']}>
-      <DevicesSwitcher onLeave={onLeave} focusOnOpen={focusOnOpen} />
+      <Host onLeave={onLeave} focusOnOpen={focusOnOpen} />
       {beside}
     </MemoryRouter>,
   );

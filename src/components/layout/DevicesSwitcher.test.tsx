@@ -1,13 +1,12 @@
 // DevicesSwitcher.test.tsx — the Switch part of the devices panel (plan 18 stage 2): its sections and every row state.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
+import { screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { showToast } from '@/components/ui/ToastContainer';
 import type { RemoteComputer, RemoteResult } from '@/types/electron';
 import {
   HERE, directoryOf, installWorld, linked, machine, offline, ok, online, pending, record, refused, renderSwitcher, unproved,
   type World,
 } from './DevicesSwitcher.fixtures';
-import DevicesSwitcher from './DevicesSwitcher';
 
 vi.mock('@/components/ui/ToastContainer', () => ({ showToast: vi.fn() }));
 
@@ -32,13 +31,6 @@ const follows = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOC
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
 
 describe('DevicesSwitcher — sections', () => {
-  it('renders nothing without the account channels (a browser, an older app, a Client edition)', () => {
-    delete (world.api as Partial<World['api']>).accountMachines;
-    const { container } = render(<DevicesSwitcher />);
-    expect(container.textContent).toBe('');
-    expect(world.api.list).not.toHaveBeenCalled();
-  });
-
   it('draws This computer, My computers and Paired by link in that order, one action per row', async () => {
     world.directory = directoryOf(HERE, machine({}), VPS, IMAC, LINUX);
     world.stored = [
@@ -84,10 +76,11 @@ describe('DevicesSwitcher — sections', () => {
     expect(button('Open Old NUC').disabled).toBe(false);
     expect(button('More for Old NUC')).toBeTruthy();
 
-    const add = button('+ Add a computer by link');
+    const add = button('+ Add a device');
     expect(follows(here, mine)).toBe(true);
     expect(follows(mine, byLink)).toBe(true);
-    expect(follows(byLink, add)).toBe(true);
+    expect(follows(byLink, region('Phones'))).toBe(true);
+    expect(follows(region('Phones'), add)).toBe(true);
   });
 
   it('never lists an account record under Paired by link as well', async () => {
@@ -110,10 +103,10 @@ describe('DevicesSwitcher — sections', () => {
     await screen.findByText('Online · Tailscale · 4 shared');
     expect(screen.queryByRole('region', { name: 'This computer' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Paired by link' })).toBeNull();
-    expect(button('+ Add a computer by link')).toBeTruthy();
+    expect(button('+ Add a device')).toBeTruthy();
   });
 
-  it('pairs by link from the switcher, with the same card to compare the code', async () => {
+  it('a computer added by link shows its card to compare the code', async () => {
     const added = linked({ id: 'r-new', name: 'New Mac', status: 'pending', confirmCode: '654321' });
     world.api.add.mockImplementation(() => {
       world.stored = [added];
@@ -121,9 +114,7 @@ describe('DevicesSwitcher — sections', () => {
     });
     world.answers = { 'r-new': pending() };
     renderSwitcher();
-    fireEvent.click(await screen.findByRole('button', { name: '+ Add a computer by link' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Pairing link' }), { target: { value: 'https://aasc.work/pair#v=2' } });
-    fireEvent.click(button('Pair'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pair the link' }));
     await waitFor(() => expect(world.api.add).toHaveBeenCalledWith('https://aasc.work/pair#v=2'));
     expect((await screen.findByRole('status')).textContent).toContain('On New Mac, press Allow for this computer. Check it shows 654 321.');
     expect(within(region('Paired by link')).getByText('Waiting for Allow · code 654 321')).toBeTruthy();

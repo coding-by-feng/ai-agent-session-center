@@ -688,6 +688,8 @@ export function presenceFor(isLocal: boolean): ReturnType<typeof presence.presen
   if (isLocal) return snapshot;
   return {
     ...snapshot,
+    // How another device signed in is this computer's to know (its User Center's list).
+    devices: snapshot.devices.map(({ paired: _paired, ...device }) => device),
     controllers: snapshot.controllers.filter((c) => canSeeSession(false, getSession(c.sessionId))),
   };
 }

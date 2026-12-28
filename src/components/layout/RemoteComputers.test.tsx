@@ -176,7 +176,7 @@ describe('RemoteComputers', () => {
     expect(await screen.findByText('No remote computers yet.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '+ Add a computer' }));
     const field = screen.getByRole('textbox', { name: 'Pairing link' });
-    expect(screen.getByText(/press “Pair a phone or computer” and copy its link/)).toBeTruthy();
+    expect(screen.getByText(/press “Add a device”, then “Show a code”, and copy its link/)).toBeTruthy();
     fireEvent.change(field, { target: { value: '  https://aasc.work/pair#v=2&mc=X  ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Pair' }));
     await waitFor(() => expect(api.add).toHaveBeenCalledWith('https://aasc.work/pair#v=2&mc=X'));

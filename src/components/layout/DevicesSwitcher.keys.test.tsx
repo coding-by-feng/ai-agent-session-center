@@ -262,19 +262,6 @@ describe('DevicesSwitcher — arrow keys do nothing while something else is bein
     inert();
   });
 
-  it('the pairing-link form: its field and its buttons', async () => {
-    await threeDrawn();
-    fireEvent.click(button('+ Add a computer by link'));
-    const link = screen.getByRole('textbox', { name: 'Pairing link' });
-    link.focus();
-    inert();
-    fireEvent.change(link, { target: { value: 'https://aasc.work/pair#x' } });
-    button('Pair').focus();
-    inert();
-    button('Cancel').focus();
-    inert();
-  });
-
   it('the ⋯ button of a row', async () => {
     await threeDrawn();
     button('More for VPS').focus();
@@ -300,9 +287,7 @@ describe('DevicesSwitcher — arrow keys do nothing while something else is bein
 
   it('the footer’s buttons and a section’s notice', async () => {
     await threeDrawn();
-    button('+ Add a computer by link').focus();
-    inert();
-    screen.getByRole('link', { name: 'Manage devices…' }).focus();
+    button('+ Add a device').focus();
     inert();
   });
 });

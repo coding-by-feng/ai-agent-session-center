@@ -78,8 +78,8 @@ export function refusalWords(reason: PeerRefusal, self: string): string {
       return 'reachable only over plain HTTP, which peer control refuses (it reads only over Tailscale or HTTPS); turn Tailscale on on both computers';
     case 'not-allowed':
       return (
-        `its owner has not allowed this computer's centrals. On that computer, open the devices panel (the header's computer chip), ` +
-        `find ${JSON.stringify(oneLine(self, 60))} under paired computers and tick "Its centrals can read shared sessions" ` +
+        `its owner has not allowed this computer's centrals. On that computer, open Settings → Account, ` +
+        `find ${JSON.stringify(oneLine(self, 60))} under Devices and set "Its centrals can" to "Watch shared sessions" ` +
         `(on a headless server: aasc-server peer-control allow <name>)`
       );
     case 'old-version':
@@ -111,8 +111,8 @@ export function refusalWords(reason: PeerRefusal, self: string): string {
 /** Why an ask was refused for want of the `ask` level: the words differ from a read's. */
 function askNotAllowed(self: string): string {
   return (
-    `its owner has not allowed this computer's centrals to ask its sessions. On that computer, open the devices panel, ` +
-    `find ${JSON.stringify(oneLine(self, 60))} under paired computers and tick "…and ask them questions" ` +
+    `its owner has not allowed this computer's centrals to ask its sessions. On that computer, open Settings → Account, ` +
+    `find ${JSON.stringify(oneLine(self, 60))} under Devices and set "Its centrals can" to "…and send prompts and commands" ` +
     `(on a headless server: aasc-server peer-control allow-ask <name>)`
   );
 }
@@ -250,7 +250,7 @@ const computerList = defineTool({
     if (peers.length === 0) {
       return {
         data: { count: 0, computers: [] },
-        summary: 'This computer is paired with no other computer. The person pairs one from the devices panel (Remote computers).',
+        summary: 'This computer is paired with no other computer. The person pairs one with “+ Add a device” in the devices panel or Settings → Account.',
       };
     }
     const results = await Promise.all(peers.map((p) => readSessions(access, p, ctx, false)));
@@ -610,8 +610,8 @@ const computerAskWait = defineTool({
 
 function actNotAllowed(self: string): string {
   return (
-    `its owner has not allowed this computer's centrals to act on its sessions. On that computer, open the devices panel, ` +
-    `find ${JSON.stringify(oneLine(self, 60))} under paired computers and tick "…and act on their sessions" ` +
+    `its owner has not allowed this computer's centrals to act on its sessions. On that computer, open Settings → Account, ` +
+    `find ${JSON.stringify(oneLine(self, 60))} under Devices and set "Its centrals can" to "…and pin, rename, queue, answer" ` +
     `(or run aasc-server peer-control allow-act there)`
   );
 }

@@ -118,35 +118,3 @@ export async function saveMachineSettings(choice: MachineAccountChoice, signal?:
   });
   return settingsFrom(response, 'Couldn’t save the setting.');
 }
-
-const NOT_LISTED: Record<string, string> = {
-  'pairing-off': 'Not listed: device pairing is off on this computer.',
-  'no-password': 'Not listed: set a dashboard password first.',
-  'no-address': 'Not listed: none of the ticked addresses is available right now.',
-  'needs-sign-in': 'Not listed: sign out of AASC Cloud and sign in again.',
-  unsupported: 'Not listed: AASC Cloud doesn’t support this yet.',
-  failed: 'Couldn’t update AASC Cloud. It will try again.',
-};
-
-const ADDRESS_NAME: Record<AccountAddressKind, string> = {
-  lan: 'home network',
-  tailnet: 'Tailscale',
-  public: 'public IP, encrypted',
-};
-
-/** "A", "A and B", "A, B and C". */
-function listed(parts: readonly string[]): string {
-  return parts.length <= 1 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
-}
-
-/** The one status line under the settings; null when there is nothing to say (`off`, or a state not known here). */
-export function publisherLine(publisher: MachinePublisher): string | null {
-  if (publisher.state === 'pending') return 'Checking…';
-  if (publisher.state === 'published') {
-    const at = publisher.published;
-    if (!at) return null;
-    const parts = ACCOUNT_ADDRESS_KINDS.flatMap((kind) => (at[kind] ? [`${at[kind]} (${ADDRESS_NAME[kind]})`] : []));
-    return parts.length > 0 ? `Listed at ${listed(parts)}, port ${at.port}.` : null;
-  }
-  return NOT_LISTED[publisher.state] ?? null;
-}

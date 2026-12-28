@@ -783,7 +783,7 @@ export function createShellApp(
       }
       show(homeScreen(out.toldMac
         ? `Unpaired from ${mac.name}.`
-        : `Removed ${mac.name} from this phone. Revoke it in the Mac’s devices panel too.`));
+        : `Removed ${mac.name} from this phone. Remove it on the Mac too: Settings → Account.`));
     })(),
     ...extrasActions(),
     ...(account?.actions ?? {

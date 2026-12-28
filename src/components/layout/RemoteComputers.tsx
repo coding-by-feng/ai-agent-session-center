@@ -206,7 +206,7 @@ export function AddComputer({ api, buttonRef, onAdded, client, bare = false, asi
             />
           </Field>
           <span id={helpId} className={styles.note}>
-            On the other computer, open AASC, click the devices chip, press “Pair a phone or computer” and copy its link.
+            On the other computer, open AASC, click the devices chip, press “Add a device”, then “Show a code”, and copy its link.
           </span>
           {error && <p className={styles.error} role="alert">{error}</p>}
           <span className={styles.actions}>

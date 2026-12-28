@@ -75,6 +75,10 @@ export type SessionSortMode = 'room' | 'activity' | 'project';
  *  the other. */
 export type LiveBoardSort = 'status' | 'room' | 'project';
 
+export type SettingsTab = 'account' | 'appearance' | 'sound' | 'hooks' | 'central' | 'translation' | 'shortcuts' | 'advanced';
+/** The User Center's pages: its overview, and what a row or "Add a device" opens. */
+export type UserCenterView = 'home' | 'computer' | 'teams' | 'sync' | 'add';
+
 export interface WorkspaceLoadState {
   active: boolean;
   total: number;
@@ -194,6 +198,14 @@ interface UiState {
   railCallsExpanded: boolean;
 
   openModal: (modalId: string) => void;
+  /** The Settings tab in view: the one last used opens again. */
+  settingsTab: SettingsTab;
+  setSettingsTab: (tab: SettingsTab) => void;
+  /** Which page of the User Center (Settings › Account) shows. */
+  userCenterView: UserCenterView;
+  setUserCenterView: (view: UserCenterView) => void;
+  /** Opens Settings on the User Center: the ☁ buttons, the header panel and old Machines links (Dec 28 2026). */
+  openUserCenter: (view?: UserCenterView) => void;
   /** Open the room-kill confirm modal targeting a specific room. */
   openRoomKill: (roomId: string) => void;
   /** Open the kill confirm for one session, from its LIVE board card. */
@@ -509,6 +521,8 @@ function loadLiveHintDismissed(): boolean {
 
 export const useUiStore = create<UiState>((set) => ({
   activeModal: null,
+  settingsTab: 'appearance',
+  userCenterView: 'home',
   roomKillTargetId: null,
   sessionKillTargetId: null,
   newSessionDir: null,
@@ -547,7 +561,11 @@ export const useUiStore = create<UiState>((set) => ({
   callFocusExpanded: loadCallFocusExpanded(),
   railCallsExpanded: loadRailCallsExpanded(),
 
-  openModal: (modalId) => set({ activeModal: modalId }),
+  // The gear opens Settings where it was left, and the User Center on its first page.
+  openModal: (modalId) => set(modalId === 'settings' ? { activeModal: modalId, userCenterView: 'home' } : { activeModal: modalId }),
+  setSettingsTab: (settingsTab) => set({ settingsTab }),
+  setUserCenterView: (userCenterView) => set({ userCenterView }),
+  openUserCenter: (userCenterView = 'home') => set({ activeModal: 'settings', settingsTab: 'account', userCenterView }),
   openRoomKill: (roomId) => set({ activeModal: ROOM_KILL_MODAL_ID, roomKillTargetId: roomId }),
   openSessionKill: (sessionId) => set({ activeModal: SESSION_KILL_MODAL_ID, sessionKillTargetId: sessionId }),
   // Clear both kill targets too, so a stale id can't leak into the next open.

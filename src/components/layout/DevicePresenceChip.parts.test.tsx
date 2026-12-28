@@ -4,7 +4,6 @@ import { IS_LITE } from '@/lib/edition';
 import { describeParts } from './DevicePresenceChip.parts.cases';
 
 vi.mock('@/lib/deviceIdentity', () => ({ getClientId: () => 'me' }));
-vi.mock('@/lib/presenceClient', () => ({ releaseAllControls: vi.fn().mockResolvedValue({ ok: true, released: [] }) }));
 vi.mock('@/components/ui/ToastContainer', () => ({ showToast: vi.fn() }));
 
 describe('edition', () => {

@@ -21,9 +21,9 @@ const PAGES: Record<SignInFinish, { status: number; text: string }> = {
     status: 200,
     text: 'The account you chose was deleted. AASC could not check its own connection: go back to AASC and press Recheck.',
   },
-  'no-pending': { status: 400, text: 'This sign-in is no longer waiting in AASC. Start again from RESOURCES → Cloud account.' },
-  'state-mismatch': { status: 400, text: 'This sign-in is no longer waiting in AASC. Start again from RESOURCES → Cloud account.' },
-  expired: { status: 400, text: 'This sign-in expired. Start again from RESOURCES → Cloud account.' },
+  'no-pending': { status: 400, text: 'This sign-in is no longer waiting in AASC. Start again from Settings → Account.' },
+  'state-mismatch': { status: 400, text: 'This sign-in is no longer waiting in AASC. Start again from Settings → Account.' },
+  expired: { status: 400, text: 'This sign-in expired. Start again from Settings → Account.' },
   failed: { status: 502, text: 'Sign-in failed. Go back to AASC to see why, then try again.' },
 };
 

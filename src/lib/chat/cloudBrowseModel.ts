@@ -5,10 +5,10 @@
 import type { CloudProject, CloudResource, CloudState, CloudStatus } from './cloudBrowseApi';
 
 /** Where the cloud connection is made: only the Mac's desktop can do it. */
-export const CLOUD_CONNECT_HINT = 'Connect this Mac to AASC Cloud on the desktop: RESOURCES → Cloud account.';
+export const CLOUD_CONNECT_HINT = 'Connect this Mac to AASC Cloud on the desktop: Settings → Account.';
 
 /** After the Mac's cloud device was revoked: only the desktop can connect it again. */
-export const CLOUD_RECONNECT_HINT = 'Connect it again on the desktop: RESOURCES → Cloud account.';
+export const CLOUD_RECONNECT_HINT = 'Connect it again on the desktop: Settings → Account.';
 
 /** What stays on the Mac, said once on the Cloud screen. */
 export const CLOUD_READ_ONLY_NOTE = 'Read-only on this phone. Publishing, installing, restoring and project changes stay on your Mac.';

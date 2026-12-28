@@ -1,4 +1,4 @@
-// accountDevices.test.ts — a device's kind and system in words, for RESOURCES → Machines › Devices on your account.
+// accountDevices.test.ts — a device's kind and system in words, for Settings › Account › Devices on your account.
 import { describe, it, expect } from 'vitest';
 import { deviceWords } from './accountDevices';
 

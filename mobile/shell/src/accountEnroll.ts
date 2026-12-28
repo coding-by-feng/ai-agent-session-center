@@ -167,7 +167,7 @@ async function refusal(deps: EnrollDeps, mac: AccountMac, res: HttpResponse): Pr
     case 'NOT_THIS_MAC':
       return { rank: RANK.notThisMac, failure: unreachable(mac) };
     case 'ACCOUNT_ENROLL_OFF':
-      return refused(RANK.off, `${mac.name} doesn’t let account sign-ins connect. Turn that on in its devices panel, or pair with a QR code.`);
+      return refused(RANK.off, `${mac.name} doesn’t let account sign-ins connect. Turn that on there in Settings → Account → This computer, or pair with a QR code.`);
     case 'REMOTE_PASSWORD_REQUIRED':
       return refused(RANK.password, `${mac.name} needs a dashboard password before phones can connect.`);
     case 'INVALID_TICKET':

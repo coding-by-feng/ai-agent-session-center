@@ -109,7 +109,7 @@ describe('DevicesSwitcher — search', () => {
     expect(region('My computers')).toBeNull();
     expect(region('Paired by link')).toBeNull();
     expect(names()).toEqual(['MacBook Pro']);
-    expect(screen.getByRole('button', { name: '+ Add a computer by link' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '+ Add a device' })).toBeTruthy();
   });
 
   it('clearing restores every row, by the clear button or by emptying the field', async () => {
@@ -146,9 +146,7 @@ describe('DevicesSwitcher — search', () => {
     world.answers = { 'l-9': pending() };
     renderSwitcher();
     await drawn(8);
-    fireEvent.click(screen.getByRole('button', { name: '+ Add a computer by link' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Pairing link' }), { target: { value: 'https://aasc.work/pair#x' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Pair' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pair the link' }));
     const card = () => screen.queryByText(/press Allow for this computer/);
     await waitFor(() => expect(card()).toBeTruthy());
     type('garage');

@@ -44,7 +44,8 @@ async function setup(revoke: (set: (state: string) => void) => Promise<void>, in
     },
     body: '{}',
   });
-  return { cloud, order, send };
+  const signInAgain = () => { active = { ...connection, generation: 4 }; };
+  return { cloud, order, send, signInAgain };
 }
 
 describe('signing this computer out of its account', () => {
@@ -71,6 +72,12 @@ describe('signing this computer out of its account', () => {
     await closeServer();
     const learned = await setup(async (set) => { set('revoked'); throw new CloudError('unauthorized', 'Ended', 401); });
     expect((await (await learned.send()).json()).data.signedOut).toBe(true);
+  });
+
+  it('leaves alone a sign-in that finished while the cloud was being told', async () => {
+    const f = await setup(async () => { f.signInAgain(); });
+    expect((await f.send()).status).toBe(409);
+    expect(f.order).toEqual(['revoke']);
   });
 
   it('refuses a page that reviewed another connection, and touches nothing', async () => {

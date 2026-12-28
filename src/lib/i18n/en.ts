@@ -8,7 +8,10 @@
  * Only the app's own words live here. Agent replies, prompts, session titles, terminal text,
  * file names, CLI flags and brand names are shown as they are.
  */
+import { userCenterEn } from './userCenter.en';
+
 export const en = {
+  ...userCenterEn,
   // Top tabs (NavBar)
   'nav.live': 'LIVE',
   'nav.agenda': 'AGENDA',
@@ -33,15 +36,9 @@ export const en = {
   'header.shortcutsHint': 'Keyboard shortcuts (?)',
   'header.quit': 'Quit',
   'header.quitApp': 'Quit application',
-  'center.security': 'Devices and security',
-  'center.machines': 'Account devices and remote access',
   'center.sharing': 'Remote devices see only shared sessions. More than one device can type in a shared session.',
   'center.active.one': 'Last active in {count} session',
   'center.active': 'Last active in {count} sessions',
-  'center.clear': 'Clear my activity markers',
-  'center.access': 'Device access',
-  'center.cleared': 'Activity markers cleared: {count}',
-  'center.noActivity': 'No activity markers to clear',
   'center.joined': 'Joined {time}',
   'center.thisDevice': 'this device',
   'center.now': 'just now',
@@ -68,7 +65,6 @@ export const en = {
   'settings.tab.shortcuts': 'SHORTCUTS',
   'settings.tab.advanced': 'ADVANCED',
   'settings.tab.account': 'ACCOUNT',
-  'settings.account.loading': 'Loading the cloud account…',
   'settings.language': 'Language',
   'settings.language.system': 'Follow system ({name})',
   'settings.language.hint': 'Menus, buttons and settings. Agent replies, prompts and terminals stay as written.',

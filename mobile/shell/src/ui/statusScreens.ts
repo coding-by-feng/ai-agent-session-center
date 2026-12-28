@@ -22,7 +22,7 @@ export function renderApprove(s: ApproveScreen, ctx: ScreenContext): HTMLElement
   if (s.state === 'refused') {
     return screen('Not allowed', { label: 'Your computers', onClick: a.showMacs },
       para(`${mac.name} refused this ${ctx.device}, or the request expired. Requests last 10 minutes.`),
-      para('Press Pair a phone or computer on the Mac again to start over.', 'hint'),
+      para('Show a new code on the Mac to start over.', 'hint'),
       actions(button('Pair again', a.showPair, 'primary')));
   }
 

@@ -6,7 +6,7 @@
  *   THIS COMPUTER    the account's entry for this computer: its name and "here", then its sessions and how many need you
  *   MY COMPUTERS     the other computers on this computer's AASC Cloud account      N of M online
  *   PAIRED BY LINK   computers paired with a pairing link (what "Remote computers" lists)
- *   + Add a computer by link     Manage devices… (Full, with the directory listed: RESOURCES → Machines)
+ *   (the panel's own footer: + Add a device, Manage devices… → Settings › Account)
  *
  * An account computer needs no link: **Connect** asks Electron's main process (`remotes.accountConnect`), and the
  * record it answers is then a row like any other: checked every 30 s, Open, and Rename / Remove in the ⋯ menu.
@@ -28,12 +28,10 @@
  * filters them by name. A section with no row left is not drawn, this computer's row stays, and with no match one
  * line says so. The field's text counts only while the field is shown. From the keyboard: `useSwitcherKeys`.
  */
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Link } from 'react-router';
-import { buttonClass } from '@/components/ui/buttonClass';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import SearchInput from '@/components/ui/SearchInput';
 import { APP_UNREACHABLE, useAccountDirectory } from '@/hooks/useAccountDirectory';
-import { useRemoteComputers } from '@/hooks/useRemoteComputers';
+import type { RemoteComputersState } from '@/hooks/useRemoteComputers';
 import { useSwitcherCollapse } from '@/hooks/useSwitcherCollapse';
 import { PRIMARY_ACTION, useSwitcherKeys } from '@/hooks/useSwitcherKeys';
 import { DEVICES_SWITCH_EVENT } from '@/lib/devicesSwitcher';
@@ -54,13 +52,11 @@ import styles from '@/styles/modules/DevicesSwitcher.module.css';
 import { DirectoryNotice, ThisComputerRow, UnconnectedRow } from './DevicesSwitcherParts';
 import RemoteComputerRow from './RemoteComputerRow';
 import SwitcherFrame from './SwitcherFrame';
-import { AddComputer, WaitingCard } from './RemoteComputers';
+import { WaitingCard } from './RemoteComputers';
 
 /** Remove… on an account computer, when this computer has no account connection to sign it out with. */
 const REMOVE_SIGNED_OUT = 'Sign in to AASC Cloud on this computer first.';
 const ONLY_THIS_ONE = 'Sign in on another computer with the same Google account and it shows up here.';
-/** RESOURCES → Machines, where "Devices on your account" lists every device and signs one out. */
-const MACHINES_PATH = '/resources?section=machines';
 
 function without(map: Record<string, string>, key: string): Record<string, string> {
   if (!(key in map)) return map;
@@ -68,20 +64,24 @@ function without(map: Record<string, string>, key: string): Record<string, strin
 }
 
 export interface DevicesSwitcherProps {
+  api: RemoteComputersAPI;
+  /** Read by the panel, which outlives this list: a computer added by link goes on waiting for Allow in both. */
+  remotes: RemoteComputersState;
   /** A link in the part was followed: the panel closes. */
   onLeave?: () => void;
   /** The panel has just opened on this part: focus goes into it (`useSwitcherKeys`). */
   focusOnOpen?: boolean;
+  /** The phones' frame, under the computers. */
+  phones?: ReactNode;
+  /** The panel's own buttons: Add a device, Manage devices…. */
+  footer?: ReactNode;
+  /** "+ Add a device" in the footer: where focus goes when the last row is removed. */
+  addButtonRef: RefObject<HTMLButtonElement | null>;
 }
 
-export default function DevicesSwitcher({ onLeave, focusOnOpen = false }: DevicesSwitcherProps) {
-  const api = window.electronAPI?.remotes;
-  if (!api?.accountMachines || !api.accountConnect) return null;
-  return <Switcher api={api} onLeave={onLeave} focusOnOpen={focusOnOpen} />;
-}
-
-function Switcher({ api, onLeave, focusOnOpen }: { api: RemoteComputersAPI; onLeave?: () => void; focusOnOpen: boolean }) {
-  const remotes = useRemoteComputers(api);
+export default function DevicesSwitcher({
+  api, remotes, onLeave, focusOnOpen = false, phones, footer, addButtonRef,
+}: DevicesSwitcherProps) {
   const directory = useAccountDirectory(api);
   const [text, setText] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
@@ -90,7 +90,6 @@ function Switcher({ api, onLeave, focusOnOpen }: { api: RemoteComputersAPI; onLe
   const [connectErrors, setConnectErrors] = useState<Record<string, string>>({});
   const running = useRef(new Set<string>());
   const rootRef = useRef<HTMLDivElement>(null);
-  const addButtonRef = useRef<HTMLButtonElement>(null);
   /** A row that Connect, Dismiss or Remove is about to redraw: focus goes to the action it has next. */
   const refocus = useRef<string | null>(null);
   /** False once the panel has closed: a Connect that answers after that starts no check and no read. */
@@ -362,20 +361,9 @@ function Switcher({ api, onLeave, focusOnOpen }: { api: RemoteComputersAPI; onLe
         </SwitcherFrame>
       )}
 
-      <div className={styles.group}>
-        <AddComputer
-          api={api}
-          buttonRef={addButtonRef}
-          onAdded={remotes.added}
-          bare
-          // Only with the account's computers listed, and not in Lite, which has no RESOURCES tab to go to.
-          aside={view.state === 'ok' && !IS_LITE ? (
-            <Link to={MACHINES_PATH} className={buttonClass({ variant: 'quiet', size: 'sm' })} onClick={onLeave}>
-              Manage devices…
-            </Link>
-          ) : undefined}
-        />
-      </div>
+      {phones}
+
+      {footer}
 
       {remotes.loadError && <p className={rows.error} role="alert">{remotes.loadError}</p>}
 

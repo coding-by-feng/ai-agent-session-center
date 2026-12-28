@@ -6,8 +6,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { useSessionStore } from '@/stores/sessionStore';
 import type { Session, SessionStatus } from '@/types';
-import DevicesSwitcher from './DevicesSwitcher';
-import { HERE, directoryOf, installWorld, linked, machine, offline, online, record, renderSwitcher, type World } from './DevicesSwitcher.fixtures';
+import { HERE, directoryOf, installWorld, linked, machine, offline, online, record, Host, renderSwitcher, type World } from './DevicesSwitcher.fixtures';
 
 vi.mock('@/components/ui/ToastContainer', () => ({ showToast: vi.fn() }));
 
@@ -119,7 +118,7 @@ describe('DevicesSwitcher — this computer’s row', () => {
     render(
       <MemoryRouter>
         <Profiler id="switch" onRender={() => { commits += 1; }}>
-          <DevicesSwitcher />
+          <Host />
         </Profiler>
       </MemoryRouter>,
     );

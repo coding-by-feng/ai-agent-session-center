@@ -9,7 +9,6 @@ vi.mock('@/lib/edition', async (importOriginal) => ({
   IS_LITE: true,
 }));
 vi.mock('@/lib/deviceIdentity', () => ({ getClientId: () => 'me' }));
-vi.mock('@/lib/presenceClient', () => ({ releaseAllControls: vi.fn().mockResolvedValue({ ok: true, released: [] }) }));
 vi.mock('@/components/ui/ToastContainer', () => ({ showToast: vi.fn() }));
 
 describe('edition', () => {

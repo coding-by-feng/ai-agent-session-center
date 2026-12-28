@@ -123,10 +123,10 @@ describe('readResourceParams', () => {
 
   it('reads every known key', () => {
     const p = readResourceParams(new URLSearchParams(
-      'section=machines&type=rule&agent=codex&scope=global&q=style&id=r1&plugins=1',
+      'section=projects&type=rule&agent=codex&scope=global&q=style&id=r1&plugins=1',
     ));
     expect(p).toEqual({
-      section: 'machines', checks: false, account: false, type: 'rule', agent: 'codex', scope: 'global',
+      section: 'projects', checks: false, account: false, type: 'rule', agent: 'codex', scope: 'global',
       projectId: null, query: 'style', id: 'r1', showPluginSystem: true,
     });
   });
@@ -666,7 +666,7 @@ describe('retired section URLs', () => {
   });
   // The Devices sub-tab (SSH copies) was retired in Oct 2026; its name now means saved SSH machines.
   it('opens Machines from devices', () => {
-    expect(readResourceParams(new URLSearchParams({section:'devices'})).section).toBe('machines');
+    expect(readResourceParams(new URLSearchParams({section:'devices'})).section).toBe('library');
   });
 });
 
@@ -685,9 +685,10 @@ describe('links to the tabs before Nov 13 2026', () => {
     ['section=cloud&cloudTab=projects', 'projects', false, false],
     ['section=connection', 'library', false, true],
     ['section=cloud&cloudTab=connection', 'library', false, true],
-    ['section=cloud&cloudTab=remote', 'machines', false, false],
+    ['section=cloud&cloudTab=remote', 'library', false, true],
     ['section=projects', 'projects', false, false],
-    ['section=machines', 'machines', false, false],
+    ['section=machines', 'library', false, true],
+    ['section=devices', 'library', false, true],
     ['checks=1', 'library', true, false],
     ['account=1', 'library', false, true],
     // Names every object has must not pass for an old section (`in` saw them; review, Nov 13).
@@ -703,8 +704,8 @@ describe('links to the tabs before Nov 13 2026', () => {
     expect(readResourceParams(new URLSearchParams('section=projects&checks=1')).checks).toBe(false);
   });
 
-  it('the four sections are the tab row, in order (Sync since Dec 17 2026)', () => {
-    expect(RESOURCE_SECTIONS).toEqual(['library', 'sync', 'projects', 'machines']);
+  it('the three sections are the tab row, in order (Machines became the User Center, Dec 28 2026)', () => {
+    expect(RESOURCE_SECTIONS).toEqual(['library', 'sync', 'projects']);
   });
 });
 

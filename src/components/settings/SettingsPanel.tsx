@@ -1,6 +1,6 @@
-import { lazy, Suspense, useState, useRef } from 'react';
+import { lazy, Suspense, useState, useRef, type KeyboardEvent } from 'react';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { useUiStore } from '@/stores/uiStore';
+import { useUiStore, type SettingsTab } from '@/stores/uiStore';
 import Modal from '@/components/ui/Modal';
 import ThemeSettings from './ThemeSettings';
 import SoundSettings from './SoundSettings';
@@ -24,19 +24,18 @@ import { useT } from '@/stores/languageStore';
 import { useSettingsFilter } from '@/hooks/useSettingsFilter';
 import { useIsHostDevice } from '@/hooks/useIsHostDevice';
 import type { MessageKey } from '@/lib/i18n';
-import { focusSettingsTrigger, SETTINGS_TRIGGER_ATTR, useAccountOffered } from './accountOffered';
+import { focusSettingsTrigger, SETTINGS_TRIGGER_ATTR, useAccountOffered, useUserCenterOffered } from './accountOffered';
 import headerStyles from '@/styles/modules/Header.module.css';
 import styles from '@/styles/modules/Settings.module.css';
 
-type SettingsTab = 'account' | 'appearance' | 'sound' | 'hooks' | 'central' | 'translation' | 'shortcuts' | 'advanced';
-
-// Settings › Account (Dec 23 2026: the header's User Center moved here). Lazy: it carries the cloud panel.
-const AccountSettings = lazy(() => import('./AccountSettings'));
+// Settings › Account: the User Center (Dec 28 2026). Lazy: it carries the cloud panel.
+const UserCenter = lazy(() => import('@/components/account/UserCenter'));
 
 // `hideInNativeApp`: HOOKS installs hooks into this Mac's CLI settings and
 // SHORTCUTS needs a hardware keyboard; neither is a phone setting (AASC-17).
 // CENTRAL (Central sessions, Voice calls) is this computer's own: any other device gets 404 for both, so no tab.
-// ACCOUNT shows only where the account is offered (`useAccountOffered`), and never in search: it holds no settings.
+// ACCOUNT is this computer's own window only (`useUserCenterOffered`). Without an account to offer (Lite, a hosted
+// dashboard) it is called Devices: the same page, less the sign-in.
 const TABS: Array<{ id: SettingsTab; label: MessageKey; hideInNativeApp?: boolean }> = [
   { id: 'account', label: 'settings.tab.account' },
   { id: 'appearance', label: 'settings.tab.appearance' },
@@ -50,7 +49,10 @@ const TABS: Array<{ id: SettingsTab; label: MessageKey; hideInNativeApp?: boolea
 
 // A phone has its own Settings in the phone app (More → Settings, AASC-47).
 export default function SettingsPanel() {
-  const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
+  const activeTab = useUiStore((s) => s.settingsTab);
+  const setActiveTab = useUiStore((s) => s.setSettingsTab);
+  const setUserCenterView = useUiStore((s) => s.setUserCenterView);
+  const tabsRef = useRef<HTMLDivElement | null>(null);
   const [query, setQuery] = useState('');
   const searching = query.trim() !== '';
   const resultsRef = useRef<HTMLDivElement | null>(null);
@@ -59,17 +61,32 @@ export default function SettingsPanel() {
   const autosaveVisible = useSettingsStore((s) => s.autosaveVisible);
   const isHost = useIsHostDevice();
   const accountOffered = useAccountOffered();
+  const centerOffered = useUserCenterOffered();
+  const tabLabel = (tab: { id: SettingsTab; label: MessageKey }) => t(tab.id === 'account' && !accountOffered ? 'uc.tab' : tab.label);
   const visibleTabs = TABS.filter((tab) =>
     !(tab.hideInNativeApp && isNativeMobileApp()) &&
     (!IS_LITE || LITE_SETTINGS_TABS.has(tab.id)) &&
     (tab.id !== 'central' || isHost) &&
-    (tab.id !== 'account' || accountOffered));
+    (tab.id !== 'account' || centerOffered));
   // The tab last used opens again; one no longer shown (the account went away) falls back to Appearance.
   const shownTab: SettingsTab = visibleTabs.some((tab) => tab.id === activeTab) ? activeTab : 'appearance';
-  const searchedTabs = visibleTabs.filter((tab) => tab.id !== 'account');
+  const showTab = (tab: SettingsTab) => {
+    // Its own tab leads back to the User Center's first page, as a tab does.
+    if (tab === 'account') setUserCenterView('home');
+    setActiveTab(tab);
+  };
+  const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const at = visibleTabs.findIndex((tab) => tab.id === shownTab);
+    const last = visibleTabs.length - 1;
+    const to = { ArrowRight: at === last ? 0 : at + 1, ArrowLeft: at === 0 ? last : at - 1, Home: 0, End: last }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    showTab(visibleTabs[to].id);
+    tabsRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[to]?.focus();
+  };
   const tabContent = (tab: SettingsTab) => (
     <>
-      {tab === 'account' && <Suspense fallback={null}><AccountSettings /></Suspense>}
+      {tab === 'account' && <Suspense fallback={null}><UserCenter searching={searching} /></Suspense>}
       {/* Language leads Appearance (Dec 10 2026): Lite keeps this tab, so Lite gets it too. */}
       {tab === 'appearance' && <LanguageSetting />}
       {tab === 'appearance' && <ThemeSettings />}
@@ -123,25 +140,35 @@ export default function SettingsPanel() {
 
         {/* Tab Navigation */}
         {!searching && (
-          <div className={styles.tabs}>
+          <div className={styles.tabs} role="tablist" aria-label={t('settings.title')} ref={tabsRef} onKeyDown={onTabKey}>
             {visibleTabs.map((tab) => (
               <button
                 key={tab.id}
+                type="button"
+                role="tab"
+                id={`settings-tab-${tab.id}`}
+                aria-selected={shownTab === tab.id}
+                aria-controls="settings-tab-panel"
+                tabIndex={shownTab === tab.id ? 0 : -1}
                 className={`${styles.tab}${shownTab === tab.id ? ` ${styles.active}` : ''}`}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => showTab(tab.id)}
               >
-                {t(tab.label)}
+                {tabLabel(tab)}
               </button>
             ))}
           </div>
         )}
 
         {/* Tab Content: one tab, or while searching every tab under its name, filtered (useSettingsFilter) */}
-        <div ref={resultsRef} className={styles.tabBody}>
+        <div
+          ref={resultsRef}
+          className={styles.tabBody}
+          {...(searching ? {} : { id: 'settings-tab-panel', role: 'tabpanel', 'aria-labelledby': `settings-tab-${shownTab}` })}
+        >
           {searching
-            ? searchedTabs.map((tab) => (
-              <section key={tab.id} data-settings-tab={tab.id} aria-label={t(tab.label)}>
-                <h3 className={styles.searchTabName}>{t(tab.label)}</h3>
+            ? visibleTabs.map((tab) => (
+              <section key={tab.id} data-settings-tab={tab.id} aria-label={tabLabel(tab)}>
+                <h3 className={styles.searchTabName}>{tabLabel(tab)}</h3>
                 {tabContent(tab.id)}
               </section>
             ))

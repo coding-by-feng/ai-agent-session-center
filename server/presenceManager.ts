@@ -76,9 +76,10 @@ export interface DevicePresence {
   isLocal: boolean;
   /**
    * Its newest connection came with a pairing's own sign-in (Dec 28 2026). The User Center lists such a device by its
-   * pairing; one without it signed in with the dashboard password and is listed by this presence alone.
+   * pairing; one without it signed in with the dashboard password and is listed by this presence alone. Left out of
+   * what other devices are sent (`presenceFor`).
    */
-  paired: boolean;
+  paired?: boolean;
   /**
    * Every open connection is a terminal client (`aasc`, role=cli): never the workspace writer and
    * never the restore owner (D10). One dashboard connection under the id keeps it a candidate.

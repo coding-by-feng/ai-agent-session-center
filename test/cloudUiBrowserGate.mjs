@@ -185,10 +185,10 @@ try {
   const context = await browser.newContext({ viewport: { width: 1365, height: 1050 } });
   const page = await context.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
-  // Nov 13 2026: Library · Projects · Machines. Health is the Library's Checks view (`checks=1`) and
-  // Connection the ☁ Cloud account dialog (`account=1`); Cloud sync (AASC-62's UI) was removed.
-  const VIEW = { library: '', projects: 'section=projects', machines: 'section=machines', checks: 'checks=1', account: 'account=1' };
-  const TAB = { library: /^Library/, projects: /^Projects/, machines: /^Machines/, checks: /^Library/, account: /^Library/ };
+  // Library · Sync · Projects. Health is the Library's Checks view (`checks=1`); the account and the
+  // devices are the User Center's (Settings › Account) since Dec 28 2026, with tests of their own.
+  const VIEW = { library: '', projects: 'section=projects', checks: 'checks=1' };
+  const TAB = { library: /^Library/, projects: /^Projects/, checks: /^Library/ };
   const open = async (view, theme = 'windows-xp') => {
     await page.goto(`${origin}/resources?${VIEW[view]}&theme=${theme}`);
     await page.getByRole('tab', { name: TAB[view] }).waitFor();
@@ -254,13 +254,13 @@ try {
   assert.equal(created.body.value.name, 'kason-tools');
   await page.getByText('kason-tools', { exact: true }).waitFor();
 
-  // Every theme family, desktop and phone width: each tab, Checks and the account dialog;
+  // Every theme family, desktop and phone width: each tab and Checks;
   // nothing may scroll sideways.
-  const READY = { library: 'Test workflow', projects: 'Saved projects', machines: 'Tailscale on this Mac', checks: 'Add folder', account: 'Device connection' };
+  const READY = { library: 'Test workflow', projects: 'Saved projects', checks: 'Add folder' };
   for (const [theme, label] of [['', 'default'], ['light', 'light'], ['windows-xp', 'xp']]) {
     for (const [width, height] of [[1365, 1050], [390, 844]]) {
       await page.setViewportSize({ width, height });
-      for (const view of ['library', 'checks', 'projects', 'machines', 'account']) {
+      for (const view of ['library', 'checks', 'projects']) {
         await open(view, theme);
         await page.getByText(READY[view]).first().waitFor();
         await page.waitForTimeout(250);

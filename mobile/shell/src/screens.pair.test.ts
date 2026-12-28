@@ -200,10 +200,10 @@ describe('Pair with <Mac>?', () => {
   it('on an iPad says “this iPad”, names it iPad, and names the Mac’s real button', async () => {
     const t = createHarness({ os: 'ios', formFactor: 'tablet' });
     await t.app.start();
-    expect(t.root.textContent).toContain('press Pair a phone or computer.');
+    expect(t.root.textContent).toContain('press Add a device, then Show a code.');
     fill(t.root, 'Pairing link', LINK);
     submit(t.root, 'Paste the pairing link');
-    expect(t.root.textContent).toContain('Continue only if you just pressed Pair a phone or computer on this Mac.');
+    expect(t.root.textContent).toContain('Continue only if you just showed this code on your Mac.');
     expect(fieldLabelled(t.root, 'Name for this iPad').value).toBe('iPad');
     expect(t.root.textContent).toContain('Your Mac shows it when it asks you to allow this iPad.');
     expect(t.root.textContent).not.toMatch(/this phone/i);

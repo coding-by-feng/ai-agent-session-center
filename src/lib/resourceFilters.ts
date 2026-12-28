@@ -124,9 +124,10 @@ export function checkErrors(findings: readonly ResourceFinding[]): number {
  * (`account=1`); Remote access is Machines › This Mac. Before that (Oct 23 2026) the row was
  * Library · Cloud sync · Projects · Health · Connection, and before that two rows. `sectionFrom`
  * maps every old link. Dec 17 2026: **Sync** came back as its own tab (what is saved to the account
- * and what each device still has to move), so `?section=sync` opens it again.
+ * and what each device still has to move), so `?section=sync` opens it again. Dec 28 2026: **Machines** went; it and
+ * the cloud account dialog are the User Center (Settings › Account), which `account=1` and every old link open.
  */
-export const RESOURCE_SECTIONS = ['library', 'sync', 'projects', 'machines'] as const;
+export const RESOURCE_SECTIONS = ['library', 'sync', 'projects'] as const;
 export type ResourceSection = (typeof RESOURCE_SECTIONS)[number];
 
 /** The sections older links name, and where each opens now. */
@@ -136,7 +137,8 @@ const OLD_SECTIONS: Readonly<Record<string, ResourceSection>> = {
   sources: 'library',
   connection: 'library',
   transfers: 'library',
-  devices: 'machines',
+  devices: 'library',
+  machines: 'library',
 };
 
 /** Where a link opens, old links included (`?section=checks`, `?section=cloud&cloudTab=remote`). */
@@ -145,7 +147,6 @@ function sectionFrom(params: URLSearchParams): ResourceSection {
   if (section === 'cloud') {
     const view = params.get('cloudTab');
     if (view === 'projects') return 'projects';
-    if (view === 'remote') return 'machines';
     return 'library';
   }
   // hasOwn, not `in`: `in` also matches names every object has (toString, __proto__ …).
@@ -160,13 +161,13 @@ function checksFrom(params: URLSearchParams, section: ResourceSection): boolean 
   return params.get('checks') === '1' || old === 'health' || old === 'checks' || old === 'sources';
 }
 
-/** The cloud account dialog (was the Connection tab): `account=1`, or an old Connection link. */
+/** The User Center over the Library: `account=1`, or an old Connection, Machines or remote-access link. */
 function accountFrom(params: URLSearchParams): boolean {
   const old = params.get('section');
   return (
     params.get('account') === '1' ||
-    old === 'connection' ||
-    (old === 'cloud' && params.get('cloudTab') === 'connection')
+    old === 'connection' || old === 'machines' || old === 'devices' ||
+    (old === 'cloud' && ['connection', 'remote'].includes(params.get('cloudTab') ?? ''))
   );
 }
 
@@ -197,7 +198,7 @@ export interface ResourceViewParams extends ResourceFilters {
   section: ResourceSection;
   /** The Library shows Checks and Sources instead of its list (was the Health tab). */
   checks: boolean;
-  /** The cloud account dialog is open (was the Connection tab). */
+  /** The User Center opens over the page (was the cloud account dialog, and Machines). */
   account: boolean;
   type: ResourceType;
   id: string | null;

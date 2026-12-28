@@ -1,7 +1,7 @@
-// DevicePresenceChip.keys.test.tsx — Escape on the devices panel as it is WITHOUT the Switch part (a browser on this
-// computer, another device, an app without the account channels), and that the `switchDevice` key means nothing
-// there. The two-part panel's keys are in DevicePresenceChip.parts.cases.tsx.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+// DevicePresenceChip.keys.test.tsx — Escape on the devices panel WITHOUT the switcher (a browser on this computer,
+// another device, an app without the account channels), and that the `switchDevice` key means nothing there. The
+// switcher's own keys are in DevicePresenceChip.switchKeys.cases.tsx.
+import { beforeAll, describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import DevicePresenceChip from './DevicePresenceChip';
@@ -11,21 +11,21 @@ import type { DevicePresence } from '@/types';
 import type { RemoteComputersAPI } from '@/types/electron';
 
 vi.mock('@/lib/deviceIdentity', () => ({ getClientId: () => 'me' }));
-vi.mock('@/lib/presenceClient', () => ({ releaseAllControls: vi.fn().mockResolvedValue({ ok: true, released: [] }) }));
 vi.mock('@/components/ui/ToastContainer', () => ({ showToast: vi.fn() }));
 
 function device(overrides: Partial<DevicePresence>): DevicePresence {
   return { clientId: 'me', label: 'MacBook Pro', address: '::1', isLocal: true, connections: 1, connectedAt: Date.now(), lastSeenAt: Date.now(), ...overrides };
 }
 
+// The panel is a lazy chunk: loaded once up front, so no test's wait is spent on it.
+beforeAll(async () => { await import('./DevicesPanel'); }, 30_000);
+
 beforeEach(() => {
   usePresenceStore.setState({ devices: [device({})], controllers: new Map() });
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-    if (url === '/api/config') return json(200, { localIP: '192.168.6.42', passwordEnabled: true });
     if (url === '/api/mobile/devices') return json(200, { success: true, data: { devices: [], pairingOffered: true } });
     if (url === '/api/mobile/cloud-phones') return json(200, { success: true, data: { cloud: false } });
-    if (url === '/api/sharing-default') return json(200, { shareNewSessions: false });
     return json(404, { error: 'Not found' });
   }));
 });
@@ -44,24 +44,23 @@ async function openPanel(): Promise<HTMLElement> {
   return screen.findByRole('dialog', { name: 'Connected devices' });
 }
 
-describe('DevicePresenceChip — Escape on the panel without the Switch part', () => {
+describe('DevicePresenceChip — Escape on the panel without the switcher', () => {
   it('closes it and returns focus to the chip from inside the panel', async () => {
     render(<MemoryRouter><DevicePresenceChip /></MemoryRouter>);
     const panel = await openPanel();
-    const copy = await within(panel).findByRole('button', { name: 'Copy address' });
+    const copy = await within(panel).findByRole('button', { name: 'Manage devices…' });
     copy.focus();
     fireEvent.keyDown(copy, { key: 'Escape' });
     expect(dialog()).toBeNull();
     expect(document.activeElement).toBe(chip());
   });
 
-  it('opening it moves no focus: there is no Switch part to go to', async () => {
+  it('opening it moves no focus: there is no switcher to go to', async () => {
     render(<MemoryRouter><DevicePresenceChip /></MemoryRouter>);
     chip().focus();
     const panel = await openPanel();
-    await within(panel).findByRole('button', { name: 'Copy address' });
+    await within(panel).findByRole('button', { name: 'Manage devices…' });
     expect(document.activeElement).toBe(chip());
-    expect(panel.hasAttribute('tabindex')).toBe(false);
   });
 
   it('is the panel’s alone: a listener on the window (the session panel’s) does not hear it', async () => {
@@ -81,7 +80,7 @@ describe('DevicePresenceChip — Escape on the panel without the Switch part', (
   });
 });
 
-describe('DevicePresenceChip — the switchDevice key without the Switch part', () => {
+describe('DevicePresenceChip — the switchDevice key without the switcher', () => {
   const ask = () => fireEvent(document, new CustomEvent(DEVICES_SWITCH_EVENT));
 
   it('opens nothing in a browser on this computer', () => {

@@ -1,27 +1,19 @@
 /**
- * CloudAccountButton — the AASC Cloud account at the end of the RESOURCES tab row (Nov 13 2026; it
- * was the Connection tab). The button says which device this Mac is in the cloud, or that it isn't
- * connected; it opens the account dialog (CloudAccountPanel: sign in or pair, disconnect,
- * skill-notes sync, cloud aliases).
+ * CloudAccountButton — the ☁ at the end of the RESOURCES tab row and on AGENDA. It says which device this computer is
+ * in the cloud, or that it isn't connected, and opens the User Center (Settings › Account; its own dialog until
+ * Dec 28 2026). It also lends the page's cloud session to the User Center, so both act in one account epoch.
  *
- *   Library · Projects · Machines                ☁ kason-mac   ⟳ Rescan
+ *   Library · Sync · Projects                    ☁ kason-mac   ⟳ Rescan
  */
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Button from '@/components/ui/Button';
-import EmptyState from '@/components/ui/EmptyState';
-import Modal from '@/components/ui/Modal';
 import { CloudAccountIcon } from '@/components/ui/icons';
+import { useAccountOffered } from '@/components/settings/accountOffered';
 import { useUiStore } from '@/stores/uiStore';
 import type { CloudStatus } from '@/types/cloud';
 import styles from '@/styles/modules/CloudResources.module.css';
 import { useCloudSession } from './cloudSession';
-
-import { useAccountOffered } from '@/components/settings/accountOffered';
 import { lendPageCloudSession, returnPageCloudSession } from './pageCloudSession';
-
-const CloudAccountPanel = lazy(() => import('./CloudAccountPanel'));
-
-export const CLOUD_ACCOUNT_MODAL_ID = 'cloud-account';
 
 /** What the button says, and how a screen reader hears it. A failed status read says so rather
  *  than "Not connected": the provider reports no connection then, but it never knew. */
@@ -40,7 +32,7 @@ export default function CloudAccountButton({
   label,
 }: {
   className?: string;
-  /** After the dialog closes (ResourcesView drops an old Connection link from the URL). */
+  /** After Settings closes (ResourcesView drops an old Connection link from the URL; AGENDA reads its sync again). */
   onClose?: () => void;
   /** What the button says instead of the device name (AGENDA says whether its tasks sync). */
   label?: { text: string; spoken: string };
@@ -48,7 +40,7 @@ export default function CloudAccountButton({
   const session = useCloudSession();
   const { status, loaded, error } = session;
   const activeModal = useUiStore((s) => s.activeModal);
-  const openModal = useUiStore((s) => s.openModal);
+  const openUserCenter = useUiStore((s) => s.openUserCenter);
   // Settings › Account borrows this page's session rather than starting a second status poll or
   // acting outside the page's account epoch (Dec 23 2026; it was the User Center's claim event).
   const offered = useAccountOffered();
@@ -59,35 +51,24 @@ export default function CloudAccountButton({
   }, [offered, owner, session]);
   useEffect(() => () => returnPageCloudSession(owner), [owner]);
   // Settings › Account can change what this page shows (AGENDA's "tasks sync" label): when Settings
-  // closes, run the page's onClose as the account dialog does, so it re-reads at once, not at its next poll.
+  // closes, run the page's onClose, so it re-reads at once, not at its next poll.
   const settingsOpen = activeModal === 'settings';
   const wasSettingsOpen = useRef(settingsOpen);
   useEffect(() => {
-    if (wasSettingsOpen.current && !settingsOpen && offered) onClose?.();
+    if (wasSettingsOpen.current && !settingsOpen) onClose?.();
     wasSettingsOpen.current = settingsOpen;
-  }, [settingsOpen, offered, onClose]);
+  }, [settingsOpen, onClose]);
   const words = label ?? accountWords(status, loaded, Boolean(error));
   return (
-    <>
-      <Button
-        className={className ? `${styles.accountButton} ${className}` : styles.accountButton}
-        icon={<CloudAccountIcon />}
-        aria-label={words.spoken}
-        aria-haspopup="dialog"
-        title={words.text}
-        onClick={() => openModal(CLOUD_ACCOUNT_MODAL_ID)}
-      >
-        <span className={styles.accountName}>{words.text}</span>
-      </Button>
-      {activeModal === CLOUD_ACCOUNT_MODAL_ID && (
-        // .dialog caps it at the window's height and scrolls inside: the account panel is taller
-        // than most windows, and Modal alone let its title and close button run off the top.
-        <Modal modalId={CLOUD_ACCOUNT_MODAL_ID} title="Cloud account" onClose={onClose} panelClassName={styles.dialog}>
-          <Suspense fallback={<EmptyState busy title="Loading the cloud account…" />}>
-            <CloudAccountPanel />
-          </Suspense>
-        </Modal>
-      )}
-    </>
+    <Button
+      className={className ? `${styles.accountButton} ${className}` : styles.accountButton}
+      icon={<CloudAccountIcon />}
+      aria-label={words.spoken}
+      aria-haspopup="dialog"
+      title={words.text}
+      onClick={() => openUserCenter()}
+    >
+      <span className={styles.accountName}>{words.text}</span>
+    </Button>
   );
 }

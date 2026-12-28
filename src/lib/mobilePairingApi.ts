@@ -225,12 +225,6 @@ export async function loadFullControl(id: string): Promise<FullControlEntry[]> {
   return Array.isArray(body.data?.entries) ? (body.data.entries as FullControlEntry[]) : [];
 }
 
-/** End an approved phone's sessions without unpairing it: it signs in again from the app. */
-export async function signOutPhone(id: string): Promise<void> {
-  const res = await fetch(`/api/mobile/devices/${encodeURIComponent(id)}/sign-out`, { method: 'POST', headers: JSON_HEADERS });
-  await readJson(res, 'Could not sign the phone out');
-}
-
 /**
  * Backend phone devices this Mac made that no paired phone holds (AASC-52).
  * `cloud: false`: no cloud connection, nothing to say.

@@ -115,8 +115,8 @@ it('disconnect and revoke carry the reviewed connection instead of selecting cre
     accountId: '00000000-0000-4000-8000-000000000001',
     generation: 7,
   };
-  await cloudApi.disconnect(binding);
-  await cloudApi.revoke(binding);
+  await cloudApi.recheck(binding);
+  await cloudApi.googleStart({ intent: 'delete' }, undefined, binding).catch(() => {});
   for (const call of fetcher.mock.calls)
     expect(call).toMatchObject([
       expect.any(String),
@@ -450,7 +450,7 @@ it('a remote device gets the RESOURCES 404 on Remote access as the unavailable e
   await expect(cloudApi.remoteAccess()).rejects.toMatchObject({ code: 'unavailable' });
 });
 
-// Plan 18: every device signed in to the account, and signing one out (RESOURCES → Machines).
+// Plan 18: every device signed in to the account, and signing one out (Settings › Account).
 it('lists the account’s devices with no binding, and keeps only what the page reads', async () => {
   const device = {
     id: 'dev-1', name: 'Mac mini', kind: 'mac', platform: 'macos', edition: 'full', appVersion: '2.10.80',
@@ -460,7 +460,7 @@ it('lists the account’s devices with no binding, and keeps only what the page 
     async () => new Response(JSON.stringify({ success: true, data: { devices: [{ ...device, addedLater: true }] } }), { status: 200 }),
   );
   vi.stubGlobal('fetch', fetcher);
-  await expect(cloudApi.accountDevices()).resolves.toEqual({ devices: [device] });
+  await expect(cloudApi.accountDevices()).resolves.toEqual({ devices: [device], unread: 0 });
   const [url, init] = fetcher.mock.calls[0];
   expect(url).toBe('/api/resources/cloud/account/devices');
   expect(init?.method).toBe('GET');
@@ -503,6 +503,8 @@ it('reads each device on its own: a row it cannot read is skipped, its neighbour
   expect(answer.devices.slice(0, 3).map((d) => d.id)).toEqual(['a', 'long', 'z']);
   expect(answer.devices[1].name).toBe(long);
   expect(answer.devices).toHaveLength(3 + 600);
+  // Counted, so "Sign out every other device" can't claim to have reached them all.
+  expect(answer.unread).toBe(5);
 });
 it('signs a device out with the reviewed binding, as a JSON write, and reports the server’s refusal by its code', async () => {
   const binding = { backendOrigin: 'https://cloud.example', accountId: 'd23c54de-1b99-4802-87bf-d84ddba2fdf1', generation: 7 };

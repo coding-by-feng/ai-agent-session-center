@@ -3,8 +3,8 @@
 // with the chip on screen and without it (a session panel hides the header, and the chip with it).
 // Shared by DevicePresenceChip.switchKeys.test.tsx (Full) and DevicePresenceChip.switchKeys.lite.test.tsx.
 // The panel without the Switch part is in DevicePresenceChip.keys.test.tsx.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, renderHook, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { beforeAll, describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, renderHook, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import DevicePresenceChip from './DevicePresenceChip';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
@@ -23,6 +23,9 @@ function device(overrides: Partial<DevicePresence>): DevicePresence {
   return { clientId: 'me', label: 'MacBook Pro', address: '::1', isLocal: true, connections: 1, connectedAt: Date.now(), lastSeenAt: Date.now(), ...overrides };
 }
 
+// The panel is a lazy chunk: loaded once up front, so no test's wait is spent on it.
+beforeAll(async () => { await import('./DevicesPanel'); }, 30_000);
+
 export function describeSwitchKeys(edition: 'Full' | 'Lite'): void {
   let world: World;
 
@@ -30,10 +33,8 @@ export function describeSwitchKeys(edition: 'Full' | 'Lite'): void {
     usePresenceStore.setState({ devices: [device({})], controllers: new Map() });
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-      if (url === '/api/config') return json(200, { localIP: '192.168.6.42', passwordEnabled: true });
       if (url === '/api/mobile/devices') return json(200, { success: true, data: { devices: [], pairingOffered: true } });
       if (url === '/api/mobile/cloud-phones') return json(200, { success: true, data: { cloud: false } });
-      if (url === '/api/sharing-default') return json(200, { shareNewSessions: false });
       return json(404, { error: 'Not found' });
     }));
     world = installWorld();
@@ -52,20 +53,11 @@ export function describeSwitchKeys(edition: 'Full' | 'Lite'): void {
   });
 
   const chip = () => screen.getByRole('button', { name: /devices? connected/ });
-  const tab = (name: string) => screen.getByRole('tab', { name });
   const fetched = () => (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[0] as string);
 
   async function openPanel(): Promise<HTMLElement> {
     fireEvent.click(chip());
     return screen.findByRole('dialog', { name: 'Connected devices' });
-  }
-
-  /** The This computer part, once its lazy sections have landed. */
-  async function thisComputer(panel: HTMLElement): Promise<void> {
-    fireEvent.click(tab('This computer'));
-    const part = within(within(panel).getByRole('tabpanel'));
-    await part.findByText(/^http:\/\/192\.168\.6\.42/);
-    await part.findByText('No phones or computers paired.');
   }
 
   describe(`DevicePresenceChip — the Switch part from the keyboard (${edition})`, () => {
@@ -93,36 +85,11 @@ export function describeSwitchKeys(edition: 'Full' | 'Lite'): void {
       expect(chip().getAttribute('aria-label')).toBe('1 device connected');
     });
 
-    it('opening the panel moves focus into Switch: the first row’s primary action', async () => {
+    it('opening the panel moves focus into the switcher: the first row’s primary action', async () => {
       render(<MemoryRouter><DevicePresenceChip /></MemoryRouter>);
       chip().focus();
       await openPanel();
       await waitFor(() => expect(focused()).toBe(connect()));
-    });
-
-    it('a part that is left is unmounted at once, even while the other part’s sections are still loading', async () => {
-      render(<MemoryRouter><DevicePresenceChip /></MemoryRouter>);
-      const panel = await openPanel();
-      await within(panel).findByRole('button', { name: 'Connect Mac mini' });
-      fireEvent.click(tab('This computer'));
-      // Not merely hidden: a part kept mounted behind the other one would go on polling, and would come back
-      // with its focus rule already spent.
-      expect(panel.querySelector('section[aria-label="My computers"]')).toBeNull();
-      expect(panel.querySelector('[data-primary-action]')).toBeNull();
-    });
-
-    it('coming back to Switch by its tab moves no focus', async () => {
-      render(<MemoryRouter><DevicePresenceChip /></MemoryRouter>);
-      const panel = await openPanel();
-      await thisComputer(panel);
-      tab('Switch').focus();
-      fireEvent.click(tab('Switch'));
-      // Every row is drawn and the account has answered. An opening moves focus in an effect, a task after the rows
-      // are drawn, so wait a real moment before saying nothing moved (proved by taking `setArrival(false)` out).
-      await within(panel).findByRole('button', { name: 'Connect Mac mini' });
-      await within(panel).findByRole('button', { name: 'Open Old NUC' });
-      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
-      expect(focused()).toBe(tab('Switch'));
     });
 
     it('Escape closes the panel and returns focus to the chip', async () => {
@@ -154,11 +121,10 @@ export function describeSwitchKeys(edition: 'Full' | 'Lite'): void {
       }
     });
 
-    it('the switchDevice key opens the panel on Switch with focus in it, and pressed again closes it, back where focus was', async () => {
+    it('the switchDevice key opens the panel with focus in it, and pressed again closes it, back where focus was', async () => {
       const elsewhere = renderApp();
       expect(fireEvent.keyDown(elsewhere, SWITCH_KEY)).toBe(false);
       expect(dialog()).toBeTruthy();
-      expect(tab('Switch').getAttribute('aria-selected')).toBe('true');
       await waitFor(() => expect(focused()).toBe(connect()));
       expect(fireEvent.keyDown(focused(), SWITCH_KEY)).toBe(false);
       expect(dialog()).toBeNull();
@@ -180,16 +146,6 @@ export function describeSwitchKeys(edition: 'Full' | 'Lite'): void {
       fireEvent.keyDown(focused(), { key: 'Escape' });
       expect(dialog()).toBeNull();
       expect(focused()).toBe(elsewhere);
-    });
-
-    it('pressed while the panel shows This computer, the key goes to Switch and focuses it as an opening does', async () => {
-      const elsewhere = renderApp();
-      const panel = await openPanel();
-      await thisComputer(panel);
-      fireEvent.keyDown(elsewhere, SWITCH_KEY);
-      expect(dialog()).toBeTruthy();
-      expect(tab('Switch').getAttribute('aria-selected')).toBe('true');
-      await waitFor(() => expect(focused()).toBe(connect()));
     });
 
     it('with the search field shown, focus goes to it, and the key pressed there closes the panel', async () => {
@@ -228,7 +184,6 @@ export function describeSwitchKeys(edition: 'Full' | 'Lite'): void {
         expect(panel.style.width).toBe('360px');
         expect(panel.style.left).toBe(`${window.innerWidth - 360 - 8}px`);
         expect(panel.style.top).toBe('8px');
-        expect(tab('Switch').getAttribute('aria-selected')).toBe('true');
         await waitFor(() => expect(focused()).toBe(connect()));
       });
 

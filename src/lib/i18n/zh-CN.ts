@@ -3,8 +3,10 @@
  * language is Chinese) downloads this chunk. Keys come from en.ts; a missing one reads in English.
  */
 import type { Messages } from './en';
+import { userCenterZhCN } from './userCenter.zh-CN';
 
 const zhCN = {
+  ...userCenterZhCN,
   'nav.live': '实时',
   'nav.agenda': '日程',
   'nav.history': '历史',
@@ -27,15 +29,9 @@ const zhCN = {
   'header.shortcutsHint': '键盘快捷键 (?)',
   'header.quit': '退出',
   'header.quitApp': '退出应用',
-  'center.security': '设备与安全',
-  'center.machines': '账户设备与远程访问',
   'center.sharing': '远程设备只能看到已共享的会话。多台设备可以在同一个共享会话中输入。',
   'center.active.one': '最后在 {count} 个会话中输入',
   'center.active': '最后在 {count} 个会话中输入',
-  'center.clear': '清除我的活动标记',
-  'center.access': '设备访问权限',
-  'center.cleared': '已清除 {count} 个活动标记',
-  'center.noActivity': '没有可清除的活动标记',
   'center.joined': '{time}加入',
   'center.thisDevice': '本设备',
   'center.now': '刚刚',
@@ -60,7 +56,6 @@ const zhCN = {
   'settings.tab.shortcuts': '快捷键',
   'settings.tab.advanced': '高级',
   'settings.tab.account': '账户',
-  'settings.account.loading': '正在加载云账户…',
   'settings.language': '语言',
   'settings.language.system': '跟随系统（{name}）',
   'settings.language.hint': '菜单、按钮和设置。智能体回复、提示词和终端保持原文。',

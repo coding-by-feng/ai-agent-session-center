@@ -88,7 +88,7 @@ export function renderPair(s: PairScreen, ctx: ScreenContext): HTMLElement {
     notice(s.notice),
     googleBlock,
     google ? h('h2', {}, 'Or pair with a code') : null,
-    para('On your Mac, open AASC, click the devices chip in the top bar and press Pair a phone or computer.'),
+    para('On your Mac, open AASC, click the devices chip in the top bar, press Add a device, then Show a code.'),
     scan,
     pasteForm,
     manual);
@@ -129,7 +129,7 @@ export function renderConfirm(s: ConfirmScreen, ctx: ScreenContext): HTMLElement
   const pairButton = button(busy ? 'Pairing…' : 'Pair', a.pair, 'primary', { disabled: !canPair, 'aria-busy': busy ? 'true' : null });
 
   return screen(`Pair with ${link.name}?`, { label: 'Back', onClick: a.cancelPair },
-    para('Continue only if you just pressed Pair a phone or computer on this Mac.'),
+    para('Continue only if you just showed this code on your Mac.'),
     paths,
     lanToggle ?? unpinnedLan,
     field({

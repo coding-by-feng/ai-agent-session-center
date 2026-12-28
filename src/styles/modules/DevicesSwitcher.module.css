@@ -20,11 +20,23 @@
   z-index: 10070;
 }
 
-.group {
+/* The panel's own two buttons, and Add a device in place of the lists (Dec 28 2026). */
+.footer {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  min-width: 0;
+}
+
+.waiting {
+  margin-bottom: 16px;
+  container-type: inline-size;
+}
+
+.adding {
+  gap: 16px;
+  padding: 0;
 }
 
 /*
