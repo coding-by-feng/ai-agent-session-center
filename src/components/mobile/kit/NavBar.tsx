@@ -35,6 +35,8 @@ export interface NavBarProps {
   actions?: ReactNode;
   /** A button on the left of a screen with no Back (Sessions' computer switcher, Nov 28 2026). */
   leading?: ReactNode;
+  /** The title at the left, after `leading`, as a Mac window's (Sessions, Dec 29 2026); centred otherwise. */
+  titleAtStart?: boolean;
   /** Makes the title a button (a session's title will open its info). */
   onTitlePress?: () => void;
   /** A hold on that title button (a session's: its recent prompts, Oct 23 2026). Shift+F10 or the
@@ -54,6 +56,7 @@ export default function NavBar({
   backLabel = 'Back',
   actions,
   leading,
+  titleAtStart,
   onTitlePress,
   onTitleLongPress,
   titleLongPressHint,
@@ -71,7 +74,7 @@ export default function NavBar({
 
   return (
     <header className={`${styles.navBar}${large && !collapsed ? ` ${styles.flat}` : ''}`}>
-      <div className={styles.bar}>
+      <div className={styles.bar} data-title-start={titleAtStart ? '' : undefined}>
         <div className={styles.leading}>
           {onBack ? (
             <button type="button" className={styles.back} onClick={onBack} aria-label={backLabel}>

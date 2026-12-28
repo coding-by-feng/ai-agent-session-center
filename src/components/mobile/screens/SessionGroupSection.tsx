@@ -3,16 +3,21 @@
  * frame (Central, Pinned, Active now). Its header, then its sessions, as cards or one-line rows.
  * Split out of SessionsScreen on Dec 25 2026.
  */
-import { useCallback, type CSSProperties, type PointerEvent } from 'react';
+import { Fragment, useCallback, type CSSProperties, type PointerEvent } from 'react';
 import type { Session } from '@/types';
 import { ListSection } from '../kit';
 import type { ContextMenuItem, SwipeAction } from '../kit';
-import { CentralGroupHeader, PinnedGroupHeader, ProjectGroupHeader, RecentGroupHeader, RoomGroupHeader } from './RoomGroupParts';
+import { CentralGroupHeader, LooseGroupHeader, PinnedGroupHeader, PinnedRoomRow, ProjectGroupHeader, RecentGroupHeader, RoomGroupHeader } from './RoomGroupParts';
 import SessionListRow from './SessionListRow';
 import type { GripHandlers, SessionDrag } from './useSessionRoomDrag';
 import type { PhoneListLook } from '@/stores/phoneListViewStore';
 import type { SessionGroup, SessionsGroupBy } from '@/lib/chat/sessionsModel';
 import type { RecentOrder } from '@/lib/recentSessions';
+import { foldGroups, groupByRoom } from '@/lib/builtinFrameGroups';
+import { looseFoldKey } from '@/lib/railLoose';
+import { roomsInListOrder } from '@/lib/roomOrder';
+import { useRoomStore } from '@/stores/roomStore';
+import { useUiStore } from '@/stores/uiStore';
 import styles from '@/styles/modules/mobile/Sessions.module.css';
 import roomStyles from '@/styles/modules/mobile/SessionRooms.module.css';
 
@@ -65,8 +70,10 @@ interface GroupProps {
   folded: boolean;
   onToggleFold: () => void;
   /** `inRecent`: the row is Active now's copy, which alone offers Put down (as on the desktop). */
-  rowProps: (session: Session, inRecent: boolean) => { swipeActions: SwipeAction[]; menuItems: ContextMenuItem[]; alerting: boolean; calling: boolean };
+  rowProps: (session: Session, inRecent: boolean) => { swipeActions: SwipeAction[]; menuItems: ContextMenuItem[]; alerting: boolean; calling: boolean; unread: boolean; number?: number };
   onOpen: (session: Session) => void;
+  /** A search opens every frame, as on the desktop (Dec 29 2026). */
+  searching: boolean;
   /** Set when grouped by room. */
   rooms?: RoomGrouping;
   /** Set when grouped by project. */
@@ -77,18 +84,25 @@ interface GroupProps {
   onNewHere?: (dir: string) => void;
 }
 
-export default function SessionGroupSection({ group, foldable, groupBy, now, folded, onToggleFold, rowProps, onOpen, rooms, projects, look, onNewHere }: GroupProps) {
+export default function SessionGroupSection({ group, foldable, groupBy, now, folded, onToggleFold, rowProps, onOpen, searching, rooms, projects, look, onNewHere }: GroupProps) {
   const count = group.sessions.length;
   const roomId = group.room?.id ?? null;
   const projectKey = projects ? group.projectKey ?? null : null;
   // Central, Pinned and Recent (By room) list sessions that are also in their rooms: never a
   // drop target (their null room would read as "No room") and their copies have no grip.
   const builtin = group.kind === 'central' || group.kind === 'recent' || group.kind === 'pinned';
-  const frameFolded = group.kind === 'central' ? !!rooms?.centralCollapsed
+  // "No room" and "No project" fold by the desktop rail's own flag (lib/railLoose.ts); Recent activity is one bare list.
+  const loose = group.kind === 'none' && (rooms || projects) ? looseFoldKey(groupBy === 'project' ? 'project' : 'room') : null;
+  const folds = useUiStore((s) => s.frameGroupFolds);
+  const toggleFrameFold = useUiStore((s) => s.toggleFrameGroupFold);
+  const pinnedFlat = useUiStore((s) => s.pinnedRoomFlat);
+  const togglePinnedFlat = useUiStore((s) => s.togglePinnedRoomFlat);
+  const allRooms = useRoomStore((s) => s.rooms);
+  const frameFolded = !searching && (loose ? folds.has(loose) : group.kind === 'central' ? !!rooms?.centralCollapsed
     : group.kind === 'recent' ? !!rooms?.recentCollapsed
     : group.kind === 'pinned' ? !!rooms?.pinnedCollapsed
     : projectKey ? !!projects?.collapsed.has(projectKey)
-    : !!(rooms && roomId && rooms.collapsed.has(roomId));
+    : !!(rooms && roomId && rooms.collapsed.has(roomId)));
   const groupRef = useCallback((el: HTMLDivElement | null) => {
     if (projectKey) projects?.registerEl(projectKey, el);
     if (!rooms || builtin) return;
@@ -100,7 +114,7 @@ export default function SessionGroupSection({ group, foldable, groupBy, now, fol
   const header = rooms && group.kind === 'central' ? (
     <CentralGroupHeader count={count} collapsed={frameFolded} onToggle={rooms.onToggleCentral} />
   ) : rooms && group.kind === 'pinned' ? (
-    <PinnedGroupHeader count={count} collapsed={frameFolded} onToggle={rooms.onTogglePinned} />
+    <PinnedGroupHeader count={count} collapsed={frameFolded} onToggle={rooms.onTogglePinned} flat={pinnedFlat} onToggleFlat={togglePinnedFlat} />
   ) : rooms && group.kind === 'recent' ? (
     <RecentGroupHeader
       count={count}
@@ -131,6 +145,8 @@ export default function SessionGroupSection({ group, foldable, groupBy, now, fol
       onGripDown={projects.onGripDown}
       onNew={group.launchPath && group.local !== false && onNewHere ? () => onNewHere(group.launchPath!) : undefined}
     />
+  ) : loose ? (
+    <LooseGroupHeader title={group.title} count={count} collapsed={frameFolded} onToggle={() => toggleFrameFold(loose)} />
   ) : (
     <div className={styles.groupHeader}>
       <h2 className={styles.groupTitle}>{group.title} · {count}</h2>
@@ -142,11 +158,29 @@ export default function SessionGroupSection({ group, foldable, groupBy, now, fol
     </div>
   );
   // A sub-room folds away with any room above it on this phone (Dec 14 2026; any depth, Dec 17).
-  if (group.sub && rooms && (group.ancestorIds ?? (group.room?.parentId ? [group.room.parentId] : [])).some((id) => rooms.collapsed.has(id))) return null;
+  if (!searching && group.sub && rooms && (group.ancestorIds ?? (group.room?.parentId ? [group.room.parentId] : [])).some((id) => rooms.collapsed.has(id))) return null;
   const drag = builtin ? null : rooms?.sessionDrag ?? null;
   const frameId = roomId ?? projectKey;
   const frameShift = frameId ? (rooms?.roomShifts ?? projects?.shifts)?.get(frameId) : undefined;
   const lifted = frameId !== null && (rooms?.liftedRoomId ?? projects?.liftedKey) === frameId;
+  const row = (s: Session, hideRoom: boolean) => (
+    <SessionListRow
+      key={s.sessionId}
+      session={s}
+      now={now}
+      look={look}
+      hideRoom={hideRoom}
+      hideProject={groupBy === 'project'}
+      onOpen={onOpen}
+      grip={builtin || !rooms?.arranging ? undefined : rooms.gripFor(s.sessionId, roomId)}
+      dragY={drag?.sessionId === s.sessionId ? drag.dy : undefined}
+      {...rowProps(s, group.kind === 'recent')}
+    />
+  );
+  // Pinned by room (the desktop rail's switch, uiStore.pinnedRoomFlat): each room's row, then its cards.
+  const pinnedRooms = rooms && group.kind === 'pinned' && !pinnedFlat
+    ? foldGroups(groupByRoom(group.sessions, roomsInListOrder(allRooms)), (key) => !searching && folds.has(`pinned:${key}`))
+    : null;
   return (
     <div
       ref={groupRef}
@@ -173,22 +207,12 @@ export default function SessionGroupSection({ group, foldable, groupBy, now, fol
             {count} idle sessions folded · Show them
           </button>
         </li>
-      ) : (
-        group.sessions.map((s) => (
-          <SessionListRow
-            key={s.sessionId}
-            session={s}
-            now={now}
-            look={look}
-            hideRoom={groupBy === 'room' && !builtin}
-            hideProject={groupBy === 'project'}
-            onOpen={onOpen}
-            grip={builtin || !rooms?.arranging ? undefined : rooms.gripFor(s.sessionId, roomId)}
-            dragY={drag?.sessionId === s.sessionId ? drag.dy : undefined}
-            {...rowProps(s, group.kind === 'recent')}
-          />
-        ))
-      )}
+      ) : pinnedRooms ? pinnedRooms.map((g) => (
+        <Fragment key={g.key}>
+          <PinnedRoomRow label={g.label} color={g.color} count={g.total} depth={g.depth} folded={g.folded} onToggle={() => toggleFrameFold(`pinned:${g.key}`)} />
+          {!g.folded && g.sessions.map((s) => row(s, true))}
+        </Fragment>
+      )) : group.sessions.map((s) => row(s, groupBy === 'room' && !builtin))}
       </ListSection>
       )}
     </div>

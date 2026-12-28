@@ -1,10 +1,12 @@
 /**
  * SessionsScreen — the Sessions tab's root (AASC-40, design §5.1).
  *
- *            Sessions                     ⌕  ＋   the title in the bar (no large title)
- *   ● Online · Home network · MacBook             one line; the chips count, ＋ starts
- *   (All 12) (Needs you 3) (Working 4) (≡ View)   how it is grouped, which rooms and projects, how rows look
- *   NEEDS YOU · WORKING · FINISHED · IDLE (folds when long)
+ *   Sessions               Agenda  Call  ⋯  ＋    the title at the left, as on the Mac
+ *   [⌕ Search sessions                      ]    always there; also finds a session by its number
+ *   (● This Mac) (MacBook-Air)                   DeviceSwitcher, in the app
+ *   Rooms (Zoe 1) +5  ·  Projects (web 3) +20    SessionTagRows: one line each
+ *   (All 12) (Needs you 3) (Working 4)  ☰ View   ☰ switches Card and List; View has the rest
+ *   CENTRAL · ACTIVE NOW · PINNED · rooms        the Mac's groups (Dec 29 2026: the Mac list's look and controls)
  *
  * Ended sessions stay in History. A row opens the session (Chat for Claude Code
  * and Codex, Terminal otherwise) and marks it read here; swipe it for Mark read,
@@ -18,14 +20,14 @@
  * renames, recolours, deletes it or kills its sessions (only those shared with
  * this phone). Grouped by project (Nov 4 2026) a project folds and drags the same
  * way, both on this phone only: the Mac keeps no project order. Pull down (or
- * Refresh in the search bar) re-asks the Mac.
+ * Refresh in ⋯) re-asks the Mac.
  */
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@/types';
 import { Button, Chip, EmptyState, MenuButton, Screen, useScreenSlot } from '../kit';
 import type { ContextMenuItem, SwipeAction } from '../kit';
 import { EllipsisIcon, SessionsTabIcon } from '../kit/kitIcons';
-import { ViewIcon, AgendaIcon, CloneIcon, ComputersIcon, ForkIcon, KillIcon, MoreIcon, PinIcon, PhoneCallIcon, PlusIcon, RenameIcon, RestartIcon, SparkIcon, SpeakerIcon } from '../phoneIcons';
+import { ViewIcon, LookIcon, AgendaIcon, CloneIcon, ComputersIcon, ForkIcon, KillIcon, MoreIcon, PinIcon, PhoneCallIcon, PlusIcon, RenameIcon, RestartIcon, SparkIcon, SpeakerIcon } from '../phoneIcons';
 import { pinnedMoveOrder } from '@/lib/pinMove';
 import { SearchIcon } from '../projectIcons';
 import { ManageRoomsSheet, RoomIcon } from '../RoomSheets';
@@ -33,6 +35,7 @@ import VoiceCentralSheet from './VoiceCentralSheet';
 import { RoomGroupSheets } from './RoomGroupParts';
 import SessionGroupSection, { type ProjectFrames, type RoomGrouping } from './SessionGroupSection';
 import SessionViewSheet from './SessionViewSheet';
+import SessionTagRows from './SessionTagRows';
 import { useCollapsedRooms } from './useCollapsedRooms';
 import { useProjectOrder } from './useProjectOrder';
 import { useSessionRoomDrag } from './useSessionRoomDrag';
@@ -98,6 +101,7 @@ import KeptSessionsList from './KeptSessionsList';
 import { proceedNow } from '@/lib/chat/proceedNow';
 import { saveSessionsCache } from '@/lib/phoneSessionsCache';
 import { proceedShown } from '@/lib/sessionStatusStyle';
+import { numberedSessions } from '@/lib/sessionSort';
 import DeviceSwitcher from './DeviceSwitcher';
 import { recapAction, recapStale, requestRecap } from '@/hooks/useSessionRecap';
 import { typedPrompts } from '@/lib/promptPeek';
@@ -218,7 +222,6 @@ export default function SessionsScreen() {
   const groupBy: SessionsGroupBy = groupChoice ?? (rooms.length > 0 ? 'room' : 'status');
   const [viewSheet, setViewSheet] = useState(false);
   const [query, setQuery] = useState('');
-  const [searching, setSearching] = useState(false);
   const [idleOpen, setIdleOpen] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
   /** The folder the New session sheet lists first: a project group's ＋. */
@@ -264,7 +267,7 @@ export default function SessionsScreen() {
   // Put down (Nov 24 2026): this device's list, the desktop's rules (recentPutDown.ts); the clock brings them back at midnight.
   const putDownState = useRecentPutDownStore((st) => st.putDown);
   const putDownIds = useMemo(() => putDownToday(putDownState, now), [putDownState, now]);
-  // The rooms and projects this phone shows (Dec 25 2026, the View sheet): everything below lists only these.
+  // The rooms and projects this phone shows (Dec 25 2026; chips on the list since Dec 29): everything below lists only these.
   const roomIds = useUiStore((s) => s.selectedRoomIds);
   const projectKeys = useUiStore((s) => s.selectedProjectKeys);
   const allLive = useMemo(() => [...sessions.values()].filter((s) => s.status !== 'ended' && !s.isFloating), [sessions]);
@@ -287,15 +290,21 @@ export default function SessionsScreen() {
     () => (narrowed ? railFilterNames(roomTagChips(rooms, allLive, roomIds), projectTagChips(allLive, projectKeys)).join(', ') : ''),
     [narrowed, rooms, allLive, roomIds, projectKeys],
   );
+  // The Mac's card numbers: a session's place among all of them, so only known when every one is shared with this phone.
+  const numbers = useMemo(
+    () => (hiddenCount === 0 ? new Map(numberedSessions(sessions.values()).map((s, i) => [s.sessionId, i + 1])) : undefined),
+    [hiddenCount, sessions],
+  );
   const groups = useMemo(
-    () => groupSessions({ sessions: listed, groupBy, filter, query, rooms, reads, now, showCentral, projectOrder, recentOrder, putDown: putDownIds, hideEmptyRooms: narrowed }),
-    [listed, narrowed, groupBy, filter, query, rooms, reads, now, showCentral, projectOrder, recentOrder, putDownIds],
+    () => groupSessions({ sessions: listed, groupBy, filter, query, rooms, reads, now, showCentral, projectOrder, recentOrder, putDown: putDownIds, numbers, hideEmptyRooms: narrowed || !!query.trim() }),
+    [numbers, listed, narrowed, groupBy, filter, query, rooms, reads, now, showCentral, projectOrder, recentOrder, putDownIds],
   );
   // What the live sessions said and did, for a search (the desktop's ⇧⌘F search, Oct 20 2026).
   const contentHits = useMemo(() => {
     if (!query.trim()) return [];
     return searchSessionContent(listed, query, CONTENT_HITS_SHOWN);
   }, [listed, query]);
+  const found = useMemo(() => new Set(groups.flatMap((g) => g.sessions.map((s) => s.sessionId))).size, [groups]);
   const counts = useMemo(() => ({
     all: filterCount(listed, 'all'),
     'needs-you': filterCount(listed, 'needs-you'),
@@ -304,6 +313,7 @@ export default function SessionsScreen() {
 
   // How the rows are drawn (Dec 25 2026): this phone's View choices, the calls it holds.
   const look = usePhoneListViewStore((s) => s.look);
+  const setLook = usePhoneListViewStore((s) => s.setLook);
   const setArranging = usePhoneListViewStore((s) => s.setArranging);
   const arranging = usePhoneListViewStore((s) => s.arranging) && groupBy === 'room';
   const { isTop } = useScreenSlot();
@@ -399,8 +409,8 @@ export default function SessionsScreen() {
     // Alert on (Nov 24 2026): the desktop card's ring, by the same rule; the list is never "the open card". Whether it
     // glows is its alert level's (Nov 25 2026, lib/sessionAlertLevel.ts).
     const alerting = isAlerting(s, { isCurrent: false, finishedUnseen: unread, glow: sessionAlertOf(s).outputs.glow });
-    return { swipeActions, menuItems, alerting, calling: called.has(id) };
-  }, [reads, called, markRead, setNotifications, setPinned, setPinnedOrder, sessions, openSheet, copy, putDownSession, peekItems]);
+    return { swipeActions, menuItems, alerting, calling: called.has(id), unread, number: numbers?.get(id) };
+  }, [reads, called, numbers, markRead, setNotifications, setPinned, setPinnedOrder, sessions, openSheet, copy, putDownSession, peekItems]);
 
   const pull = usePullToRefresh<HTMLDivElement>(refreshOrSay);
   const pullHost = useRef<HTMLDivElement>(null);
@@ -409,10 +419,6 @@ export default function SessionsScreen() {
     // The Screen's own scroller is the one the pull reads and writes (--pull).
     pullScrollerRef.current = pullHost.current?.parentElement as HTMLDivElement | null;
   });
-
-  useEffect(() => {
-    if (searching) searchRef.current?.focus();
-  }, [searching]);
 
   // ---- Grouped by room (AASC-55) or by project (Nov 4 2026): frames that fold and drag ----
   const byRoom = groupBy === 'room';
@@ -514,52 +520,42 @@ export default function SessionsScreen() {
     else startCall();
   }, [startCall]);
 
-  const toggleSearch = useCallback(() => {
-    setSearching((on) => !on);
-    if (searching) setQuery('');
-  }, [searching]);
+  const clearSearch = useCallback(() => {
+    setQuery('');
+    searchRef.current?.focus();
+  }, []);
 
-  // Nov 24 2026: Call AASC and Rooms fold behind one ⋯, so the title stays centred; ＋ (the
-  // screen's main action) stays out. Each keeps its old rule: Call in the app only (callUrl), Rooms
-  // grouped by room once the Mac answered (rooms stay manageable with no session shared here).
-  // Search is its own icon (Dec 2 2026; it was in the ⋯).
+  // What a tap less often needs, behind one ⋯ (Nov 24 2026). Rooms: grouped by room once the Mac answered (rooms stay
+  // manageable with no session shared here).
   const folded: ContextMenuItem[] = [
-    ...(callUrl ? [{ id: 'call', label: 'Call AASC', icon: <PhoneCallIcon />, onSelect: () => void callAasc() }] : []),
     // Dec 19 2026 (plan D15): which Global session answers Call AASC.
     ...(callUrl ? [{ id: 'call-who', label: 'Who answers calls', icon: <PhoneCallIcon />, onSelect: () => setPickCentral(true) }] : []),
-    // The app's list of computers moved to the bar's top-left button (Nov 28 2026; here from Nov 27).
     // Dec 9 2026: with the devices row on the page, managing them (settings, unpair, pair) is here.
     ...(computers && manageUrl ? [{ id: 'computers', label: 'Manage computers', icon: <ComputersIcon />, onSelect: () => window.location.assign(manageUrl) }] : []),
     ...(snapshotReceived && byRoom ? [{ id: 'rooms', label: 'New or manage rooms', icon: <RoomIcon />, onSelect: () => setManageRooms(true) }] : []),
+    // The pull's other way (it was beside the search box until Dec 29 2026).
+    { id: 'refresh', label: 'Refresh', icon: <RestartIcon />, onSelect: () => void pull.refresh() },
   ];
 
-  // Dec 9 2026: Agenda moved to the bar's left, after the computer button: four buttons on the right overflowed their
-  // half of the bar and pressed the count against the centred title. Search, ⋯ and ＋ stay right, ＋ last.
-  const leading = (
+  const actions = (
     <>
-      {/* Dec 9 2026: the devices row replaces it when the app sent its computers (an older app keeps the button). */}
-      {!computers && <ComputerButton />}
       <button type="button" className={`${styles.navAction} ${styles.navActionBadged}`} onClick={() => push(morePath('agenda'))} aria-label={agendaButtonLabel(openTasks)}>
         <AgendaIcon />
         {openTasks > 0 && <span className={styles.navActionCount} aria-hidden="true">{openTaskBadge(openTasks)}</span>}
       </button>
-    </>
-  );
-
-  const actions = (
-    <>
-      <button type="button" className={styles.navAction} onClick={toggleSearch} aria-label="Search" aria-pressed={searching}>
-        <SearchIcon />
-      </button>
-      {folded.length > 0 && (
-        <MenuButton
-          className={styles.navAction}
-          label="More actions"
-          menuLabel="Session actions"
-          items={folded}
-          icon={<MoreIcon />}
-        />
+      {/* In the app only (callUrl): the page that may use the microphone is the app's. */}
+      {callUrl && (
+        <button type="button" className={styles.navAction} onClick={() => void callAasc()} aria-label="Call AASC">
+          <PhoneCallIcon />
+        </button>
       )}
+      <MenuButton
+        className={styles.navAction}
+        label="More actions"
+        menuLabel="Session actions"
+        items={folded}
+        icon={<MoreIcon />}
+      />
       <button type="button" className={styles.navAction} onClick={openNew} aria-label="New session" aria-haspopup="dialog">
         <PlusIcon />
       </button>
@@ -593,7 +589,7 @@ export default function SessionsScreen() {
     body = (
       <EmptyState
         title={query ? `Nothing matches “${query}”` : counts.all === 0 ? 'Nothing in the rooms and projects shown' : filter === 'needs-you' ? 'Nothing needs you' : 'Nothing is working right now'}
-        message={query ? 'Search looks at names, projects and remarks, and at what each session said and did.' : undefined}
+        message={query ? 'Search looks at names, numbers, projects and remarks, and at what each session said and did.' : undefined}
         action={<Button onClick={() => { setQuery(''); setFilter('all'); showAll(); }}>{narrowed ? 'Show all' : 'Show all sessions'}</Button>}
       />
     );
@@ -611,6 +607,7 @@ export default function SessionsScreen() {
         onToggleFold={() => setIdleOpen((v) => !v)}
         rowProps={rowProps}
         onOpen={open}
+        searching={!!query.trim()}
         rooms={roomGrouping}
         projects={projectFrames}
         look={look}
@@ -636,7 +633,7 @@ export default function SessionsScreen() {
   }
 
   return (
-    <Screen title="Sessions" banner={<><ConnectionBanner /><CliLoginBanner />{callUrl && <CallMemoryBanner />}</>} actions={actions} leading={leading} testId="phone-sessions">
+    <Screen title="Sessions" banner={<><ConnectionBanner /><CliLoginBanner />{callUrl && <CallMemoryBanner />}</>} actions={actions} leading={computers ? undefined : <ComputerButton />} titleAtStart testId="phone-sessions">
       <div
         ref={pullHost}
         className={styles.pullHost}
@@ -651,31 +648,33 @@ export default function SessionsScreen() {
             </span>
           )}
         </div>
-        {computers && <DeviceSwitcher computers={computers} />}
-        {searching && (
+        {snapshotReceived && allLive.length > 0 && (
           <div className={styles.searchRow}>
-            <div className={styles.searchField}>
-            <input
-              ref={searchRef}
-              type="search"
-              className={styles.search}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Name, project, remark or what was said"
-              aria-label="Search sessions"
-              enterKeyHint="search"
-            />
-              <button type="button" className={styles.searchClose} onClick={toggleSearch} aria-label="Close search">
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                  <path d="M3.5 3.5l9 9m0-9l-9 9" />
-                </svg>
-              </button>
+            <div className={styles.searchField} data-typed={query ? '' : undefined}>
+              <span className={styles.searchIcon} aria-hidden="true"><SearchIcon width={18} height={18} /></span>
+              <input
+                ref={searchRef}
+                type="search"
+                className={styles.search}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search sessions"
+                aria-label="Search sessions"
+                enterKeyHint="search"
+              />
+              {query.trim() && <span className={styles.searchFound} role="status">{found} found</span>}
+              {query && (
+                <button type="button" className={styles.searchClose} onClick={clearSearch} aria-label="Clear search">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                    <path d="M3.5 3.5l9 9m0-9l-9 9" />
+                  </svg>
+                </button>
+              )}
             </div>
-            <Button small variant="plain" onClick={() => void pull.refresh()} loading={pull.phase === 'refreshing'} loadingLabel="Refreshing">
-              Refresh
-            </Button>
           </div>
         )}
+        {computers && <DeviceSwitcher computers={computers} />}
+        {snapshotReceived && allLive.length > 0 && <SessionTagRows sessions={allLive} projectOrder={projectOrder} />}
         {snapshotReceived && allLive.length > 0 && (
           <div className={styles.chipsBar}>
             <div ref={chipsRef} className={styles.chips} data-more={moreChips ? '' : undefined} role="group" aria-label="Show">
@@ -683,12 +682,19 @@ export default function SessionsScreen() {
                 <Chip key={f.value} label={f.label} count={counts[f.value]} selected={filter === f.value} onClick={() => setFilter(f.value)} />
               ))}
             </div>
-            {/* Outside the scrolling filters (Oct 20 2026), so a narrow phone never cuts it off. */}
+            {/* Outside the scrolling filters (Oct 20 2026), so a narrow phone never cuts them off. */}
+            <button
+              type="button"
+              className={`${styles.navAction} ${styles.lookButton}`}
+              onClick={() => setLook(look === 'card' ? 'list' : 'card')}
+              aria-label={look === 'card' ? 'Show as a list' : 'Show as cards'}
+            >
+              <LookIcon look={look === 'card' ? 'list' : 'card'} width={20} height={20} />
+            </button>
             <Chip
               label="View"
               icon={<ViewIcon width={14} height={14} />}
-              ariaLabel={`View: ${GROUP_BY_OPTIONS.find((o) => o.value === groupBy)?.chip.toLowerCase()}${narrowed ? ', filtered' : ''}`}
-              selected={narrowed || undefined}
+              ariaLabel={`View: ${GROUP_BY_OPTIONS.find((o) => o.value === groupBy)?.chip.toLowerCase()}`}
               onClick={() => setViewSheet(true)}
             />
           </div>
@@ -721,7 +727,7 @@ export default function SessionsScreen() {
         onOpenInfo={sheetFor ? () => push(infoPath(sheetFor)) : undefined}
         onOpenTerminal={sheetFor ? () => openSessionTerminal(sheetFor) : undefined}
       />
-      <SessionViewSheet open={viewSheet} onClose={closeViewSheet} groupBy={groupBy} onGroupBy={setGroupBy} sessions={allLive} projectOrder={projectOrder} />
+      <SessionViewSheet open={viewSheet} onClose={closeViewSheet} groupBy={groupBy} onGroupBy={setGroupBy} />
       <RoomGroupSheets menuRoomId={roomMenuId} onCloseMenu={closeRoomMenu} visibleRoomIds={visibleRoomIds} remote={!isHost} />
       <ManageRoomsSheet open={manageRooms} onClose={closeManageRooms} />
       {pickCentral && <VoiceCentralSheet open onClose={() => setPickCentral(false)} />}

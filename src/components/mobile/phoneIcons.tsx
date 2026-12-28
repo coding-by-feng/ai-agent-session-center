@@ -98,6 +98,15 @@ export const ViewIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** Boxes, or lines: which of the list's two looks a tap switches to (Dec 29 2026). */
+export const LookIcon = ({ look, ...p }: IconProps & { look: 'card' | 'list' }) => (
+  <Svg {...p}>
+    {look === 'card'
+      ? <><rect x="4" y="4" width="16" height="6.5" rx="1.5" /><rect x="4" y="13.5" width="16" height="6.5" rx="1.5" /></>
+      : <path d="M4 6h16M4 12h16M4 18h16" />}
+  </Svg>
+);
+
 export const PlusIcon = (p: IconProps) => (
   <Svg {...p}>
     <line x1="12" y1="5" x2="12" y2="19" />

@@ -54,27 +54,13 @@
   outline-offset: 2px;
 }
 
-.pillName {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.count {
-  flex: none;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
-.dot {
-  flex: none;
-  width: 9px;
-  height: 9px;
-  border-radius: 3px;
-  background: var(--room-color);
-  /* A room's colour on the pressed pill keeps an edge. */
-  box-shadow: 0 0 0 1px var(--ph-surface);
+.legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: var(--ph-space-2) var(--ph-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 /* "Showing Mobile only · Show all" / "Hold ≡ and drag… · Done" */

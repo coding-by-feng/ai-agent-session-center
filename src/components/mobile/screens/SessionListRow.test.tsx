@@ -1,10 +1,11 @@
 // SessionListRow.test.tsx — the queue count on a phone session row (Oct 21 2026): how many
 // prompts wait in that session's queue, from the shared queueStore as the desktop rail
 // counts them; nothing at all when the queue is empty, and the count is in the row's name.
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import type { Session } from '@/types';
 import SessionListRow from './SessionListRow';
+import { useMcpStore } from '@/stores/mcpStore';
 import { useQueueStore, type QueueItem } from '@/stores/queueStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { useCentralFeatureStore, __resetCentralFeatureForTest } from '@/stores/centralFeatureStore';
@@ -95,6 +96,26 @@ describe('SessionListRow — asks you to proceed', () => {
     renderWith({ status: 'idle', pendingProceedAt: null });
     expect(row().querySelector('[data-proceed]')).toBeNull();
     expect(row().getAttribute('aria-label')).toContain('Idle');
+  });
+});
+
+describe('SessionListRow — a task a central gave it, and an outside session (Dec 29 2026)', () => {
+  const task = { taskId: 'T12', centralId: 'c1', sessionId: 's1', state: 'running', title: 'Fix it', createdAt: 1, sentAt: 1, updatedAt: 1, error: null, answerChars: null };
+  afterEach(() => useMcpStore.setState({ tasks: new Map(), available: null }));
+
+  it('shows the task’s id and says it in the row’s name; nothing once central sessions are off', () => {
+    useMcpStore.setState({ tasks: new Map([['T12', task as never]]), available: true });
+    renderRow();
+    expect(row().textContent).toContain('T12');
+    expect(row().getAttribute('aria-label')).toContain('T12');
+    act(() => useMcpStore.setState({ available: false }));
+    expect(row().textContent).not.toContain('T12');
+  });
+
+  it('marks a session started outside AASC', () => {
+    render(<ul><SessionListRow session={{ ...session, isExternal: true } as Session} onOpen={vi.fn()} now={NOW} /></ul>);
+    expect(row().textContent).toContain('⌁');
+    expect(row().getAttribute('aria-label')).toContain('started outside AASC');
   });
 });
 

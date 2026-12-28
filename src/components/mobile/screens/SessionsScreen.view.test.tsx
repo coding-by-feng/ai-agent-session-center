@@ -22,6 +22,7 @@ import { useCentralFeatureStore } from '@/stores/centralFeatureStore';
 import { useAgendaStore } from '@/stores/agendaStore';
 import { useQueueStore } from '@/stores/queueStore';
 import { useUiStore } from '@/stores/uiStore';
+import { useFullControlStore } from '@/stores/fullControlStore';
 import { usePhoneListViewStore } from '@/stores/phoneListViewStore';
 import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
 import { markSessionRead, resetSessionReadsForTest } from '@/lib/chat/sessionReads';
@@ -80,7 +81,8 @@ describe('Card and List', () => {
     const inRoom = group('r1').getByTestId('session-row-s1');
     expect(inRoom.textContent).toContain('Wants to run: npm test');
     expect(inRoom.textContent).not.toContain('Mobile');
-    expect(group('recent').getByTestId('session-row-s1').textContent).toContain('Mobile');
+    expect(group('recent').getByTestId('session-row-s2').textContent).toContain('Backend');
+    expect(group('recent').getByTestId('session-row-s1').textContent).not.toContain('Mobile'); // the question takes its place
     expect(inRoom.textContent).not.toContain('web');
     expect(inRoom.getAttribute('aria-label')).toContain('web'); // still spoken
     expect(inRoom).toHaveAttribute('data-look', 'card');
@@ -121,7 +123,36 @@ describe('Card and List', () => {
   });
 });
 
-describe('Pinned is one list', () => {
+describe('Pinned, one list or by room', () => {
+  beforeEach(() => useUiStore.setState({ pinnedRoomFlat: true, frameGroupFolds: new Set() }));
+
+  it('switches to room rows, which fold there only, and back', async () => {
+    const user = userEvent.setup();
+    patch('s1', { pinned: true });
+    patch('s2', { pinned: true });
+    render(<SessionsScreen />);
+    const toggle = group('pinned').getByRole('button', { name: 'Pinned: group by room' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(rows('pinned')).toEqual(['s1', 's2']);
+    expect(group('pinned').getByTestId('session-row-s1').textContent).not.toContain('Mobile'); // its row above says it
+    await user.click(group('pinned').getByRole('button', { name: 'Mobile in Pinned, 1 session, open' }));
+    expect(rows('pinned')).toEqual(['s2']);
+    expect(rows('r1')).toContain('s1');
+    await user.click(toggle);
+    expect(rows('pinned')).toEqual(['s2', 's1']); // the flat list's own order: working first, as the Mac numbers them
+  });
+
+  it('folds “No room” as a room folds, and a search opens every group', async () => {
+    const user = userEvent.setup();
+    render(<SessionsScreen />);
+    await user.click(screen.getByRole('button', { name: /^No room, 1 session, open/ }));
+    expect(rows('none')).toEqual([]);
+    await user.type(screen.getByRole('searchbox'), 'Loose');
+    expect(rows('none')).toEqual(['s5']);
+  });
+
   it('lists pinned sessions with no room rows inside', () => {
     patch('s1', { pinned: true });
     patch('s2', { pinned: true });
@@ -131,7 +162,43 @@ describe('Pinned is one list', () => {
   });
 });
 
+describe('Central’s ＋', () => {
+  const central = () => patch('s2', { central: { centralId: 'c1', kind: 'global', scopeRef: null } } as Partial<Session>);
+  const start = () => group('central').queryByRole('button', { name: 'Start a Global session' });
+  afterEach(() => useFullControlStore.setState({ view: 'unknown' }));
+
+  it.each(['off', 'plain', 'old-app'] as const)('is not drawn when Full control is %s', (view) => {
+    useFullControlStore.setState({ view });
+    central();
+    render(<SessionsScreen />);
+    expect(start()).toBeNull();
+  });
+
+  it('asks which agent runs another Global', async () => {
+    useFullControlStore.setState({ view: 'free' });
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? 'GET'} ${url}`);
+      return new Response(JSON.stringify({ ok: true, success: true, centrals: [] }), { status: 200 });
+    }));
+    central();
+    render(<SessionsScreen />);
+    await userEvent.setup().click(start()!);
+    const sheet = await screen.findByRole('dialog', { name: /^Start (another )?Global/ });
+    expect(within(sheet).getByText('Claude')).toBeTruthy();
+    expect(calls.some((c) => c.startsWith('POST') && c.includes('/start'))).toBe(false); // nothing starts before the choice
+  });
+});
+
 describe('the View sheet', () => {
+  it('explains the status colours, and has no room or project chips', async () => {
+    render(<SessionsScreen />);
+    const sheet = await openView(userEvent.setup());
+    expect(sheet.getByText('Status colours')).toBeTruthy();
+    expect(sheet.getByText('Waiting for approval')).toBeTruthy();
+    expect(sheet.queryByRole('button', { name: /, \d+ sessions?$/ })).toBeNull();
+  });
+
   it('changes the grouping and keeps it on this phone', async () => {
     const user = userEvent.setup();
     render(<SessionsScreen />);
@@ -148,13 +215,12 @@ describe('the View sheet', () => {
     useRoomStore.setState({ rooms: [...useRoomStore.getState().rooms, room('r3', 'Spare', [], 2)] });
     render(<SessionsScreen />);
     expect(screen.getByTestId('room-group-r3')).toBeTruthy();
-    const sheet = await openView(user);
-    await user.click(sheet.getByRole('button', { name: 'Mobile, 2 sessions' }));
+    await user.click(screen.getByRole('button', { name: 'Mobile, 2 sessions' }));
     expect(screen.queryByTestId('room-group-r2')).toBeNull();
     expect(screen.queryByTestId('room-group-r3')).toBeNull(); // empty rooms go too
     expect(screen.getByText('Showing Mobile only')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'All 2' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'View: by room, filtered' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Mobile, 2 sessions' })).toHaveAttribute('aria-pressed', 'true');
     await user.click(screen.getByRole('button', { name: 'Show all' }));
     expect(screen.getByTestId('room-group-r2')).toBeTruthy();
     expect(useUiStore.getState().selectedRoomIds.size).toBe(0);
@@ -163,11 +229,8 @@ describe('the View sheet', () => {
   it('narrows by project too, and the search follows it', async () => {
     const user = userEvent.setup();
     render(<SessionsScreen />);
-    const sheet = await openView(user);
-    await user.click(sheet.getByRole('button', { name: 'api, 2 sessions' }));
+    await user.click(screen.getByRole('button', { name: 'api, 2 sessions' }));
     expect(screen.queryByTestId('room-group-r1')).toBeNull();
-    await user.keyboard('{Escape}');
-    await user.click(screen.getByRole('button', { name: 'Search' }));
     await user.type(screen.getByRole('searchbox'), 'Approve');
     expect(screen.queryByTestId('session-row-s1')).toBeNull();
   });

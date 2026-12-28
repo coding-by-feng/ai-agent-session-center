@@ -79,7 +79,7 @@
   display: flex;
   align-items: center;
   gap: var(--ph-space-2);
-  margin: 0 var(--ph-gutter) var(--ph-space-3);
+  margin: var(--ph-space-2) var(--ph-gutter);
 }
 
 .search {
@@ -105,10 +105,37 @@
   min-width: 0;
 }
 
-/* Ours is the only ✕, and it closes the search. */
+/* Ours is the only ✕, and it clears the box. */
 .search::-webkit-search-cancel-button { display: none; }
 
-.searchField .search { padding-right: var(--ph-target); }
+.searchField .search { padding-left: 40px; }
+.searchField[data-typed] .search { padding-right: 116px; }
+
+.searchIcon {
+  position: absolute;
+  top: 0;
+  left: var(--ph-space-3);
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  color: var(--ph-text-secondary);
+  pointer-events: none;
+}
+
+/* "3 found", before the ✕. */
+.searchFound {
+  position: absolute;
+  top: 0;
+  right: var(--ph-target);
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  font-family: var(--ph-font);
+  font-size: var(--ph-size-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--ph-text-secondary);
+  pointer-events: none;
+}
 
 .searchClose {
   appearance: none;
@@ -183,6 +210,12 @@
 }
 
 .chipsBar > :last-child { flex: none; }
+
+/* Card or List in one tap, between the filters and View (Dec 29 2026). */
+.chipsBar .lookButton {
+  flex: none;
+  margin: 0 calc(-1 * var(--ph-space-2));
+}
 
 .chips {
   display: flex;
@@ -404,22 +437,53 @@
   .avatar[data-alerting]::after { animation: none; }
 }
 
+/* The agent's mark, in the marks' own column (Dec 29 2026; it sat on the ring). */
 .cli {
-  position: absolute;
-  right: -5px;
-  bottom: -5px;
   display: inline-flex;
+  flex: none;
   align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--ph-surface);
-  box-shadow: 0 0 0 1px var(--ph-separator);
   color: var(--ph-text);
 }
 
 .cli[data-cli='claude'] { color: #c96442; }
+
+/* The card's number on the Mac. */
+.number {
+  flex: none;
+  font-size: var(--ph-size-caption);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: var(--ph-line-caption);
+  color: var(--ph-text-secondary);
+}
+
+.external {
+  flex: none;
+  font-size: var(--ph-size-caption);
+  line-height: var(--ph-line-caption);
+  color: var(--ph-text-secondary);
+}
+
+.pin {
+  display: inline-flex;
+  flex: none;
+  margin-left: -3px;
+  color: var(--ph-text-secondary);
+}
+
+/* A central's task here that is not over; amber once it waits on someone. */
+.task {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--ph-radius-pill);
+  background: var(--ph-fill);
+  font-size: var(--ph-size-caption);
+  font-weight: 600;
+  line-height: var(--ph-line-caption);
+  color: var(--ph-text);
+}
+
+.task[data-tone='attention'] { color: var(--ph-status-approval); }
 
 .text {
   display: flex;
@@ -431,8 +495,8 @@
 
 .top {
   display: flex;
-  align-items: baseline;
-  gap: var(--ph-space-2);
+  align-items: center;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -447,7 +511,7 @@
   white-space: nowrap;
 }
 
-.age {
+.time {
   flex: none;
   font-size: var(--ph-size-caption);
   font-variant-numeric: tabular-nums;
@@ -469,7 +533,6 @@
   display: inline-flex;
   flex: none;
   align-self: center;
-  margin-right: -3px;
   color: var(--ph-status-finished);
 }
 
@@ -505,15 +568,24 @@
 .second {
   display: flex;
   align-items: center;
-  gap: var(--ph-space-2);
+  gap: 6px;
   min-width: 0;
 }
 
-.second .line { flex: 1; min-width: 0; }
+.second .line {
+  flex: 1 0 0;
+  min-width: 58px;
+  color: var(--ph-text-secondary);
+}
+
+/* A question, a limit or a fault reads at full strength. */
+.second .line[data-tone='ask'] { color: var(--ph-text); }
 
 .roomMark {
   display: inline-flex;
-  flex: none;
+  /* It gives way before the status words do. */
+  flex: 0 1 auto;
+  min-width: 9px;
   align-items: center;
   gap: 5px;
   max-width: 40%;

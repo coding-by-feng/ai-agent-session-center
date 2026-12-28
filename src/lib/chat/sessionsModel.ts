@@ -14,7 +14,7 @@
  */
 import type { Session } from '@/types';
 import type { Room } from '@/stores/roomStore';
-import { needsYou, waitingLine } from './inboxModel';
+import { needsYou } from './inboxModel';
 import { buildStripItems } from '@/lib/sessionStrip';
 import type { RecentOrder } from '@/lib/recentSessions';
 import { isActiveNow, pickActiveNow } from '@/lib/activeNow';
@@ -84,39 +84,30 @@ export function matchesFilter(session: SectionFields, filter: SessionsFilter): b
   return true;
 }
 
-/** Search by name, project and remark; every word must match somewhere. */
-export function matchesSearch(session: Session, query: string): boolean {
+/** `#12` or `12`, as the Mac's search box reads them (lib/sessionStrip.ts `filterBySearch`). */
+const CARD_NUMBER_RE = /^(#)?(\d+)$/;
+
+/**
+ * Search by name, project and remark; every word must match somewhere. With the card's `number` (Dec 29 2026), `#12` is
+ * card 12 exactly and a bare `12` is that card or any text holding "12".
+ */
+export function matchesSearch(session: Session, query: string, number?: number): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
   const haystack = [sessionDisplayTitle(session), session.projectName, session.projectPath, session.remark]
     .filter(Boolean)
     .join('\n')
     .toLowerCase();
-  return words.every((w) => haystack.includes(w));
+  return words.every((w) => {
+    const asNumber = number === undefined ? null : CARD_NUMBER_RE.exec(w);
+    if (asNumber && number === Number(asNumber[2])) return true;
+    return asNumber?.[1] ? false : haystack.includes(w);
+  });
 }
 
-const firstLine = (text: string | undefined | null): string =>
-  (text ?? '').split('\n').map((l) => l.trim()).find(Boolean) ?? '';
-
-/**
- * The one line that matters now: the pending ask, the tool running, or the start
- * of the last answer (the last prompt when there is no answer yet).
- */
-export function nowLine(session: Session): string {
-  if (needsYou(session)) return waitingLine(session);
-  const working = session.status === 'working' || session.status === 'prompting';
-  if (working) {
-    const tool = session.toolLog?.[session.toolLog.length - 1];
-    if (tool && tool.timestamp >= (session.promptHistory?.[session.promptHistory.length - 1]?.timestamp ?? 0)) {
-      return `${tool.tool}: ${firstLine(tool.input)}`.replace(/:\s*$/, '');
-    }
-    return session.currentPrompt ? `Working on: ${firstLine(session.currentPrompt)}` : 'Working';
-  }
-  const answer = session.responseLog?.[session.responseLog.length - 1];
-  if (answer && firstLine(answer.text)) return firstLine(answer.text);
-  const prompt = session.promptHistory?.[session.promptHistory.length - 1];
-  if (prompt && firstLine(prompt.text)) return `You: ${firstLine(prompt.text)}`;
-  return session.status === 'idle' ? 'Ready for a prompt' : '';
+/** The time a card shows, as the Mac's does: 24-hour, no seconds; '' before the session did anything. */
+export function clockTime(at: number | undefined): string {
+  return at ? new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '';
 }
 
 /** "now", "4m", "2h", "3d": how long since the session last did something. */
@@ -198,6 +189,8 @@ export interface GroupInput {
   recentOrder?: RecentOrder;
   /** Sessions put down from Active now today on this device (recentPutDown.ts, Nov 24 2026): left out before the cut. */
   putDown?: readonly string[];
+  /** Each session's number as the Mac shows it, for a search by number; left out when this phone can't know them. */
+  numbers?: ReadonlyMap<string, number>;
   /** Leave empty rooms out (the list is narrowed to chosen rooms or projects, Dec 25 2026). */
   hideEmptyRooms?: boolean;
 }
@@ -215,10 +208,10 @@ const byLongestWaiting = (a: Session, b: Session) =>
 const SECTION_ORDER: readonly StatusSection[] = ['needs-you', 'working', 'finished', 'idle'];
 
 /** The listed groups, in the order they are drawn; empty groups are left out. */
-export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, now, showCentral = true, projectOrder = [], recentOrder = 'active', putDown = [], hideEmptyRooms = false }: GroupInput): SessionGroup[] {
+export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, now, showCentral = true, projectOrder = [], recentOrder = 'active', putDown = [], numbers, hideEmptyRooms = false }: GroupInput): SessionGroup[] {
   // Live, never a floating AI popup (it shows over its own session), filtered and searched.
   const live = numberedSessions(sessions).filter((s) => !s.isFloating);
-  const listed = live.filter((s) => matchesFilter(s, filter) && matchesSearch(s, query));
+  const listed = live.filter((s) => matchesFilter(s, filter) && matchesSearch(s, query, numbers?.get(s.sessionId)));
 
   if (groupBy === 'status') {
     const buckets = new Map<StatusSection, Session[]>(SECTION_ORDER.map((k) => [k, []]));

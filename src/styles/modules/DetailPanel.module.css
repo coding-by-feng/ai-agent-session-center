@@ -3997,6 +3997,8 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
 }
 /* Never growing: in Recent activity the cards sit in the strip's own full-height column. */
 .switcherBarVertical .railCards .sessionTabPutDownHost { flex: none; width: auto; margin: 0 8px 4px; }
+/* A pinned card's slot is a row, so there it must grow, or a card is as wide as its words (Dec 29 2026). */
+.switcherBarVertical .railCards .pinnedCardSlot .sessionTabPutDownHost { flex: 1 1 0; min-width: 0; }
 .switcherBarVertical .sessionTabCard:hover { background: var(--bg-card-hover); }
 .switcherBarVertical .sessionTabCard:active { background: var(--bg-accent-strong); }
 .switcherBarVertical .sessionTabCardCurrent,

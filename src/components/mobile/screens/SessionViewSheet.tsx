@@ -3,77 +3,32 @@
  *
  *   Look              (Card) (List)
  *   Group by          (Room) (Project) (Status) (Recent)
- *   Rooms shown       (■ Mobile 3) (■ Backend 2)
- *   Projects shown    (web 2) (api 2) (docs 1) (+3)
  *   Arrange sessions ›
+ *   Status colours    (✓) Finished  (!) Waiting for approval  …
  *
- * Nothing chosen under Rooms or Projects shows them all. Every choice shows on the list behind at once, so the sheet
- * stays open; only Arrange, which needs the list, closes it.
+ * Every choice shows on the list behind at once, so the sheet stays open; only Arrange, which needs the list, closes it.
+ * The rooms and projects shown are chips on the list itself since Dec 29 2026 (SessionTagRows).
  */
-import { useMemo, useState, type CSSProperties } from 'react';
-import type { Session } from '@/types';
-import { ListRow, ListSection, Sheet } from '../kit';
-import { useUiStore } from '@/stores/uiStore';
+import { ListRow, ListSection, Sheet, StatusRing } from '../kit';
 import { usePhoneListViewStore, type PhoneListLook } from '@/stores/phoneListViewStore';
-import { useRoomStore } from '@/stores/roomStore';
-import { projectTagChips, roomTagChips, type RailTagChip } from '@/lib/railTags';
-import { capTags } from '@/lib/chat/sessionsFilter';
 import { GROUP_BY_OPTIONS, type SessionsGroupBy } from '@/lib/chat/sessionsModel';
+import { STATUS_LEGEND } from '@/lib/sessionStatusStyle';
 import styles from '@/styles/modules/mobile/SessionView.module.css';
 
 const FIT = ['fit'] as const;
 const LOOKS: ReadonlyArray<{ value: PhoneListLook; label: string }> = [{ value: 'card', label: 'Card' }, { value: 'list', label: 'List' }];
-const ROOMS_SHOWN = 8;
-const PROJECTS_SHOWN = 3;
-
-function TagRow({ title, chips, max, onToggle }: { title: string; chips: readonly RailTagChip[]; max: number; onToggle: (id: string) => void }) {
-  const [open, setOpen] = useState(false);
-  const { shown, hidden } = open ? { shown: [...chips], hidden: 0 } : capTags(chips, max);
-  return (
-    <div role="group" aria-label={title}>
-      <h3 className={styles.heading}>{title}</h3>
-      <div className={styles.pills}>
-        {shown.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            className={styles.pill}
-            aria-pressed={c.selected}
-            aria-label={`${c.label}, ${c.count} ${c.count === 1 ? 'session' : 'sessions'}`}
-            onClick={() => onToggle(c.id)}
-          >
-            {c.color && <span className={styles.dot} style={{ '--room-color': c.color } as CSSProperties} aria-hidden="true" />}
-            <span className={styles.pillName}>{c.label}</span>
-            <span className={styles.count}>{c.count}</span>
-          </button>
-        ))}
-        {hidden > 0 && (
-          <button type="button" className={styles.pill} onClick={() => setOpen(true)} aria-label={`Show ${hidden} more`}>+{hidden}</button>
-        )}
-      </div>
-    </div>
-  );
-}
+/** The desktop legend's statuses, in the phone's own words; an ended session is never in this list. */
+const LEGEND = STATUS_LEGEND.filter((l) => l.status !== 'ended');
 
 export interface SessionViewSheetProps {
   open: boolean;
   onClose: () => void;
   groupBy: SessionsGroupBy;
   onGroupBy: (next: SessionsGroupBy) => void;
-  /** Every live session here, before the room and project choice: what the chips count. */
-  sessions: readonly Session[];
-  projectOrder: readonly string[];
 }
 
-export default function SessionViewSheet({ open, onClose, groupBy, onGroupBy, sessions, projectOrder }: SessionViewSheetProps) {
-  const rooms = useRoomStore((s) => s.rooms);
-  const roomIds = useUiStore((s) => s.selectedRoomIds);
-  const projectKeys = useUiStore((s) => s.selectedProjectKeys);
-  const toggleRoom = useUiStore((s) => s.toggleRoomFilter);
-  const toggleProject = useUiStore((s) => s.toggleProjectFilter);
+export default function SessionViewSheet({ open, onClose, groupBy, onGroupBy }: SessionViewSheetProps) {
   const { look, setLook, setArranging } = usePhoneListViewStore();
-  const roomChips = useMemo(() => roomTagChips(rooms, sessions, roomIds), [rooms, sessions, roomIds]);
-  const projectChips = useMemo(() => projectTagChips(sessions, projectKeys, projectOrder), [sessions, projectKeys, projectOrder]);
 
   return (
     <Sheet open={open} onClose={onClose} title="View" detents={FIT} testId="session-view-sheet">
@@ -94,10 +49,6 @@ export default function SessionViewSheet({ open, onClose, groupBy, onGroupBy, se
             ))}
           </div>
         </div>
-        {roomChips.length > 0 && <TagRow title="Rooms shown" chips={roomChips} max={ROOMS_SHOWN} onToggle={toggleRoom} />}
-        {(projectChips.length > 1 || projectChips.some((c) => c.selected)) && (
-          <TagRow title="Projects shown" chips={projectChips} max={PROJECTS_SHOWN} onToggle={toggleProject} />
-        )}
       </div>
       <ListSection label="Arrange">
         <ListRow
@@ -110,6 +61,12 @@ export default function SessionViewSheet({ open, onClose, groupBy, onGroupBy, se
           }}
         />
       </ListSection>
+      <div className={styles.choices}>
+        <h3 className={styles.heading}>Status colours</h3>
+        <ul className={styles.legend}>
+          {LEGEND.map((l) => <li key={l.status}><StatusRing status={l.status} size="small" withLabel /></li>)}
+        </ul>
+      </div>
     </Sheet>
   );
 }

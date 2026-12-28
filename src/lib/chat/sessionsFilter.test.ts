@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Room, Session } from '@/types';
 import { projectKey } from '@/lib/projectGroups';
-import { capTags, narrowSessions } from './sessionsFilter';
+import { narrowSessions } from './sessionsFilter';
 
 const s = (id: string, projectPath: string) => ({ sessionId: id, projectPath, projectName: projectPath.slice(3), status: 'idle' }) as unknown as Session;
 const room = (id: string, sessionIds: string[], parentId?: string) => ({ id, name: id, sessionIds, parentId, roomIndex: 0, createdAt: 0 }) as unknown as Room;
@@ -26,18 +26,5 @@ describe('narrowSessions', () => {
   });
   it('ignores a chosen room that no longer exists, so a deleted room never leaves an empty list', () => {
     expect(narrowSessions([a, b], rooms, new Set(['gone']), none)).toEqual({ sessions: [a, b], active: false });
-  });
-});
-
-describe('capTags', () => {
-  const chip = (id: string, selected = false) => ({ id, label: id, title: id, count: 1, selected });
-  it('shows all when they fit, with no "+N" for a single one', () => {
-    expect(capTags([chip('1'), chip('2')], 3).hidden).toBe(0);
-    expect(capTags([chip('1'), chip('2'), chip('3'), chip('4')], 3).hidden).toBe(0);
-  });
-  it('keeps the first ones and every chosen one, and counts the rest', () => {
-    const { shown, hidden } = capTags([chip('1'), chip('2'), chip('3'), chip('4'), chip('5'), chip('6', true)], 3);
-    expect(shown.map((t) => t.id)).toEqual(['1', '2', '3', '6']);
-    expect(hidden).toBe(2);
   });
 });

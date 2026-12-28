@@ -12,12 +12,13 @@
  * Each row folds at one line (two until Dec 27 2026): the chips are measured once laid out, and the rest go behind "+N" (open state saved
  * in uiStore.railTagsOpen). No floating overlay: the rest open in place.
  *
- * Full edition only (IS_LITE draws nothing); the phone's Sessions screen does not use it.
+ * Full edition only (IS_LITE draws nothing). The phone's Sessions screen draws its own rows over the same chips and
+ * fold (mobile/screens/SessionTagRows).
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useMemo } from 'react';
 import { IS_LITE } from '@/lib/edition';
+import { useFoldedTagRow } from '@/hooks/useFoldedTagRow';
 import {
-  foldChips,
   projectTagChips,
   railFilterNames,
   roomTagChips,
@@ -28,12 +29,6 @@ import { useRoomStore } from '@/stores/roomStore';
 import { useUiStore, type RailTagsOpen } from '@/stores/uiStore';
 import type { Session } from '@/types';
 import styles from '@/styles/modules/RailTagCloud.module.css';
-
-/** The "+N" chip's width when the row's --more-width can't be read (jsdom): it is not drawn while the chips are measured. */
-const MORE_CHIP_WIDTH = 44;
-/** The row's gap when the computed style has none to read (jsdom). */
-const DEFAULT_GAP = 4;
-const MAX_LINES = 1;
 
 interface Props {
   /** The sessions the rail lists for the computers shown (before the room, project and search filters). */
@@ -122,48 +117,8 @@ interface TagRowProps {
 
 const countText = (n: number): string => `${n} session${n === 1 ? '' : 's'}`;
 
-/** What a fold was measured for: the row's width and every chip's words. Any change measures again. */
-function signatureOf(width: number, chips: readonly RailTagChip[]): string {
-  return `${width}\n${chips.map((c) => `${c.id}\t${c.label}\t${c.count}\t${c.selected ? 1 : 0}`).join('\n')}`;
-}
-
 function TagRow({ row, label, noun, chips, open, onOpenChange, onToggle }: TagRowProps) {
-  const rowRef = useRef<HTMLDivElement | null>(null);
-  const [width, setWidth] = useState(0);
-  const [fit, setFit] = useState<{ sig: string; count: number } | null>(null);
-  const sig = signatureOf(width, chips);
-  // Every chip is drawn for one layout pass whenever the fold is out of date, so each can be measured; the fold
-  // lands before the browser paints (useLayoutEffect), so the full row never shows. Measured at the folded chips'
-  // width, open or not, so Fewer folds to what fits.
-  const measuring = fit?.sig !== sig;
-  const foldsAt = fit && !measuring ? fit.count : chips.length;
-  const folds = foldsAt < chips.length;
-  const shown = open || !folds ? chips : chips.slice(0, foldsAt);
-
-  useLayoutEffect(() => {
-    const el = rowRef.current;
-    if (!measuring || !el) return;
-    const style = getComputedStyle(el);
-    const gap = parseFloat(style.columnGap) || DEFAULT_GAP;
-    const available = el.getBoundingClientRect().width
-      - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
-    const moreWidth = parseFloat(style.getPropertyValue('--more-width')) || MORE_CHIP_WIDTH;
-    const lead = [...el.querySelectorAll<HTMLElement>('[data-rail-tag-label]')].map((n) => n.getBoundingClientRect().width);
-    const widths = [...el.querySelectorAll<HTMLElement>('[data-rail-tag]')].map((n) => n.getBoundingClientRect().width);
-    const count = foldChips([...lead, ...widths], available, gap, moreWidth, MAX_LINES) - lead.length;
-    setFit({ sig, count: Math.max(0, count) });
-  }, [measuring, sig]);
-
-  // A wider or narrower rail folds again.
-  useEffect(() => {
-    const el = rowRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
-  const hidden = chips.length - foldsAt;
+  const { rowRef, shown, hidden, measuring } = useFoldedTagRow(chips, open);
   return (
     <div ref={rowRef} className={`${styles.row}${open && !measuring ? '' : ` ${styles.folded}`}`} role="group" aria-label={label} data-rail-tags-row="">
       <span className={styles.rowLabel} aria-hidden="true" data-rail-tag-label="">{label}</span>
@@ -185,7 +140,7 @@ function TagRow({ row, label, noun, chips, open, onOpenChange, onToggle }: TagRo
           <span className={styles.count} aria-hidden="true">{chip.count}</span>
         </button>
       ))}
-      {folds && !measuring && (
+      {hidden > 0 && !measuring && (
         <button
           type="button"
           className={styles.more}

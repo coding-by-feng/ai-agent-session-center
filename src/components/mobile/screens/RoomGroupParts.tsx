@@ -22,6 +22,7 @@ import { ConfirmSheet, ListRow, ListSection, Sheet } from '../kit';
 import { EllipsisIcon } from '../kit/kitIcons';
 import { PlusIcon } from '../phoneIcons';
 import { DeleteRoomConfirm, NewSubRoomSheet, RoomEditSheet } from '../RoomSheets';
+import { CentralStartButton } from './CentralStartSheet';
 import { RoomAlertLevelSheet } from './info/AlertLevelSheets';
 import { ALERT_LEVEL_LABEL } from '@/lib/attention';
 import { showToast } from '@/components/ui/ToastContainer';
@@ -73,6 +74,15 @@ function PinGlyph() {
   return (
     <svg viewBox="0 0 12 12" width="14" height="14" fill="currentColor" aria-hidden="true" className={styles.recentIcon}>
       <path d="M6 1.2c-1.6 0-2.8 1.2-2.8 2.7 0 1.2.8 2.2 1.8 2.6L6 10.8l1-4.3c1-.4 1.8-1.4 1.8-2.6 0-1.5-1.2-2.7-2.8-2.7Z" />
+    </svg>
+  );
+}
+
+/** Even lines, or lines set in under their rooms: the desktop's FrameRoomViewIcon, at header scale. */
+function RowsIcon({ grouped }: { grouped: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+      <path d={grouped ? 'M4 5h16M9 12h11M9 19h11' : 'M4 6h16M4 12h16M4 18h16'} />
     </svg>
   );
 }
@@ -284,14 +294,49 @@ export function RecentGroupHeader({ count, collapsed, onToggle, order, putDown =
   );
 }
 
-/** The built-in Pinned group's header (By room, Oct 22 2026): the desktop rail's PINNED frame, the same way. */
-export function PinnedGroupHeader({ count, collapsed, onToggle }: { count: number; collapsed: boolean; onToggle: () => void }) {
-  return <BuiltinGroupHeader title="Pinned" icon={<PinGlyph />} count={count} collapsed={collapsed} onToggle={onToggle} describe="pinned" />;
+/** The built-in Pinned group's header (By room, Oct 22 2026): the desktop rail's PINNED frame, the same way, with its
+ *  switch between one list and rooms (Dec 29 2026). */
+export function PinnedGroupHeader({ count, collapsed, onToggle, flat, onToggleFlat }: {
+  count: number; collapsed: boolean; onToggle: () => void; flat: boolean; onToggleFlat: () => void;
+}) {
+  return (
+    <BuiltinGroupHeader title="Pinned" icon={<PinGlyph />} count={count} collapsed={collapsed} onToggle={onToggle} describe="pinned">
+      {!collapsed && (
+        <button type="button" className={styles.menuButton} onClick={onToggleFlat} aria-label="Pinned: group by room" aria-pressed={!flat}>
+          <RowsIcon grouped={!flat} />
+        </button>
+      )}
+    </BuiltinGroupHeader>
+  );
 }
 
 /** The built-in Central group's header (By room, Oct 27 2026): the desktop rail's CENTRAL frame, the same way. */
 export function CentralGroupHeader({ count, collapsed, onToggle }: { count: number; collapsed: boolean; onToggle: () => void }) {
-  return <BuiltinGroupHeader title="Central" icon={<StarGlyph />} count={count} collapsed={collapsed} onToggle={onToggle} describe="central" />;
+  return (
+    <BuiltinGroupHeader title="Central" icon={<StarGlyph />} count={count} collapsed={collapsed} onToggle={onToggle} describe="central">
+      <CentralStartButton />
+    </BuiltinGroupHeader>
+  );
+}
+
+/** The sessions in no room (By project: no project; Dec 29 2026): it folds as a room does, with nothing to change. */
+export function LooseGroupHeader({ title, count, collapsed, onToggle }: { title: string; count: number; collapsed: boolean; onToggle: () => void }) {
+  return <DraggableGroupHeader gripTestId="" title={title} count={count} collapsed={collapsed} onToggle={onToggle} />;
+}
+
+/** One room's row inside Pinned grouped by room: it folds that room there only. */
+export function PinnedRoomRow({ label, color, count, depth, folded, onToggle }: {
+  label: string; color: string | null; count: number; depth: number; folded: boolean; onToggle: () => void;
+}) {
+  return (
+    <li className={styles.pinnedRoom} style={{ '--room-depth': depth } as CSSProperties}>
+      <button type="button" className={styles.toggle} onClick={onToggle} aria-expanded={!folded} aria-label={`${label} in Pinned, ${count} ${count === 1 ? 'session' : 'sessions'}, ${folded ? 'folded' : 'open'}`}>
+        <ChevronIcon open={!folded} />
+        {color && <span className={styles.swatch} style={{ '--swatch': color } as CSSProperties} aria-hidden="true" />}
+        <span className={styles.titleText}>{label}{folded ? ` · ${count}` : ''}</span>
+      </button>
+    </li>
+  );
 }
 
 function BuiltinGroupHeader({ title, icon, count, collapsed, onToggle, describe, children }: {

@@ -1,0 +1,112 @@
+/* The phone Sessions list's room and project chips (Dec 29 2026): 32px pills in 44px targets, one line until opened. */
+
+.rows { margin-bottom: var(--ph-space-1); }
+
+.row {
+  --more-width: 56px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+  min-width: 0;
+  padding: 0 var(--ph-gutter);
+}
+
+.row[data-folded] {
+  height: var(--ph-target);
+  overflow: hidden;
+}
+
+.label {
+  flex: none;
+  width: 56px;
+  font-family: var(--ph-font);
+  font-size: var(--ph-size-caption);
+  font-weight: 600;
+  line-height: var(--ph-line-caption);
+  color: var(--ph-text-secondary);
+}
+
+.chip {
+  appearance: none;
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--ph-target);
+  max-width: 100%;
+  min-height: var(--ph-target);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-family: var(--ph-font);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: var(--ph-target);
+  max-width: 160px;
+  min-height: 32px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border-radius: var(--ph-radius-pill);
+  background: var(--ph-fill);
+  color: var(--ph-text);
+  font-size: var(--ph-size-secondary);
+  font-weight: 500;
+  line-height: var(--ph-line-secondary);
+  white-space: nowrap;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--room-color);
+  /* A room's colour on the pressed pill keeps an edge. */
+  box-shadow: 0 0 0 1px var(--ph-surface);
+}
+
+.more {
+  background: transparent;
+  color: var(--ph-accent);
+  font-weight: 600;
+}
+
+.chip[aria-pressed='true'] .pill {
+  background: var(--ph-accent);
+  color: var(--ph-on-accent);
+}
+
+@media (hover: hover) { .chip:not([aria-pressed='true']):hover .pill { background: var(--ph-fill-strong); } }
+.chip:active .pill { transform: scale(0.96); }
+
+.chip:focus-visible { outline: none; }
+.chip:focus-visible .pill {
+  outline: 2px solid var(--ph-focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) { .chip:active .pill { transform: none; } }

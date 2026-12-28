@@ -29,6 +29,17 @@
   padding: 0 var(--ph-space-1);
 }
 
+/* The title at the left (Sessions, Dec 29 2026): the buttons take what they need and the title the rest. */
+.bar[data-title-start] {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.bar[data-title-start] .center {
+  align-items: flex-start;
+  padding-left: calc(var(--ph-gutter) - var(--ph-space-2));
+  text-align: left;
+}
+
 .leading,
 .trailing {
   display: flex;

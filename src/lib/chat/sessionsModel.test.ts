@@ -7,12 +7,12 @@ import type { Room } from '@/stores/roomStore';
 import {
   connectionPath,
   filterCount,
+  clockTime,
   formatAge,
   groupSessions,
   isUnreadFinish,
   matchesFilter,
   matchesSearch,
-  nowLine,
   statusSection,
   type GroupInput,
 } from './sessionsModel';
@@ -118,38 +118,23 @@ describe('a compacting session', () => {
   });
 });
 
-describe('nowLine', () => {
-  it('says the pending ask for a waiting session', () => {
-    expect(nowLine(mk('a', { status: 'approval', pendingToolDetail: 'npm run build' }))).toBe('Wants to run: npm run build');
-    expect(nowLine(mk('a', { status: 'input', waitingDetail: 'Which phase?' }))).toBe('Asks: Which phase?');
-  });
-
-  it('says the running tool for a working session, else what it works on', () => {
-    const working = mk('a', {
-      status: 'working',
-      promptHistory: [{ text: 'run the tests', timestamp: T - 10 }] as never,
-      toolLog: [{ tool: 'Bash', input: 'npm test\nmore', timestamp: T }] as never,
-    });
-    expect(nowLine(working)).toBe('Bash: npm test');
-    expect(nowLine(mk('a', { status: 'working', currentPrompt: 'fix the bug\nplease' }))).toBe('Working on: fix the bug');
-    // A tool from before the current prompt is stale.
-    const stale = mk('a', {
-      status: 'working',
-      currentPrompt: 'next thing',
-      promptHistory: [{ text: 'next thing', timestamp: T + 10 }] as never,
-      toolLog: [{ tool: 'Bash', input: 'old', timestamp: T }] as never,
-    });
-    expect(nowLine(stale)).toBe('Working on: next thing');
-  });
-
-  it('says the start of the last answer, else the last prompt', () => {
-    expect(nowLine(mk('a', { status: 'waiting', responseLog: [{ text: '\nDone. Tests pass.\nMore', timestamp: T }] as never }))).toBe('Done. Tests pass.');
-    expect(nowLine(mk('a', { status: 'idle', promptHistory: [{ text: 'hello', timestamp: T }] as never }))).toBe('You: hello');
-    expect(nowLine(mk('a', { status: 'idle' }))).toBe('Ready for a prompt');
-  });
-});
-
 describe('filters and search', () => {
+  it('finds a session by its number: #12 exactly, 12 also as text; no number known, only text', () => {
+    const s = mk('a', { title: 'Fix 12 bugs' });
+    expect(matchesSearch(s, '#12', 12)).toBe(true);
+    expect(matchesSearch(s, '#12', 3)).toBe(false);
+    expect(matchesSearch(s, '12', 3)).toBe(true);
+    expect(matchesSearch(mk('b'), '12', 12)).toBe(true);
+    expect(matchesSearch(mk('b'), '#12')).toBe(false);
+    const found = groupSessions(input([mk('a'), mk('b')], { query: '#2', numbers: new Map([['a', 1], ['b', 2]]) }));
+    expect(found.flatMap((g) => g.sessions.map((x) => x.sessionId))).toEqual(['b']);
+  });
+
+  it('shows a 24-hour clock time, and none before the session did anything', () => {
+    expect(clockTime(new Date(2026, 11, 29, 21, 5).getTime())).toBe('21:05');
+    expect(clockTime(0)).toBe('');
+  });
+
   it('filters to the sessions that need you, or the working ones', () => {
     expect(matchesFilter(mk('a', { status: 'approval' }), 'needs-you')).toBe(true);
     expect(matchesFilter(mk('a', { status: 'working' }), 'needs-you')).toBe(false);

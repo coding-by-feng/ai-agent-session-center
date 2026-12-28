@@ -23,6 +23,8 @@ export interface ScreenProps {
   actions?: ReactNode;
   /** NavBar's `leading`: a button on the left when there is no Back. */
   leading?: ReactNode;
+  /** NavBar's `titleAtStart`. */
+  titleAtStart?: boolean;
   onTitlePress?: () => void;
   /** A hold on the title (NavBar's `onTitleLongPress`), and what it is spoken as. */
   onTitleLongPress?: () => void;
@@ -53,6 +55,7 @@ export default function Screen({
   backLabel,
   actions,
   leading,
+  titleAtStart,
   onTitlePress,
   onTitleLongPress,
   titleLongPressHint,
@@ -97,6 +100,7 @@ export default function Screen({
           backLabel={backLabel}
           actions={actions}
           leading={leading}
+          titleAtStart={titleAtStart}
           onTitlePress={onTitlePress}
           onTitleLongPress={onTitleLongPress}
           titleLongPressHint={titleLongPressHint}

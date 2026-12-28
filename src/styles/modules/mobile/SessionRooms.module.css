@@ -231,6 +231,16 @@
   outline-offset: -2px;
 }
 
+.menuButton[aria-pressed='true'] { background: var(--ph-accent-tint); }
+
+/* A room's row inside Pinned grouped by room (Dec 29 2026); a sub-room's is set in. */
+.pinnedRoom {
+  margin-left: calc(16px * var(--room-depth, 0));
+  list-style: none;
+}
+
+.pinnedRoom .toggle { background: transparent; }
+
 .emptyRoom {
   display: flex;
   align-items: center;
