@@ -46,7 +46,7 @@ Hosted responses omit X-Frame-Options and add exact `frame-ancestors https://xcl
 
 `aasc:hosted-ready` is posted to the exact website origin only after authenticated `/api/hosted/status`, a connected WS and an actual server snapshot. Failed launch emits `aasc:hosted-error` using a same-origin external script under the existing CSP. Cookie/auth failure offers order reentry and explains embedded-cookie blocking.
 
-Parent logout protocol: website sends `{type:'aasc:hosted-logout'}` from the actual parent window/exact configured website origin. Runtime signs out and replies `{type:'aasc:hosted-logged-out'}`. Parent should await acknowledgment before unmount. Cross-origin logout delivery is best-effort: without acknowledgment, instant runtime logout is not promised. Website account/order revocation uses the bounded authority checks; a missed website-logout message is bounded by the web launch’s absolute one-hour deadline and cannot be refreshed forever.
+Parent logout protocol: website sends `{type:'aasc:hosted-logout'}` from the actual parent window/exact configured website origin. Runtime signs out, deletes the lists kept in this browser (`clearLists`, Dec 27 2026) and replies `{type:'aasc:hosted-logged-out'}`. Parent should await acknowledgment before unmount. Cross-origin logout delivery is best-effort: without acknowledgment, instant runtime logout is not promised. Website account/order revocation uses the bounded authority checks; a missed website-logout message is bounded by the web launch’s absolute one-hour deadline and cannot be refreshed forever.
 
 ## Phone browser pairing
 
