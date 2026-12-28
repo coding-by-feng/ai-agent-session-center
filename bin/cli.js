@@ -28,28 +28,28 @@ const projectRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const USAGE = `Usage: aasc-server [command] [--data-dir <path>] [--port <n>]
 
 Commands:
-  serve               start the server (the default) · --port <n> · --allow-second-server
-  setup               run the setup wizard
-  set-password        set the dashboard password (a headless server needs one)
-  install-service     run the server as a systemd user service (Linux)
-  uninstall-service   stop the service and remove its unit
-  install-hooks       install the Claude Code / Codex hooks
-  uninstall-hooks     remove them
-  pair                pair a phone or computer · --lan --tailscale --public · --invert
-  devices             list paired devices · devices revoke <id> · devices rename <id> <name>
-  status              what the server is doing · --json
-  doctor              check what this box needs to run the server
-  logs                follow the server's log · -n <lines> · --no-follow
-  share-default       share sessions started on this box with paired devices · on|off|status
-  transfers           projects other computers want to send here · allow|decline <id> · forget <computer>
-  keep-awake          keep this box from sleeping · off|busy|always|status
-  central-grants      centrals' "Always allow" grants · list|remove <centralId> <tool>
+  serve                 start the server (the default) · --port <n> · --allow-second-server
+  setup                 run the setup wizard
+  set-password          set the dashboard password (a headless server needs one)
+  install-service       run the server as a systemd user service (Linux)
+  uninstall-service     stop the service and remove its unit
+  install-hooks         install the Claude Code / Codex hooks
+  uninstall-hooks       remove them
+  pair                  pair a phone or computer · --lan --tailscale --public · --invert
+  devices               list paired devices · devices revoke <id> · devices rename <id> <name>
+  status                what the server is doing · --json
+  doctor                check what this box needs to run the server
+  logs                  follow the server's log · -n <lines> · --no-follow
+  share-default         share sessions started on this box with paired devices · on|off|status
+  transfers             projects other computers want to send here · allow|decline <id> · forget <computer>
+  keep-awake            keep this box from sleeping · off|busy|always|status
+  central-grants        centrals' "Always allow" grants · list|remove <centralId> <tool>
   allow-without-asking  let sessions create, message, close and kill each other with no Allow card · on|off|status
-  peer-control        let a paired computer's centrals read (and ask) shared sessions · allow|allow-ask|off <computer> · activity
-  review-link         a self-approving pairing link for a reviewer's computer · create [--days N] [--uses N]|list|revoke <ref>
-  agenda-sync         the agenda's AASC Cloud sync (on while signed in) · status · now
-  sleep-idle          close the CLI of a session left idle, to free memory · off|<minutes>|status
-  help                show this help
+  peer-control          let a paired computer's centrals read (and ask) shared sessions · allow|allow-ask|off <computer> · activity
+  review-link           a self-approving pairing link for a reviewer's computer · create [--days N] [--uses N]|list|revoke <ref>
+  agenda-sync           the agenda's AASC Cloud sync (on while signed in) · status · now
+  sleep-idle            close the CLI of a session left idle, to free memory · off|<minutes>|status
+  help                  show this help
 `;
 
 function fail(message, code = 1) {

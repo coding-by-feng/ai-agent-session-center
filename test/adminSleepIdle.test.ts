@@ -216,7 +216,7 @@ describe('aasc-server sleep-idle, wired where share-default is', () => {
   it('has its line in the usage text, in the same column as every other command', () => {
     const usage = /const USAGE = `([\s\S]*?)`;/.exec(source('bin/cli.js'))?.[1] ?? '';
     const rows = usage.split('\n').filter((line) => /^ {2}\S/.test(line));
-    expect(rows).toContain('  sleep-idle          close the CLI of a session left idle, to free memory · off|<minutes>|status');
+    expect(rows).toContain('  sleep-idle            close the CLI of a session left idle, to free memory · off|<minutes>|status');
     // Every command has one row, and every description starts in the same column.
     for (const command of COMMANDS) expect(rows.filter((row) => row.startsWith(`  ${command} `)), command).toHaveLength(1);
     const columns = rows.map((row) => /^ {2}\S+ +/.exec(row)?.[0].length);
