@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { WsClient } from '@/lib/wsClient';
 import { useSessionStore } from '@/stores/sessionStore';
+import { useVoiceCallStore } from '@/stores/voiceCallStore';
 import { useQueueStore } from '@/stores/queueStore';
 import type { QueueItem, QueueAutomationConfig } from '@/stores/queueStore';
 import { useRoomStore } from '@/stores/roomStore';
@@ -141,6 +142,8 @@ export function useWebSocket(token: string | null): WsClient | null {
             useFloatingSessionsStore
               .getState()
               .migrateOriginSession(session.replacesId, session.sessionId);
+            // A voice call with it goes on under the new id: its panel, CALL tab and 📞 marks find it by that.
+            useVoiceCallStore.getState().migrateSession(session.replacesId, session.sessionId);
             // Re-point persisted AI-popup/REVIEW rows too, so AiPopupHistory
             // (which lists by originSessionId) doesn't go empty for the resumed
             // session after a re-key.

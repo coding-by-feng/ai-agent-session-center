@@ -43,7 +43,7 @@ import { callStatusText, callThinking } from '@/lib/voice/callStatus';
 import { useMacSoundOff } from '@/hooks/useMacSoundOff';
 import { useCallThinkingSound } from '@/hooks/useCallThinkingSound';
 import { useCallSoundsStore } from '@/stores/callSoundsStore';
-import { openSessionPanel } from '@/lib/liveSession';
+import { openCallSession } from '@/lib/voice/openCallSession';
 import { isPopoutWindow } from '@/lib/windowRole';
 import { formatDuration, LINE_DOWN_NOTICE } from '../../../mobile/shell/src/voiceCall';
 import BotLogo from '@/components/ui/BotLogo';
@@ -60,12 +60,6 @@ import { useDragPosition } from '@/hooks/useDragPosition';
 export const CALL_BOT_POSITION_KEY = 'call-bot-position';
 import styles from '@/styles/modules/DesktopCallPanel.module.css';
 import addStyles from '@/styles/modules/CallAdd.module.css';
-
-/** Opens the called session's panel on its CALL tab (DetailTabs). */
-function openTranscript(sessionId: string): void {
-  openSessionPanel(sessionId);
-  document.dispatchEvent(new CustomEvent('detailTabs:switchTab', { detail: { tabId: 'call' } }));
-}
 
 interface CallBotProps {
   phase: string;
@@ -149,7 +143,8 @@ export default function DesktopCallPanel() {
   const status = callStatusText({ phase, muted, paused, lineDown, startedAt, sessionState, now });
   // A pop-out window has no session tabs, so no CALL tab to open; nor has a Call AASC (no session, Dec 9 2026).
   const sessionId = target.sessionId;
-  const canOpenTranscript = !transcriptShown && !isPopoutWindow() && sessionId !== null;
+  const canOpenSession = !isPopoutWindow() && sessionId !== null;
+  const canOpenTranscript = canOpenSession && !transcriptShown;
   const latest = transcriptShown ? undefined : lines[lines.length - 1];
   const reconnecting = live && lineDown && !paused;
   const addsLine = addedSummary(added);
@@ -218,15 +213,18 @@ export default function DesktopCallPanel() {
       )}
       {/* The list (and each ✕, and why one failed) is in the CALL tab: the line opens it where it can. */}
       {live && !transcriptShown && addsLine && (canOpenTranscript ? (
-        <button type="button" className={styles.openLink} onClick={() => { if (sessionId) openTranscript(sessionId); }}>{addsLine} ›</button>
+        <button type="button" className={styles.openLink} onClick={() => { if (sessionId) openCallSession(sessionId, 'call'); }}>{addsLine} ›</button>
       ) : (
         <p className={styles.hint}>{addsLine}</p>
       ))}
       {live && !transcriptShown && <p className={addStyles.srOnly} aria-live="polite">{addsLine}</p>}
-      {canOpenTranscript && lines.length > 0 && (
-        <button type="button" className={styles.openLink} onClick={() => { if (sessionId) openTranscript(sessionId); }}>
-          Open transcript ›
-        </button>
+      {canOpenSession && (
+        <div className={styles.links}>
+          <button type="button" className={styles.openLink} onClick={() => openCallSession(sessionId, 'terminal')}>Terminal ›</button>
+          {canOpenTranscript && lines.length > 0 && (
+            <button type="button" className={styles.openLink} onClick={() => openCallSession(sessionId, 'call')}>Open transcript ›</button>
+          )}
+        </div>
       )}
       <div className={styles.actions}>
         {live && (

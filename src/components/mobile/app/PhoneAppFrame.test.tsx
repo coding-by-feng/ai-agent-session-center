@@ -370,6 +370,21 @@ describe('PhoneAppFrame', () => {
     act(() => useComposerDraftStore.getState().setDraft('s2b', ''));
   });
 
+  // Dec 29 2026: a snapshot after a reconnect names no `replacesId`, only the terminal the session runs on.
+  it('follows a session that got its real id while the app was away, with its draft', async () => {
+    const start = useSessionStore.getState().sessions;
+    const codex = session('term-9', 'New Codex', 'idle', { terminalId: 'term-9' });
+    useSessionStore.setState({ sessions: new Map([...start, ['term-9', codex]]) });
+    goTo('/?m=/sessions/term-9/chat');
+    render(<PhoneAppFrame />);
+    expect(await screen.findByTestId('phone-session')).toBeTruthy();
+    act(() => useComposerDraftStore.getState().setDraft('term-9', 'half a thought'));
+    act(() => useSessionStore.setState({ sessions: new Map([...start, ['codex-uuid', { ...codex, sessionId: 'codex-uuid' }]]) }));
+    await waitFor(() => expect(usePhoneNavStore.getState().stacks.sessions).toEqual(['/sessions', '/sessions/codex-uuid/chat']));
+    expect(useComposerDraftStore.getState().drafts).toEqual({ 'codex-uuid': 'half a thought' });
+    act(() => useComposerDraftStore.getState().setDraft('codex-uuid', ''));
+  });
+
   it('keeps the segment and the stack when the session on show re-keys', async () => {
     goTo('/?m=/sessions/s2/terminal');
     render(<PhoneAppFrame />);

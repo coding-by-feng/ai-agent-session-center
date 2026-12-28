@@ -436,3 +436,58 @@ describe('several calls', () => {
     expect(callOfSession(calls, 's-a')).toMatchObject({ phase: 'live', paused: true });
   });
 });
+
+// Dec 29 2026: a Codex session gets its real id at its first prompt, often the first thing said on the call.
+describe('a called session that gets a new id', () => {
+  it('moves its open and ended calls to the new id, the corner panel included, and leaves the others', async () => {
+    use();
+    await useVoiceCallStore.getState().start(A);
+    await useVoiceCallStore.getState().start(B);
+    useVoiceCallStore.getState().migrateSession('s-b', 's-b2');
+    const { calls, target } = useVoiceCallStore.getState();
+    expect(target).toEqual({ sessionId: 's-b2', title: 'Build fix' });
+    expect(callOfSession(calls, 's-b')).toBeUndefined();
+    expect(callOfSession(calls, 's-b2')).toMatchObject({ phase: 'live', callId: 'call_2' });
+    expect(callOfSession(calls, 's-a')).toMatchObject({ callId: 'call_1' });
+    useVoiceCallStore.getState().end();
+    useVoiceCallStore.getState().migrateSession('s-b2', 's-b3');
+    expect(callOfSession(useVoiceCallStore.getState().calls, 's-b3')).toMatchObject({ phase: 'ended' });
+  });
+
+  it('calling it again after that goes to the same call, not to a second one', async () => {
+    const srv = use();
+    await useVoiceCallStore.getState().start(A);
+    useVoiceCallStore.getState().migrateSession('s-a', 's-a2');
+    await useVoiceCallStore.getState().start({ ...A, sessionId: 's-a2' });
+    expect(srv.sent.filter((r) => r.method === 'POST' && r.url.endsWith('/api/voice/call'))).toHaveLength(1);
+  });
+
+  it('takes the new id from the live-call list when the update that announced it was missed', async () => {
+    vi.useFakeTimers();
+    use((req) => (req.url.endsWith('/api/voice/active-calls')
+      ? { status: 200, data: { success: true, data: { calls: [{ callId: 'call_1', startedAt: 0, target: { sessionId: 's-a2', title: 'API tests' }, paused: false, pausedAt: null, pausedForMs: null, live: true, waiting: null }] } } }
+      : { status: 200, data: { success: true } }));
+    await useVoiceCallStore.getState().start(A);
+    clock += 1;
+    await vi.advanceTimersByTimeAsync(DESKTOP_PROGRESS_POLL_MS);
+    expect(useVoiceCallStore.getState().target?.sessionId).toBe('s-a2');
+  });
+
+  it('keeps the new id when a list asked for before the move answers after it', async () => {
+    vi.useFakeTimers();
+    let answer: (v: { status: number; data: unknown }) => void = () => {};
+    const srv = server();
+    const http = { request: vi.fn((req: HttpRequest) => (req.url.endsWith('/api/voice/active-calls')
+      ? new Promise<{ status: number; data: unknown }>((r) => { answer = r; })
+      : srv.http.request(req))) };
+    setVoiceCallEnv({ rtcEnv: () => audio.env(), http, origin: () => 'http://localhost:3333', now: () => clock });
+    await useVoiceCallStore.getState().start(A);
+    clock += 1;
+    await vi.advanceTimersByTimeAsync(DESKTOP_PROGRESS_POLL_MS);
+    clock += 1;
+    useVoiceCallStore.getState().migrateSession('s-a', 's-a2');
+    answer({ status: 200, data: { success: true, data: { calls: [{ callId: 'call_1', startedAt: 0, target: { sessionId: 's-a', title: 'API tests' }, paused: false, pausedAt: null, pausedForMs: null, live: true, waiting: null }] } } });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(useVoiceCallStore.getState().target?.sessionId).toBe('s-a2');
+  });
+});

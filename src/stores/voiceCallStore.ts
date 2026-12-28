@@ -97,7 +97,7 @@ export interface DesktopCall {
   endedAt: number | null;
   /** Its corner panel was closed after it ended: its transcript stays in the CALL tab until Close. */
   panelClosed: boolean;
-  /** Last local change of pause or connection: a server list asked for before it can't undo it. */
+  /** Last local change of pause, connection or the session's id: a server list asked for before it can't undo it. */
   changedAt: number;
 }
 
@@ -176,6 +176,8 @@ interface VoiceCallState extends MirrorFields {
   dismiss(key?: string): void;
   /** Drops a call that is over, transcript and CALL tab included (the tab's Close). */
   clearCall(key?: string): void;
+  /** A called session got a new id (`replacesId`: Codex's first prompt, /clear, a resume): its calls go with it. */
+  migrateSession(oldId: string, newId: string): void;
   setTranscriptShown(shown: boolean): void;
   setMinimized(minimized: boolean): void;
 }
@@ -366,6 +368,10 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
         continue;
       }
       const centralId = s.centralId ?? null;
+      // A re-key this window missed (it was offline): the list names the session by its id now. Not a list asked for
+      // before this window moved the call itself (migrateSession).
+      const nowId = c.changedAt < askedAt ? s.target?.sessionId : undefined;
+      if (nowId && c.target.sessionId && nowId !== c.target.sessionId) patch(c.key, { target: { ...c.target, sessionId: nowId } });
       if (s.waiting !== c.waiting || centralId !== c.centralId) patch(c.key, { waiting: s.waiting, centralId });
       // Changed here since (or as) the list was asked, a switch still waiting, or a spoken pause in its grace.
       const held = (runtimes.get(c.key)?.holdUntil ?? 0) > now;
@@ -701,6 +707,13 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
       const rest = Object.fromEntries(Object.entries(get().calls).filter(([k]) => k !== key));
       const current = get().currentKey === key ? nextCurrent(rest, null) : get().currentKey;
       commit(rest, current);
+    },
+
+    migrateSession(oldId, newId) {
+      const { calls } = get();
+      if (oldId === newId || !Object.values(calls).some((c) => c.target.sessionId === oldId)) return;
+      commit(Object.fromEntries(Object.entries(calls).map(([key, c]) =>
+        [key, c.target.sessionId === oldId ? { ...c, target: { ...c.target, sessionId: newId }, changedAt: env.now() } : c])));
     },
 
     setMinimized(minimized) {

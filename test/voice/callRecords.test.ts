@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import express from 'express';
 import { DatabaseSync } from 'node:sqlite';
 import type { AddressInfo } from 'node:net';
-import { CALLS_MAX, KEEP_DAYS, callLinesOf, createCallRecords, type NewCallRecord } from '../../server/voice/callRecords.js';
+import { CALLS_MAX, KEEP_DAYS, callLinesOf, createCallRecords, moveCallRecords, type NewCallRecord } from '../../server/voice/callRecords.js';
 import { createCallRecordsRouter } from '../../server/voice/callRecordsRouter.js';
 import type { SqlDatabase } from '../../server/mcp/activity.js';
 
@@ -32,6 +32,18 @@ describe('call records (Dec 15 2026)', () => {
     expect(records.get('c1')?.reviewedAt).not.toBeNull();
     expect(records.remove('c1')).toBe(true);
     expect(records.get('c1')).toBeNull();
+  });
+
+  it('move with a session that gets a new id, and need no table to be there yet', () => {
+    const db = new DatabaseSync(':memory:') as unknown as SqlDatabase;
+    expect(() => moveCallRecords(db, 's1', 's2')).not.toThrow();
+    const records = createCallRecords({ db: () => db, now: () => 1_000_000 });
+    records.save(call('c1'));
+    records.save(call('c2', { sessionId: 'other' }));
+    moveCallRecords(db, 's1', 's2');
+    expect(records.list({ sessionId: 's2' }).map((r) => r.id)).toEqual(['c1']);
+    expect(records.list({ sessionId: 's1' })).toEqual([]);
+    expect(records.list({ sessionId: 'other' }).map((r) => r.id)).toEqual(['c2']);
   });
 
   it('skips a call nobody spoke in, and keeps only the newest and the recent', () => {

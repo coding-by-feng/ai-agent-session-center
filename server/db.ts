@@ -15,7 +15,9 @@ import { createSessionFamilyStore, installSessionFamily, moveFamily, removeFamil
 import { migrateMobileDeviceCodeRefs } from './mobile/deviceCodeRefMigration.js';
 import { MOBILE_DEVICES_DDL, migrateMobileDevicePlatforms } from './mobile/devicePlatformMigration.js';
 import { migrateMobileDeviceOrigin } from './mobile/deviceOriginMigration.js';
+import { moveCallRecords } from './voice/callRecords.js';
 import { joinQueues } from '../src/lib/queueJoin.js';
+import type { SqlDatabase } from './mcp/activity.js';
 import type { SessionQueueRecord, SessionQueueRow } from './sessionQueueCodec.js';
 import type { ProjectActivity } from './knownProjects.js';
 import type { Session } from '../src/types/session.js';
@@ -1148,6 +1150,7 @@ export const migrateSessionId: (oldId: string, newId: string) => SessionQueueRec
   moveFamily(oldId, newId);
   const queue = moveSessionQueue(oldId, newId);
   stmts.moveSentMessages.run(newId, oldId);
+  moveCallRecords(db as unknown as SqlDatabase, oldId, newId);
 
   // Resolve the parent `sessions` row too — without this the old row is
   // orphaned in history (stale status, ever-growing duration, 0 prompts/tools

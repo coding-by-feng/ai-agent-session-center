@@ -93,6 +93,17 @@ describe('migrateSessionId — parent sessions row', () => {
     expect(db.getSessionDetail('old-with-prompt')).toBeNull();
   });
 
+  it('takes the saved voice calls along, with no call ever made too', async (ctx) => {
+    if (!db) return ctx.skip();
+    const { createCallRecords } = await import('../server/voice/callRecords.js');
+    db.upsertSession(makeSession({ sessionId: 'term-called' }));
+    expect(() => db!.migrateSessionId('never-called', 'never-called-2')).not.toThrow();
+    const records = createCallRecords({ db: () => db!.dbHandle() as never });
+    records.save({ id: 'call-1', sessionId: 'term-called', title: 'YTB', isLocal: true, ownerKey: '', startedAt: Date.now(), endedAt: Date.now(), endReason: 'close_requested', lines: [{ role: 'you', text: 'hello' }] });
+    db.migrateSessionId('term-called', 'codex-uuid');
+    expect(records.list({ sessionId: 'codex-uuid' }).map((r) => r.id)).toEqual(['call-1']);
+  });
+
   it('is a no-op when old and new ids are identical', (ctx) => {
     if (!db) return ctx.skip();
     db.upsertSession(makeSession({ sessionId: 'same-id', status: 'idle' }));

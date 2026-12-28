@@ -10,7 +10,7 @@ import type { Session } from '../../src/types/session.js';
 import type { SessionCentralMarker } from '../../src/types/central.js';
 import { sessionDisplayTitle } from '../../src/lib/sessionDisplayTitle.js';
 import { isCodexSession } from '../sessionKillPolicy.js';
-import { getAllSessions, getSession } from '../sessionStore.js';
+import { getAllSessions, getSession, resolveSessionId } from '../sessionStore.js';
 import { onBroadcast } from '../wsManager.js';
 import { onTerminalHook } from '../hookSignals.js';
 import { isLocalRequest } from '../requestLocality.js';
@@ -49,7 +49,7 @@ import { runPrint } from '../claudePrint.js';
 import type { SqlDatabase } from '../mcp/activity.js';
 import type { SettingChange } from '../mcp/runtimeChange.js';
 import { sessionPrompt, settingNote } from './voiceText.js';
-import { createSessionBrain, type SessionTarget } from './sessionBrain.js';
+import { createSessionBrain, followTarget, type SessionTarget } from './sessionBrain.js';
 import { ideaHandler, sessionNamed } from './ideaWiring.js';
 import { callLinesOf, createCallRecords } from './callRecords.js';
 import { createCallRecordsRouter } from './callRecordsRouter.js';
@@ -207,7 +207,7 @@ function checkSessionTarget(sessionId: string, owner: { isLocal: boolean }): Ses
   if (cli !== 'claude' && cli !== 'codex') {
     return { ok: false, status: 409, code: 'not_callable', error: 'Only Claude Code and Codex sessions can be called.' };
   }
-  return { ok: true, target: { sessionId: s.sessionId, title: sessionDisplayTitle(s) } };
+  return { ok: true, target: followTarget({ sessionId: s.sessionId, title: sessionDisplayTitle(s) }, resolveSessionId) };
 }
 
 /** A session as the brain reads it, followed by id (the store follows re-keys). */
@@ -420,7 +420,8 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
       sessions: () => digestSessions(input.owner.isLocal, input.target.sessionId, options.alertLevels),
       // Dec 24 2026: one read-only line about the other sessions this caller can see; never announced here.
       others: () => digestSessions(input.owner.isLocal),
-      calledSessionId: input.target.sessionId,
+      // Read at each digest: the target's id can change during the call (followTarget).
+      get calledSessionId() { return input.target.sessionId; },
       compose: sessionPrompt,
       direct: true,
       finishedQuietMs: SESSION_CALL_FINISHED_QUIET_MS,

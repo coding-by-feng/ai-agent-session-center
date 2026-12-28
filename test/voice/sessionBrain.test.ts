@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { busyChoice, createSessionBrain, type SessionBrainDeps } from '../../server/voice/sessionBrain.js';
+import { busyChoice, createSessionBrain, followTarget, type SessionBrainDeps } from '../../server/voice/sessionBrain.js';
 import { BrainError, createBrain, type BrainDeps, type BrainEntry, type BrainSession } from '../../server/voice/brain.js';
 import type { HookSignal } from '../../server/hookSignals.js';
 import type { PromptRequest, PromptResult } from '../../server/promptSubmit.js';
@@ -403,5 +403,26 @@ describe('words kept while the session is busy', () => {
       t.stop();
       await expect(answer).resolves.toBe('Both done.');
     });
+  });
+});
+
+describe('followTarget', () => {
+  it('names the called session by its id now, and by the old one while nothing newer is known', () => {
+    const ids = new Map<string, string>();
+    const target = followTarget({ sessionId: 'term-1', title: 'YTB' }, (id) => ids.get(id) ?? null);
+    expect(target).toMatchObject({ sessionId: 'term-1', title: 'YTB' });
+    ids.set('term-1', 'codex-uuid');
+    expect(target.sessionId).toBe('codex-uuid');
+    expect(JSON.parse(JSON.stringify(target))).toEqual({ title: 'YTB', sessionId: 'codex-uuid' });
+  });
+
+  it('never goes back to an id it left: not when that one is a session again, nor when its trail is gone', () => {
+    let resolve = (id: string): string | null => (id === 'a' ? 'b' : id);
+    const target = followTarget({ sessionId: 'a', title: 'YTB' }, (id) => resolve(id));
+    expect(target.sessionId).toBe('b');
+    resolve = (id) => id; // `claude --resume a` in another terminal: 'a' is a card of its own now
+    expect(target.sessionId).toBe('b');
+    resolve = () => null; // closed: nothing is known of either
+    expect(target.sessionId).toBe('b');
   });
 });

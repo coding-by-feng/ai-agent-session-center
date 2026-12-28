@@ -64,7 +64,7 @@ import {
 } from '@/lib/chat/phoneRoutes';
 import { detectCli } from '@/lib/cliDetect';
 import { usePhoneAppearanceOnBody } from '@/lib/chat/phoneAppearance';
-import { rekeyedSessions } from '@/lib/chat/sessionRekey';
+import { rekeyedSessions, sessionNowAt } from '@/lib/chat/sessionRekey';
 import { moveSessionRead } from '@/lib/chat/sessionReads';
 import { useNoteDraftStore } from '@/lib/noteDrafts';
 import { useComposerDraftStore } from '@/stores/composerDraftStore';
@@ -157,6 +157,14 @@ function useLegacyDeepLink(search: string): void {
   }, [search, snapshotReceived, sessions]);
 }
 
+/** Everything this device keeps for a session moves to its new id: its screens, drafts and read stamp. */
+function followSession(oldId: string, newId: string): void {
+  usePhoneNavStore.getState().renameSession(oldId, newId);
+  useComposerDraftStore.getState().moveDraft(oldId, newId);
+  useNoteDraftStore.getState().moveDraft(oldId, newId);
+  moveSessionRead(oldId, newId);
+}
+
 /**
  * A session re-keyed (/clear, a resume): every screen of it follows the new id in
  * place, under the top too (Info, a diff, the session under them), on the same
@@ -166,13 +174,21 @@ function useLegacyDeepLink(search: string): void {
  */
 function useSessionRekey(): void {
   useEffect(() => useSessionStore.subscribe((state, prev) => {
-    for (const [oldId, newId] of rekeyedSessions(prev.sessions, state.sessions)) {
-      usePhoneNavStore.getState().renameSession(oldId, newId);
-      useComposerDraftStore.getState().moveDraft(oldId, newId);
-      useNoteDraftStore.getState().moveDraft(oldId, newId);
-      moveSessionRead(oldId, newId);
-    }
+    for (const [oldId, newId] of rekeyedSessions(prev.sessions, state.sessions)) followSession(oldId, newId);
   }), []);
+  // One that re-keyed while this page was away (its first prompt was said on a call, or typed on the Mac while the app
+  // slept): the saved screens follow it. Checked on every change: each reconnect brings a new snapshot, not a new flag.
+  const snapshotReceived = useWsStore((s) => s.snapshotReceived);
+  const sessions = useSessionStore((s) => s.sessions);
+  useEffect(() => {
+    if (!snapshotReceived) return;
+    for (const path of Object.values(usePhoneNavStore.getState().stacks).flat()) {
+      const route = parsePhonePath(path);
+      const oldId = route && 'sessionId' in route && typeof route.sessionId === 'string' ? route.sessionId : null;
+      const newId = oldId ? sessionNowAt(sessions, oldId) : null;
+      if (oldId && newId) followSession(oldId, newId);
+    }
+  }, [snapshotReceived, sessions]);
 }
 
 /** Today's views select a session to open it; here that means pushing its screen. */

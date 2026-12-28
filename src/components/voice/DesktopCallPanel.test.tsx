@@ -94,6 +94,29 @@ describe('DesktopCallPanel', () => {
     expect(within(panel).getByText(/^Paused/)).toBeTruthy();
   });
 
+  it('Terminal opens the called session on its terminal, before anything is said and while its CALL tab is open', async () => {
+    const user = userEvent.setup();
+    const switched: string[] = [];
+    const onSwitch = (e: Event) => switched.push((e as CustomEvent<{ tabId: string }>).detail.tabId);
+    document.addEventListener('detailTabs:switchTab', onSwitch);
+    const selectSession = vi.fn();
+    useSessionStore.setState({ selectedSessionId: 'other', selectSession });
+    useVoiceCallStore.setState({ phase: 'live', target: TARGET, startedAt: Date.now(), lines: [] });
+    try {
+      render(<DesktopCallPanel />);
+      await user.click(screen.getByRole('button', { name: 'Terminal ›' }));
+      expect(selectSession).toHaveBeenCalledWith('s1');
+      act(() => useVoiceCallStore.setState({ transcriptShown: true }));
+      await user.click(screen.getByRole('button', { name: 'Terminal ›' }));
+      expect(switched).toEqual(['terminal', 'terminal']);
+      // Call AASC has no session, so nothing to open.
+      act(() => useVoiceCallStore.setState({ target: { sessionId: null, title: 'AASC' } }));
+      expect(screen.queryByRole('button', { name: 'Terminal ›' })).toBeNull();
+    } finally {
+      document.removeEventListener('detailTabs:switchTab', onSwitch);
+    }
+  });
+
   it('Open transcript opens the called session on its CALL tab', async () => {
     const user = userEvent.setup();
     const switched: string[] = [];

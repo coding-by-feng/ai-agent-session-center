@@ -7,6 +7,20 @@
  */
 import type { Session } from '@/types';
 
+/**
+ * Where the session of a saved address is now, when it re-keyed while this page was away (Dec 29 2026: a phone back from
+ * a call reloads, and a snapshot names no `replacesId`). A session AASC starts goes by its terminal's id until the CLI
+ * names its own (Codex: at its first prompt), so the session on that terminal is the one. Null: still here, or unknown.
+ */
+export function sessionNowAt(
+  sessions: ReadonlyMap<string, Pick<Session, 'sessionId' | 'terminalId' | 'isFloating'>>,
+  id: string,
+): string | null {
+  if (sessions.has(id)) return null;
+  for (const s of sessions.values()) if (s.terminalId === id && !s.isFloating) return s.sessionId;
+  return null;
+}
+
 /** [oldId, newId] for every session that took over another one's id since `prev`. */
 export function rekeyedSessions(
   prev: ReadonlyMap<string, Pick<Session, 'sessionId' | 'replacesId'>>,

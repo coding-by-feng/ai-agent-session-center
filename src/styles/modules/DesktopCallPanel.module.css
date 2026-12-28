@@ -160,6 +160,13 @@
 .openLink:active { transform: scale(0.97); }
 .openLink:focus-visible { outline: 2px solid var(--accent-cyan, #00ffff); outline-offset: 2px; }
 
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

@@ -31,6 +31,22 @@ export interface SessionTarget {
   title: string;
 }
 
+/**
+ * A called session that keeps up with its id (Dec 29 2026): a Codex session gets its real id at its first prompt, often
+ * the first thing said on the call, and `/clear` or a resume gives either CLI a new one. It goes on from the last id
+ * found, never back to the first: that one can be a card of its own again (`--resume` elsewhere), or be forgotten.
+ */
+export function followTarget(target: SessionTarget, currentId: (id: string) => string | null): SessionTarget {
+  let id = target.sessionId;
+  return {
+    title: target.title,
+    get sessionId() {
+      id = currentId(id) ?? id;
+      return id;
+    },
+  };
+}
+
 type PlaceRoute = Exclude<IdeaRoute, { kind: 'after' | 'interrupt' }>;
 
 /** What became of an idea: `done` false when it went nowhere, so the call keeps its words. */

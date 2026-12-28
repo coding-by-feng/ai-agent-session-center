@@ -17,6 +17,7 @@ import { render, act } from '@testing-library/react';
 
 import { useWebSocket } from './useWebSocket';
 import { useRoomStore } from '@/stores/roomStore';
+import { useVoiceCallStore } from '@/stores/voiceCallStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { onSessionEnded } from '@/lib/pinnedRespawn';
 import type { Session, ServerMessage } from '@/types';
@@ -127,5 +128,12 @@ describe('useWebSocket — what only the main window may do', () => {
     });
     send({ type: 'session_update', session: session({ sessionId: 'new-id', replacesId: 'old-id' }) });
     expect(useSessionStore.getState().selectedSessionId).toBe('new-id');
+  });
+
+  it('a voice call follows its session to the new id, so its panel still opens it', () => {
+    const migrate = vi.spyOn(useVoiceCallStore.getState(), 'migrateSession');
+    mount('');
+    send({ type: 'session_update', session: session({ sessionId: 'new-id', replacesId: 'old-id' }) });
+    expect(migrate).toHaveBeenCalledWith('old-id', 'new-id');
   });
 });

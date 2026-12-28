@@ -118,6 +118,12 @@ function parseLines(raw: string | undefined): CallLine[] {
   }
 }
 
+/** A session got a new id: its saved calls go with it, as its notes and prompts do (db.ts migrateSessionId). */
+export function moveCallRecords(db: SqlDatabase, oldId: string, newId: string): void {
+  db.exec(SCHEMA);
+  db.prepare('UPDATE voice_calls SET session_id = ? WHERE session_id = ?').run(newId, oldId);
+}
+
 export function createCallRecords(opts: { db: () => SqlDatabase; now?: () => number }): CallRecords {
   const now = opts.now ?? Date.now;
   let db: SqlDatabase | null = null;
