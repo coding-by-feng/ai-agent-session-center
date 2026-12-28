@@ -412,8 +412,13 @@ section > .head > h4 {
 .back {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 16px;
   min-width: 0;
+}
+
+/* The page's edge cuts anything drawn outside it, so the focus ring sits inside the button. */
+.back button:focus-visible {
+  outline-offset: -2px;
 }
 
 .back svg {
