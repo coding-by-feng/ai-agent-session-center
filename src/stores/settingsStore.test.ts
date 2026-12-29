@@ -190,6 +190,28 @@ describe('settingsStore', () => {
     });
   });
 
+  describe('the 3D office', () => {
+    it('starts as the Studio, day or evening by the theme, festivals off', () => {
+      useSettingsStore.setState({ officeStyle: 'diwali', officeTime: 'day', officeFestivals: true });
+      useSettingsStore.getState().resetDefaults();
+      expect(useSettingsStore.getState()).toMatchObject({ officeStyle: 'studio', officeTime: 'auto', officeFestivals: false });
+    });
+
+    it('keeps each choice on this computer', () => {
+      const put = vi.spyOn(db.settings, 'put').mockResolvedValue('' as never);
+      const store = useSettingsStore.getState();
+      store.setOfficeStyle('aotearoa');
+      store.setOfficeTime('evening');
+      store.setOfficeFestivals(true);
+      const saved = Object.fromEntries(put.mock.calls.map(([row]) => [row.key, row.value]));
+      expect(saved).toEqual({ officeStyle: 'aotearoa', officeTime: 'evening', officeFestivals: true });
+      put.mockRestore();
+      useSettingsStore.getState().resetDefaults();
+      useSettingsStore.getState().loadFromDb(saved);
+      expect(useSettingsStore.getState()).toMatchObject(saved);
+    });
+  });
+
   describe('ambient settings', () => {
     it('has correct ambient defaults', () => {
       const { ambientSettings } = useSettingsStore.getState();

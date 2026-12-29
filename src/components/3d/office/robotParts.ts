@@ -81,6 +81,19 @@ function shape(b: Builder, geometry: THREE.BufferGeometry, p: V3, color: string,
   else b.add(geometry.uuid, () => geometry.clone(), p, color, { tint });
 }
 
+/** The drone's arms were wings: hung from the shoulder like the others, they can type and wave. */
+function hanging(arm: THREE.BufferGeometry): THREE.BufferGeometry {
+  if (!(arm instanceof THREE.BoxGeometry)) return arm;
+  const { width, height, depth } = arm.parameters;
+  return width > height ? new THREE.BoxGeometry(height, width, depth) : arm;
+}
+
+/** How far the front of a head is from its middle. */
+function front(head: THREE.BufferGeometry): number {
+  if (head instanceof THREE.BoxGeometry) return head.parameters.depth / 2;
+  return head instanceof THREE.SphereGeometry ? head.parameters.radius : 0;
+}
+
 function modelRobot(type: RobotModelType): RobotParts {
   const def = getModelDef(type);
   const drop = type === 'spider' ? SPIDER_DROP : DROP;
@@ -92,18 +105,25 @@ function modelRobot(type: RobotModelType): RobotParts {
   const shoulderR = down(def.armR.position ?? [0.21, 1.07, 0]);
   const arm = (part: typeof def.armL) => (part.visible === false ? null : piece((b) => {
     b.ball(0.045, [0, 0, 0], SHADE);
-    shape(b, part.geometry ?? DEFAULT_ARM, [0, -0.18, 0], PAINT, true);
+    shape(b, hanging(part.geometry ?? DEFAULT_ARM), [0, -0.18, 0], PAINT, true);
   }));
   const box = torsoShape instanceof THREE.BoxGeometry ? torsoShape.parameters : null;
   const headShape = def.head.geometry ?? DEFAULT_HEAD;
+  const half = (g: THREE.BufferGeometry): number => { g.computeBoundingBox(); return (g.boundingBox!.max.y - g.boundingBox!.min.y) / 2; };
+  /** Some heads were drawn clear of the body; seen from above that reads as cut off, so a neck fills it. */
+  const [chin, collar] = [neck[1] - half(headShape), torso[1] + half(torsoShape)];
   // The visor sits on the front of the head, whatever its depth.
-  const face = Math.max(0.13, headShape instanceof THREE.BoxGeometry ? headShape.parameters.depth / 2 + 0.008 : 0);
+  const face = Math.max(0.13, front(headShape) + 0.008);
   return {
     body: piece((b) => {
       shape(b, torsoShape, torso, CLAY);
-      // A band in the agent's colour; the round body has none and is painted whole.
+      // A band in the agent's colour; round the bottom of a round body.
       if (box) b.soft([box.width + 0.02, box.height * 0.34, box.depth + 0.02], 0.02, [torso[0], torso[1] - box.height * 0.2, torso[2]], PAINT, TINT);
-      else shape(b, torsoShape, [torso[0], torso[1] - 0.012, torso[2]], PAINT, true);
+      else if (torsoShape instanceof THREE.SphereGeometry) {
+        const { radius } = torsoShape.parameters;
+        b.add(`bowl${radius}`, () => new THREE.SphereGeometry(radius * 1.02, 32, 12, 0, Math.PI * 2, Math.PI * 0.6, Math.PI * 0.4), torso, PAINT, TINT);
+      }
+      if (chin > collar) b.cyl(0.055, 0.065, chin - collar + 0.06, [neck[0], (chin + collar) / 2, neck[2]], SHADE);
       b.ball(0.036, [torso[0], torso[1] + 0.04, torso[2] + (box ? box.depth / 2 : 0.21)], PAINT, TINT);
     }),
     head: piece((b) => {
