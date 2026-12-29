@@ -16,8 +16,12 @@
  *   custom                       — user's own instruction + the selection → fresh session
  *
  * For `translate-answer`, the previous assistant message is read from the
- * Claude transcript file (server/extractPreviousAnswer.ts). Cross-CLI support
- * for codex transcripts is a phase-2 follow-up.
+ * Claude transcript or the Codex rollout (server/extractPreviousAnswer.ts), and
+ * for OpenCode and Antigravity from the card's own log.
+ *
+ * The popup runs the origin's own agent. OpenCode and Antigravity (Dec 29 2026)
+ * take a prompt at launch but have no fork flag, so theirs is always a fresh
+ * session on the agent's defaults, whatever `inheritContext` says.
  */
 import { getSession, getSessionByTerminalId, createTerminalSession, resumableIdOf } from './sessionStore.js';
 import { createTerminal, consumePendingLink, writeWhenReady, injectClaudeCommandsWhenReady } from './sshManager.js';
@@ -34,6 +38,8 @@ import {
 import log from './logger.js';
 import type { TerminalConfig } from '../src/types/terminal.js';
 import type { Session } from '../src/types/session.js';
+import { agentKindOfSession } from './agentCli.js';
+import { agentKindInfo, withOpencodeStandalone, type AgentKind } from '../src/lib/agentKinds.js';
 
 // Re-exported so existing importers (apiRouter) keep their import paths.
 export type { FloatingMode, SpawnFloatingArgs } from './floatingPrompt.js';
@@ -48,6 +54,16 @@ function shellEscapeSingle(value: string): string {
 }
 
 type CliKind = 'claude' | 'codex';
+
+/** An answer in the card's log stops at this length (sessionStore.ts, on Stop): one that long lost its end. */
+const LOGGED_ANSWER_CHARS = 2_000;
+
+/** The last answer the card itself kept, saying so when its end is missing; null when there is none. */
+function lastLoggedAnswer(session: Pick<Session, 'responseLog'>): string | null {
+  const text = session.responseLog?.at(-1)?.text;
+  if (!text) return null;
+  return text.length >= LOGGED_ANSWER_CHARS ? `${text}\n\n[… the rest of this answer was cut off]` : text;
+}
 
 /** Sniff a CLI family from a launch command string (tolerates a leading path). */
 function detectCliFromCommand(command: string | undefined | null): CliKind | null {
@@ -77,9 +93,11 @@ function detectCliFromModel(model: string | undefined | null): CliKind | null {
  *   3. model id
  * Falls back to 'claude' when nothing matches (the historical default).
  */
-export function resolveOriginCli(origin: Pick<Session, 'cliSource' | 'startupCommand' | 'sshCommand' | 'sshConfig' | 'model'>): CliKind {
+export function resolveOriginCli(origin: Pick<Session, 'cliSource' | 'startupCommand' | 'sshCommand' | 'sshConfig' | 'model'>): AgentKind {
   const explicit = (origin.cliSource || '').toLowerCase();
   if (explicit === 'claude' || explicit === 'codex') return explicit;
+  const kind = agentKindOfSession(origin);
+  if (kind === 'opencode' || kind === 'antigravity') return kind;
   return (
     detectCliFromCommand(origin.startupCommand || origin.sshCommand || origin.sshConfig?.command) ||
     detectCliFromModel(origin.model) ||
@@ -87,8 +105,13 @@ export function resolveOriginCli(origin: Pick<Session, 'cliSource' | 'startupCom
   );
 }
 
-export function buildLaunchCommand(cli: CliKind, prompt: string): string {
+export function buildLaunchCommand(cli: AgentKind, prompt: string, isRemote = false): string {
   const escaped = shellEscapeSingle(prompt);
+  // This line is typed into a shell, past sshManager's launch hook, which gives a local OpenCode `--standalone`
+  // (agentKinds.ts). Added to the bare word: read with the prompt, a "--server" in the selection would stop it.
+  if (cli === 'opencode') return `${isRemote ? 'opencode' : withOpencodeStandalone('opencode')} --prompt '${escaped}'`;
+  // Not `--prompt`: that is agy's print mode, which answers once and quits.
+  if (cli === 'antigravity') return `agy --prompt-interactive '${escaped}'`;
   // Both Claude and Codex accept a positional prompt.
   return `${cli} '${escaped}'`;
 }
@@ -149,6 +172,9 @@ export async function spawnFloatingSession(
       // A Codex card's transcript is its rollout: the hook's path, else found by the thread id.
       const rollout = origin.transcriptPath || await findCodexRollout(resumableIdOf(origin));
       if (rollout) prevAnswer = readCodexLastAssistant(rollout);
+    } else if (cliKind === 'opencode' || cliKind === 'antigravity') {
+      prevAnswer = lastLoggedAnswer(origin);
+      if (!prevAnswer) throw new Error(`${agentKindInfo(cliKind).label} has not given an answer in this session yet.`);
     }
     if (!prevAnswer) {
       throw new Error('Could not read the previous assistant answer for this session. Translation requires a Claude Code or Codex transcript.');
@@ -172,8 +198,10 @@ export async function spawnFloatingSession(
   // Empty/absent falls back to the origin's own model/effort — the
   // pre-existing inherit-only behavior. Raw strings only; the real allow-list
   // check happens downstream in applyClaudeLaunchFlags/sanitizeModelId.
-  const effectiveModel = args.model || origin.model;
-  const effectiveEffort = args.effortLevel || origin.effortLevel;
+  // OpenCode and Antigravity popups start on the agent's own default: the row offers Claude and Codex models only.
+  const hasModelFlags = cliKind === 'claude' || cliKind === 'codex';
+  const effectiveModel = hasModelFlags ? args.model || origin.model : undefined;
+  const effectiveEffort = hasModelFlags ? args.effortLevel || origin.effortLevel : undefined;
   // Recursive fork: a popup spawned from inside a floating terminal forks from
   // that terminal's session — resolved here from spawnTerminalId — so context
   // chains down (root → A → B → …). Selections without a host terminal (e.g. the
@@ -219,9 +247,12 @@ export async function spawnFloatingSession(
     parentHasConversation &&
     !!resumeId
   );
+  const cfg = origin.sshConfig;
+  const isSsh = !!(cfg && cfg.username);
+  const isRemote = isSsh && !!cfg!.host && cfg!.host !== 'localhost' && cfg!.host !== '127.0.0.1';
   const baseLaunchCmd = shouldInheritContext
     ? buildForkCommand(cliKind === 'codex' ? 'codex' : 'claude', resumeId || forkParentId, prompt)
-    : buildLaunchCommand(cliKind, prompt);
+    : buildLaunchCommand(cliKind, prompt, isRemote);
   const permsCmd = cliKind === 'claude'
     ? reconstructPermissionFlags(baseLaunchCmd, origin.permissionMode)
     : baseLaunchCmd;
@@ -231,8 +262,6 @@ export async function spawnFloatingSession(
   // base) and is upgraded to true ultracode via the slash injection below.
   const launchCmd = applyClaudeLaunchFlags(permsCmd, effectiveModel, effectiveEffort);
 
-  const cfg = origin.sshConfig;
-  const isSsh = !!(cfg && cfg.username);
   // Carry the same effective model/effort/characterModel onto the popup's own
   // session (display + recursive forks). Sanitize so either a contaminated
   // origin (e.g. a stripped-ANSI `claude-opus-4-8[1m]` from an older session)
@@ -263,7 +292,7 @@ export async function spawnFloatingSession(
   });
 
   let prefix = '';
-  if (isSsh && cfg!.host && cfg!.host !== 'localhost' && cfg!.host !== '127.0.0.1') {
+  if (isRemote) {
     prefix += `export AGENT_MANAGER_TERMINAL_ID='${terminalId}' && `;
     if (cfg!.workingDir) {
       prefix += `cd '${shellEscapeSingle(cfg!.workingDir)}' && `;

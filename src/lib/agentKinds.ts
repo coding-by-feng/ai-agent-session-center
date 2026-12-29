@@ -124,13 +124,13 @@ export function extraAgentFreshLine(kind: 'opencode' | 'antigravity', base?: str
   return base && agentKindOfCommand(base) === kind ? stripResumeArgs(kind, base) : agentKindInfo(kind).command;
 }
 
-/** A launch line without its own resume arguments (`-s <id>`, `-c`, `--conversation <id>`, `--prompt <text>`). */
+/** A launch line without its own resume arguments (`-s <id>`, `-c`, `--conversation <id>`) and opening prompt. */
 function stripResumeArgs(kind: 'opencode' | 'antigravity', line: string): string {
   const words = line.trim().split(/\s+/);
-  const valueFlags = kind === 'opencode' ? new Set(['-s', '--session']) : new Set(['--conversation']);
+  const valueFlags = kind === 'opencode' ? new Set(['-s', '--session']) : new Set(['--conversation', '--resume', '-r']);
   // A stored line is the live process's `ps` args, quotes gone: a prompt's words can't be told from later
   // arguments, so a prompt flag ends the line (seen live: `opencode --standalone --auto --prompt Use the shell…`).
-  const promptFlags = kind === 'opencode' ? new Set(['--prompt']) : new Set(['-p', '--prompt', '--print']);
+  const promptFlags = kind === 'opencode' ? new Set(['--prompt']) : new Set(['-p', '--prompt', '--print', '-i', '--prompt-interactive']);
   const dropFlags = new Set(['-c', '--continue']);
   const out: string[] = [];
   for (let i = 0; i < words.length; i += 1) {
