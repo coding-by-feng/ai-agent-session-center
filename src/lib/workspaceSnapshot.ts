@@ -60,6 +60,8 @@ export interface SessionSnapshot {
    * `muted` / `alerted` stay beside it for older builds; a restore sends all three and the level wins.
    */
   alertLevel?: AlertLevel;
+  /** Its card stays still at any level (Session.cardEffectOff). Only ever `true`. */
+  cardEffectOff?: boolean;
   enableOpsTerminal: boolean;
   sshConfig: SshConfig;
   /** Original startup command with full params (e.g. 'claude --model opus', 'codex --full-auto') */
@@ -251,6 +253,7 @@ export function buildSnapshot(
       ...(session.hookLevel === 'lite' ? { hookLevel: 'lite' as const } : {}),
       alerted: session.alerted,
       ...(session.alertLevel ? { alertLevel: session.alertLevel } : {}),
+      ...(session.cardEffectOff === true ? { cardEffectOff: true as const } : {}),
       enableOpsTerminal: !!session.opsTerminalId || !!session.hadOpsTerminal,
       sshConfig: { ...session.sshConfig },
       startupCommand: session.startupCommand,
@@ -565,6 +568,7 @@ function foldSplitCard(card: Session, twin: Session): Session {
     hookLevel: card.hookLevel ?? twin.hookLevel,
     alerted: card.alerted ?? twin.alerted,
     alertLevel: card.alertLevel ?? twin.alertLevel,
+    cardEffectOff: card.cardEffectOff ?? twin.cardEffectOff,
     remoteVisible: card.remoteVisible ?? twin.remoteVisible,
     central: card.central ?? twin.central,
     effortLevel: card.effortLevel ?? twin.effortLevel,
@@ -994,6 +998,7 @@ export async function importSnapshot(
           hookLevel: sessionSnap.hookLevel === 'lite' ? 'lite' : undefined,
           alerted: sessionSnap.alerted || undefined,
           alertLevel: isAlertLevel(sessionSnap.alertLevel) ? sessionSnap.alertLevel : undefined,
+          cardEffectOff: sessionSnap.cardEffectOff === true ? true : undefined,
           accentColor: sessionSnap.accentColor || undefined,
           characterModel: sessionSnap.characterModel || undefined,
           // Preserve fork status (kill-guard for the origin's PID) and floating

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  AGENT_KINDS, agentKindInCommand, agentKindOfCommand, agentLabel, extraAgentResumeLine, isAgentKind, withOpencodeStandalone,
+  AGENT_KINDS, agentKindInCommand, agentKindOfCommand, agentLabel, extraAgentFreshLine, extraAgentResumeLine, isAgentKind, withOpencodeStandalone,
 } from './agentKinds';
 import { agentName } from './cliDetect';
 
@@ -69,6 +69,25 @@ describe('agentKinds', () => {
         .toBe('agy --mode auto --conversation d291a3f2-c43a-4537-a7e8-3a1033272cef');
       expect(extraAgentResumeLine('antigravity', 'd291a3f2-c43a-4537-a7e8-3a1033272cef'))
         .toBe('agy --conversation d291a3f2-c43a-4537-a7e8-3a1033272cef');
+    });
+
+    it('knows agy 1.6.4’s aliases: -r / --resume name a session, -i / --prompt-interactive a first prompt', () => {
+      const id = 'd291a3f2-c43a-4537-a7e8-3a1033272cef';
+      const old = 'aaaaaaaa-c43a-4537-a7e8-3a1033272cef';
+      for (const line of [`agy --mode auto -r ${old}`, `agy --mode auto --resume ${old}`, `agy --resume=${old} --mode auto`, `agy -r=${old} --mode auto`]) {
+        expect(extraAgentResumeLine('antigravity', id, line)).toBe(`agy --mode auto --conversation ${id}`);
+        expect(extraAgentFreshLine('antigravity', line)).toBe('agy --mode auto');
+      }
+      for (const line of ['agy --mode auto -i fix the tests', 'agy --mode auto --prompt-interactive fix the tests', 'agy --mode auto --prompt-interactive=fix it']) {
+        expect(extraAgentResumeLine('antigravity', id, line)).toBe(`agy --mode auto --conversation ${id}`);
+      }
+    });
+
+    it('drops an AI popup’s opening prompt, so reopening it never asks again', () => {
+      const id = 'd291a3f2-c43a-4537-a7e8-3a1033272cef';
+      expect(extraAgentResumeLine('antigravity', id, 'agy --mode plan --prompt-interactive Explain this; rm x')).toBe(`agy --mode plan --conversation ${id}`);
+      expect(extraAgentResumeLine('antigravity', id, 'agy -i Explain this')).toBe(`agy --conversation ${id}`);
+      expect(extraAgentResumeLine('antigravity', id, `agy -r ${id} --resume ${id}`)).toBe(`agy --conversation ${id}`);
     });
 
     it('uses the bare command when the stored line is another agent’s', () => {

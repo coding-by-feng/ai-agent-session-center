@@ -5,6 +5,8 @@ import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
 import { MemoryRouter } from 'react-router';
 import SessionSwitcher from './SessionSwitcher';
 import type { PlanUsage, Session } from '@/types';
+import { useAttentionStore } from '@/stores/attentionStore';
+import { useCardEffectStore } from '@/stores/cardEffectStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUiStore, ROOM_KILL_MODAL_ID, SESSION_KILL_MODAL_ID } from '@/stores/uiStore';
 import { KILL_MODAL_ID } from './KillConfirmModal';
@@ -1518,15 +1520,40 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
     act(() => { useRecentPutDownStore.getState().putBackAll(); });
   });
 
-  it('Alert on: a card that needs you rings; not the open card, not one without Alert (Nov 23 2026)', () => {
+  it('a card that needs you glows orange, a finished one green; not the open card, not a Quiet one, not one switched off', () => {
     const asking = { ...builder, status: 'approval' as const, alerted: true };
-    const quiet = { ...sms, status: 'approval' as const };
+    const quiet = { ...sms, status: 'approval' as const, alertLevel: 'quiet' as const };
     const openOne = { ...qa, status: 'approval' as const, alerted: true };
     const { container } = renderSwitcher([openOne, asking, quiet, exm]);
     const ringOf = (title: string) => within(roomFrame(container, title === 'SMS Fixing' ? 'SMS OPS' : 'AASC')).getByText(title).closest('button')!.getAttribute('data-alerting');
     expect(ringOf('AASC Codex Builder')).toBe('true');
     expect(ringOf('SMS Fixing')).toBeNull();
     expect(ringOf('AASC Q & A')).toBeNull();
+    const card = within(roomFrame(container, 'AASC')).getByText('AASC Codex Builder').closest('button')!;
+    expect(card.getAttribute('data-alert-tone')).toBe('needs');
+    expect(card.getAttribute('data-session-card')).toBe(asking.sessionId);
+  });
+
+  it('a finish the Mac says nobody has looked at glows green, though this window never saw it finish', () => {
+    const record = { id: 'n1', key: `local|${builder.sessionId}:finished`, kind: 'finished' as const, sessionId: builder.sessionId, computerId: null, computer: null, title: 'x', detail: '', raisedAt: 1, endedAt: null, end: null, endedBy: null, dismissedAt: null, dismissedBy: null, alertId: null };
+    useAttentionStore.setState({ records: [record] });
+    const { container } = renderSwitcher([qa, { ...builder, status: 'waiting' as const }]);
+    const toneOf = () => within(roomFrame(container, 'AASC')).getByText('AASC Codex Builder').closest('button')!.getAttribute('data-alert-tone');
+    expect(toneOf()).toBe('finished');
+    act(() => useAttentionStore.setState({ records: [] }));
+    expect(toneOf()).toBeNull();
+  });
+
+  it('the session’s own Card effect switch, and the list’s, keep a card still', () => {
+    const asking = { ...builder, status: 'approval' as const };
+    const off = { ...sms, status: 'approval' as const, cardEffectOff: true };
+    const { container } = renderSwitcher([qa, asking, off]);
+    const alertingOf = (room: string, title: string) => within(roomFrame(container, room)).getByText(title).closest('button')!.getAttribute('data-alerting');
+    expect(alertingOf('AASC', 'AASC Codex Builder')).toBe('true');
+    expect(alertingOf('SMS OPS', 'SMS Fixing')).toBeNull();
+    act(() => useCardEffectStore.getState().setOn(false));
+    expect(alertingOf('AASC', 'AASC Codex Builder')).toBeNull();
+    act(() => useCardEffectStore.getState().setOn(true));
   });
 
   it('keeps Active now (empty) while all of them are put down, so they can be put back', () => {

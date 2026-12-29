@@ -117,6 +117,15 @@
   margin-top: 2px;
 }
 
+/* What an agent without a model row opens (OpenCode, Antigravity). */
+.startsFresh {
+  margin: 0;
+  color: var(--text-dim, rgba(230, 246, 255, 0.55));
+  font-size: 11px;
+  line-height: 16px;
+  overflow-wrap: break-word;
+}
+
 /* Sized as flex items so Combobox/Select's own wrapper (which the className
    prop lands on) splits the row evenly and shrinks instead of overflowing
    the popup's 260px max-width. */

@@ -86,3 +86,14 @@ export function agentName(session: AgentSessionFields): string | null {
   const kind = detectAgentKind(session);
   return kind === 'claude' ? 'Claude' : agentLabel(kind);
 }
+
+/**
+ * Whose commands and skills (`/api/commands`) a prompt box offers for this session: Claude's or Codex's, null for
+ * OpenCode and Antigravity, whose commands AASC doesn't list (Dec 29 2026: they were offered Claude's). A session
+ * not in the store yet, or one that doesn't say what it runs, counts as Claude, as before.
+ */
+export function commandCliOf(session: AgentSessionFields | undefined): CliName | null {
+  if (!session) return 'claude';
+  const kind = detectAgentKind(session) ?? 'claude';
+  return kind === 'claude' || kind === 'codex' ? kind : null;
+}

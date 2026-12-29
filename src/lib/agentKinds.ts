@@ -124,18 +124,39 @@ export function extraAgentFreshLine(kind: 'opencode' | 'antigravity', base?: str
   return base && agentKindOfCommand(base) === kind ? stripResumeArgs(kind, base) : agentKindInfo(kind).command;
 }
 
-/** A launch line without its own resume arguments (`-s <id>`, `-c`, `--conversation <id>`, `--prompt <text>`). */
+const PROMPT_FLAGS: Readonly<Record<'opencode' | 'antigravity', readonly string[]>> = {
+  opencode: ['--prompt'],
+  antigravity: ['-p', '--prompt', '--print', '-i', '--prompt-interactive'],
+};
+
+const isPromptFlag = (kind: 'opencode' | 'antigravity', word: string): boolean =>
+  PROMPT_FLAGS[kind].some((f) => word === f || word.startsWith(`${f}=`));
+
+/**
+ * A stored OpenCode or Antigravity line without the prompt it opened with; any other line as it is. The line is the
+ * live process's `ps` args, quotes gone: a prompt's words can't be told from later arguments, so a prompt flag ends the
+ * line (seen live: `opencode --standalone --auto --prompt Use the shell…`).
+ */
+export function withoutOpeningPrompt(line: string): string {
+  const kind = agentKindOfCommand(line);
+  if (kind !== 'opencode' && kind !== 'antigravity') return line;
+  const words = line.trim().split(/\s+/);
+  const at = words.findIndex((w) => isPromptFlag(kind, w));
+  return at < 0 ? line : words.slice(0, at).join(' ');
+}
+
+/**
+ * A launch line without its own resume arguments (`-s <id>`, `-c`, `--conversation <id>`, `--prompt <text>`), in
+ * every spelling the CLI takes (agy 1.6.4 added `-r` / `--resume` and `-i` / `--prompt-interactive`).
+ */
 function stripResumeArgs(kind: 'opencode' | 'antigravity', line: string): string {
   const words = line.trim().split(/\s+/);
-  const valueFlags = kind === 'opencode' ? new Set(['-s', '--session']) : new Set(['--conversation']);
-  // A stored line is the live process's `ps` args, quotes gone: a prompt's words can't be told from later
-  // arguments, so a prompt flag ends the line (seen live: `opencode --standalone --auto --prompt Use the shell…`).
-  const promptFlags = kind === 'opencode' ? new Set(['--prompt']) : new Set(['-p', '--prompt', '--print']);
+  const valueFlags = kind === 'opencode' ? new Set(['-s', '--session']) : new Set(['--conversation', '-r', '--resume']);
   const dropFlags = new Set(['-c', '--continue']);
   const out: string[] = [];
   for (let i = 0; i < words.length; i += 1) {
     const w = words[i];
-    if (promptFlags.has(w) || [...promptFlags].some((f) => w.startsWith(`${f}=`))) break;
+    if (isPromptFlag(kind, w)) break;
     if (valueFlags.has(w)) { i += 1; continue; }
     if (dropFlags.has(w) || [...valueFlags].some((f) => w.startsWith(`${f}=`))) continue;
     out.push(w);

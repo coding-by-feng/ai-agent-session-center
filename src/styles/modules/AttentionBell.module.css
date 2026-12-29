@@ -14,7 +14,8 @@
 
 .bell:focus-visible,
 .openBtn:focus-visible,
-.iconBtn:focus-visible {
+.iconBtn:focus-visible,
+.clearBtn:focus-visible {
   outline: 2px solid var(--accent-cyan, #00e5ff);
   outline-offset: 2px;
 }
@@ -36,6 +37,20 @@
   font-weight: 700;
   line-height: 16px;
   text-align: center;
+  pointer-events: none;
+}
+
+/* Something finished and nobody has looked at it: a dot, no number, as it asks for nothing. Clear of the count. */
+.finishedDot {
+  position: absolute;
+  bottom: -2px;
+  right: -2px;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--bg-primary);
+  border-radius: 50%;
+  background: var(--accent-green, #00e676);
   pointer-events: none;
 }
 
@@ -120,6 +135,36 @@
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+.panelHeadRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px 4px 16px;
+}
+
+.clearBtn {
+  min-height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent-text, var(--accent-cyan, #00e5ff));
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.clearBtn:hover {
+  background: color-mix(in srgb, var(--accent-cyan, #00e5ff) 14%, transparent);
+}
+
+.clearBtn:active {
+  background: color-mix(in srgb, var(--accent-cyan, #00e5ff) 24%, transparent);
 }
 
 .empty {

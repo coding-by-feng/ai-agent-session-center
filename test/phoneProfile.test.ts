@@ -407,6 +407,18 @@ describe('a phone launch follows the enabled agents', () => {
     expect((await launch('claude', { permissionMode: 'bypassPermissions' })).status).toBe(403);
   });
 
+  it('writes Antigravity’s own mode flag, and keeps the modes that approve by themselves for Full control (Dec 29 2026)', async () => {
+    enabled = ['claude', 'opencode', 'antigravity'];
+    expect((await launch('agy', { permissionMode: 'acceptEdits' })).json.body).toMatchObject({ command: 'agy --mode accept-edits' });
+    const plan = await launch('agy', { permissionMode: 'plan' });
+    expect(plan.json.body).toMatchObject({ command: 'agy --mode plan' });
+    expect(plan.json.body).not.toHaveProperty('permissionMode');
+    expect((await launch('opencode', { permissionMode: 'default' })).json.body).toMatchObject({ command: 'opencode' });
+    for (const [command, permissionMode] of [['agy', 'auto'], ['agy', 'bypassPermissions'], ['opencode', 'auto'], ['opencode', 'plan'], ['opencode', 'bypassPermissions'], ['agy', '__proto__']]) {
+      expect((await launch(command, { permissionMode })).status, `${command} ${permissionMode}`).toBe(403);
+    }
+  });
+
   it('refuses OpenCode until it is enabled, then lets it through', async () => {
     enabled = ['claude'];
     const refused = await launch('opencode');

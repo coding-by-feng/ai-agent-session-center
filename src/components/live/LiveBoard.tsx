@@ -42,6 +42,7 @@ import { useBoardClock, useFirstRunGuideVisible, useLiveHint } from '@/hooks/use
 import { tooltips } from '@/lib/tooltips';
 import { useRoomStore } from '@/stores/roomStore';
 import { startSessionDrag, useSessionRoomDrop } from '@/hooks/useSessionRoomDrop';
+import { useCardEffectStore } from '@/stores/cardEffectStore';
 import { useUiStore, SESSION_KILL_MODAL_ID } from '@/stores/uiStore';
 import StatusBadge from '@/components/session/StatusBadge';
 import KillConfirmModal from '@/components/session/KillConfirmModal';
@@ -85,6 +86,7 @@ const RESUME_LABEL = 'Resume call';
 
 function BoardCard({ session, room, now, onOpen, onKill, draggable = false }: BoardCardProps) {
   const noteId = useId();
+  const shaking = useCardEffectStore((s) => s.shaking.has(session.sessionId));
   const callId = useId();
   const callText = useCardCallDescription(session);
   const title = sessionDisplayTitle(session);
@@ -119,6 +121,8 @@ function BoardCard({ session, room, now, onOpen, onKill, draggable = false }: Bo
         // The Getting started guide's Show me rings the first card (lib/guideHighlight.ts).
         data-guide="card"
         data-session-id={session.sessionId}
+        data-session-card={session.sessionId}
+        data-shaking={shaking ? '' : undefined}
         data-status={session.status}
         data-needs-you={needsYou(shown) ? 'true' : undefined}
         data-proceed={shown === PROCEED ? 'true' : undefined}
@@ -236,7 +240,7 @@ export default function LiveBoard({ sessions }: LiveBoardProps) {
   }, [dismiss]);
 
   return (
-    <section className={styles.board} aria-labelledby={headingId}>
+    <section className={styles.board} data-session-list="board" aria-labelledby={headingId}>
       {guideVisible && <FirstRunGuide firstSessionId={shown[0]?.sessionId ?? sessions[0]?.sessionId ?? null} />}
       {hint.visible && <LiveHintCallout onDismiss={dismiss} />}
 

@@ -4,12 +4,13 @@
  * popover must be portaled). An alert's text was written by an agent: it is only ever rendered as text.
  *
  * Since Dec 21 2026 the list is the notifications center: Now groups what waits by kind (Questions, Approvals,
- * Proceed asks, Alerts) and names the computer of a paired computer's session; History is the Mac's record of how
+ * Proceed asks, Alerts), then what finished and nobody has looked at yet (Dec 29 2026, with Clear all), and names the computer of a paired computer's session; History is the Mac's record of how
  * each moment ended (NotificationHistory).
  */
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { groupItems, waitAge, type Hint, type WaitItem, type WaitKind } from '@/lib/attentionInbox';
+import { groupItems, waitAge, type FinishedItem, type Hint, type WaitItem, type WaitKind } from '@/lib/attentionInbox';
+import { useAttentionStore } from '@/stores/attentionStore';
 import Tabs from '@/components/ui/Tabs';
 import NotificationHistory from './NotificationHistory';
 import styles from '@/styles/modules/AttentionBell.module.css';
@@ -82,15 +83,76 @@ function CloseIcon() {
   );
 }
 
+/** On a bell: how many wait on you, and a green dot while something finished that nobody has looked at. */
+export function BellCount({ waiting, finished }: { waiting: number; finished: number }) {
+  return (
+    <>
+      {waiting > 0 && (
+        <span className={styles.count} data-testid="attention-count" aria-hidden="true">{waiting > 99 ? '99+' : waiting}</span>
+      )}
+      {finished > 0 && <span className={styles.finishedDot} data-testid="finished-dot" aria-hidden="true" />}
+    </>
+  );
+}
+
+const seen = (items: readonly FinishedItem[]) => useAttentionStore.getState().markFinishedSeen(items.map((i) => i.key));
+
+function FinishedGroup({ items, metaOf, onOpen }: {
+  items: readonly FinishedItem[];
+  metaOf: (item: FinishedItem) => string;
+  onOpen: (item: FinishedItem) => void;
+}) {
+  return (
+    <section aria-label={`Finished (${items.length})`}>
+      <div className={`${styles.panelHead} ${styles.panelHeadRow}`}>
+        <span>Finished ({items.length})</span>
+        <button type="button" className={styles.clearBtn} onClick={() => seen(items)}>Clear all</button>
+      </div>
+      <ul className={styles.list}>
+        {items.map((item) => (
+          <li key={item.key} className={styles.row}>
+            <span className={`${styles.glyph} ${styles.glyphFinished}`} aria-hidden="true">✓</span>
+            <div className={styles.rowMain}>
+              <span className={styles.rowTitle} title={item.title}>{item.title}</span>
+              <span className={styles.rowDetail}>
+                <span className={styles.detailText} title={item.words}>{item.words}</span>
+                <span className={styles.rowMeta}>· {metaOf(item)}</span>
+              </span>
+            </div>
+            <button
+              type="button"
+              className={styles.openBtn}
+              onClick={() => { seen([item]); onOpen(item); }}
+              aria-label={`Open ${item.title}`}
+            >
+              Open
+            </button>
+            <button
+              type="button"
+              className={styles.iconBtn}
+              onClick={() => seen([item])}
+              aria-label={`Clear ${item.title}`}
+              title="Clear on every device"
+            >
+              <CloseIcon />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 interface ListProps {
   anchor: RefObject<HTMLElement | null>;
   items: WaitItem[];
-  onOpen: (item: WaitItem) => void;
+  finished: FinishedItem[];
+  onOpen: (item: WaitItem | FinishedItem) => void;
   onDismiss: (item: WaitItem) => void;
   onClose: (refocus: boolean) => void;
 }
 
-export function AttentionList({ anchor, items, onOpen, onDismiss, onClose }: ListProps) {
+export function AttentionList({ anchor, items, finished, onOpen, onDismiss, onClose }: ListProps) {
   const panelRef = useAnchoredPlacement(anchor, LIST_WIDTH);
   const [now, setNow] = useState(() => Date.now());
 
@@ -121,14 +183,15 @@ export function AttentionList({ anchor, items, onOpen, onDismiss, onClose }: Lis
 
   const [tab, setTab] = useState<'now' | 'history'>('now');
   const groups = groupItems(items);
-  const anyRemote = items.some((i) => i.computerId);
-  const metaOf = (item: WaitItem): string => [
+  const anyRemote = items.some((i) => i.computerId) || finished.some((i) => i.computerId);
+  const total = items.length + finished.length;
+  const metaOf = (item: WaitItem | FinishedItem): string => [
     anyRemote ? (item.computer ?? 'This Mac') : '',
-    item.from ? `from ${item.from}` : '',
+    'from' in item && item.from ? `from ${item.from}` : '',
     waitAge(item.since, now),
   ].filter(Boolean).join(' · ');
 
-  const nowPanel = items.length === 0 ? (
+  const nowPanel = total === 0 ? (
     <p className={styles.empty}>Nothing waiting on you</p>
   ) : (
     <>
@@ -160,6 +223,7 @@ export function AttentionList({ anchor, items, onOpen, onDismiss, onClose }: Lis
           </ul>
         </section>
       ))}
+      {finished.length > 0 && <FinishedGroup items={finished} metaOf={metaOf} onOpen={onOpen} />}
     </>
   );
 
@@ -172,7 +236,7 @@ export function AttentionList({ anchor, items, onOpen, onDismiss, onClose }: Lis
     >
       <Tabs
         tabs={[
-          { id: 'now', label: items.length > 0 ? `Now (${items.length})` : 'Now', content: nowPanel },
+          { id: 'now', label: total > 0 ? `Now (${total})` : 'Now', content: nowPanel },
           { id: 'history', label: 'History', content: <NotificationHistory /> },
         ]}
         activeTab={tab}

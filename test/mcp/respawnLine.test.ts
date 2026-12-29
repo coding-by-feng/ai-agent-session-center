@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { relaunchCommandRefusal } from '../../server/mcp/relaunchRule.js';
-import { respawnClaudeBase } from '../../server/respawnLine.js';
+import { respawnAgentLine, respawnClaudeBase } from '../../server/respawnLine.js';
 
 vi.mock('../../server/logger.js', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), debugJson: vi.fn(), isDebug: false },
@@ -27,6 +27,36 @@ describe('respawnClaudeBase', () => {
     expect(respawnClaudeBase('', { title: 'New one' })).toBe('claude -n "New one"');
     // No card title: the name it had is quoted instead.
     expect(respawnClaudeBase('claude -n x mcp add e', { title: null })).toBe('claude -n "x mcp add e"');
+  });
+
+  it('leaves a Claude or shell line to the respawn itself', () => {
+    const never = vi.fn(() => 'x');
+    expect(respawnAgentLine({ sessionId: 's', startupCommand: 'claude --model opus' }, 's', never)).toBeNull();
+    expect(respawnAgentLine({ sessionId: 's', startupCommand: 'zsh' }, 's', never)).toBeNull();
+    expect(respawnAgentLine({ sessionId: 's' }, 's', never)).toBeNull();
+    expect(never).not.toHaveBeenCalled();
+  });
+
+  // Dec 29 2026: these were typed as stored, which opened a blank conversation on every respawned card.
+  it.each([
+    ['codex --yolo', '0f8b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d', /^codex --yolo .*resume '0f8b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d' \|\| codex --yolo/],
+    ['opencode --auto', 'ses_df83e11abffetyKHwFK5Q4KwCR', /^opencode --standalone --auto -s ses_df83e11abffetyKHwFK5Q4KwCR \|\| opencode --standalone --auto$/],
+    ['agy --mode auto', 'd291a3f2-c43a-4537-a7e8-3a1033272cef', /^agy --mode auto --conversation d291a3f2-c43a-4537-a7e8-3a1033272cef \|\| agy --mode auto$/],
+  ])('%s comes back on its own conversation', async (command, id, line) => {
+    const { buildResumeCommand } = await import('../../server/apiRouter.js');
+    expect(respawnAgentLine({ sessionId: id, startupCommand: command }, id, buildResumeCommand)).toMatch(line);
+  });
+
+  it('a central’s line starts with the bare CLI word, so its MCP flags can be put on it', () => {
+    const build = vi.fn((s: { startupCommand?: string }) => `${s.startupCommand} resume`);
+    expect(respawnAgentLine({ sessionId: 's', startupCommand: '/opt/homebrew/bin/codex --yolo', central: { kind: 'global' } as never }, 's', build))
+      .toBe('codex --yolo resume');
+  });
+
+  it('respawnSshTerminals builds its other agents’ lines with it', () => {
+    const source = readFileSync(join(__dirname, '../../server/index.ts'), 'utf8');
+    const start = source.indexOf('async function respawnSshTerminals');
+    expect(source.slice(start, source.indexOf('\n  }\n', start))).toContain('respawnAgentLine(session, resumableIdOf(session), buildResumeCommand)');
   });
 
   it('respawnSshTerminals builds its Claude line with it', () => {

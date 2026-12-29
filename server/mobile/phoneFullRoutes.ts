@@ -21,6 +21,7 @@ import { isThisMachineHost } from '../thisMachine.js';
 import { bodyOf, one, route, segment, sessionOf, type FullRoute, type FullRouteDeps } from './fullRoute.js';
 import { RESOURCE_FULL_ROUTES } from './phoneFullResources.js';
 import { SETTINGS_FULL_ROUTES } from './phoneFullSettings.js';
+import { extraStartMode } from '../../src/lib/extraStartModes.js';
 import { isAgentProcessName, phoneClisFor, phoneLaunchLine, phoneMayRead, PHONE_LAUNCH_FIELDS, PHONE_START_MODES } from './phoneProfile.js';
 
 export type { FullRoute, FullRouteDeps } from './fullRoute.js';
@@ -85,6 +86,7 @@ function isFullLaunch(req: Request, _path: string, deps: FullRouteDeps): boolean
   const set = Object.keys(body).filter((k) => body[k] !== undefined);
   if (typeof body.command !== 'string' || !set.every((k) => FULL_LAUNCH_FIELDS.has(k))) return false;
   return set.some((k) => !PHONE_LAUNCH_FIELDS.has(k)) || body.permissionMode === 'bypassPermissions'
+    || extraStartMode(body.command, body.permissionMode)?.fullControl === true
     || !phoneClisFor(deps.enabledClis?.() ?? []).includes(body.command);
 }
 
@@ -95,7 +97,7 @@ const REOPENS: Readonly<Record<string, RegExp>> = {
   claude: /^(?:-[a-z]*[cr]|--(?:continue|resume|from-pr|teleport|session-id)(?:=.*)?)$/,
   codex: /^(?:resume|fork)$/,
   opencode: /^(?:-[cs]|--(?:continue|session|fork)(?:=.*)?)$/,
-  agy: /^(?:-c|--(?:continue|conversation)(?:=.*)?)$/,
+  agy: /^(?:-[cr](?:=.*)?|--(?:continue|conversation|resume)(?:=.*)?)$/,
 };
 
 /** Would this line reopen a conversation? It may be an unshared session's, and the new card would be shared. */
@@ -105,22 +107,22 @@ function reopensConversation(command: string): boolean {
   return at >= 0 && words.slice(at + 1).some((w) => REOPENS[basename(words[at])].test(w));
 }
 
-/** A run mode belongs to Claude: for another command it would be silently lost. */
+/** A run mode belongs to Claude, or is one OpenCode or Antigravity has: for another command it would be silently lost. */
 function launchCheck(req: Request, _path: string, deps: FullRouteDeps): string | null {
   const { permissionMode, command, host, tmuxSession } = bodyOf(req);
   if (isThisMachineHost(one(host))) {
     if (tmuxSession !== undefined && !deps.mayAttachTmux?.(one(tmuxSession))) return 'that tmux session isn’t shared';
     if (reopensConversation(one(command))) return 'reopen a session from History instead';
   }
-  return permissionMode === undefined || permissionMode === 'default'
-    || (isClaudeCommand(command) && (permissionMode === 'bypassPermissions' || PHONE_START_MODES.has(permissionMode))) ? null : 'Only Claude has this run mode';
+  return permissionMode === undefined || permissionMode === 'default' || extraStartMode(command, permissionMode) !== undefined
+    || (isClaudeCommand(command) && (permissionMode === 'bypassPermissions' || PHONE_START_MODES.has(permissionMode))) ? null : 'This agent has no such run mode';
 }
 
 /** The run mode becomes part of the command line, as in a normal phone launch (phoneLaunchLine). */
 function prepareLaunch(req: Request): void {
   const body = bodyOf(req);
   const mode = one(body.permissionMode);
-  const command = mode === 'bypassPermissions' ? reconstructPermissionFlags(one(body.command), mode) : phoneLaunchLine(body);
+  const command = mode === 'bypassPermissions' && isClaudeCommand(body.command) ? reconstructPermissionFlags(one(body.command), mode) : phoneLaunchLine(body);
   req.body = { ...body, permissionMode: undefined, command };
 }
 

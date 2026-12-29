@@ -182,3 +182,16 @@ describe('PhoneSuggestionBar', () => {
     }
   });
 });
+
+// Dec 29 2026: AASC has no command list for these agents, and offered them Claude's.
+it.each(['opencode', 'antigravity'])('suggests nothing on an %s session', async (cliSource) => {
+  fetchMock.mockClear();
+  useSessionStore.setState({ sessions: new Map([['s1', { sessionId: 's1', cliSource } as unknown as Session]]) });
+  render(<Harness />);
+  const box = screen.getByLabelText('compose') as HTMLTextAreaElement;
+  act(() => box.focus());
+  type(box, '/re');
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  expect(bar()).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
+});

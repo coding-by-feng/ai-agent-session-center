@@ -63,6 +63,13 @@ import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
 import { putDownToday } from '@/lib/recentPutDown';
 import { isActiveNow } from '@/lib/activeNow';
 import { isAlerting } from '@/lib/alertNotify';
+import { cardEffectOf } from '@/lib/cardEffect';
+import { useAlertConfigSync } from '@/hooks/useAlertConfigSync';
+import { useCardEffects } from '@/hooks/useCardEffects';
+import { useFinishedCleared } from '@/hooks/useFinishedSeen';
+import { useCardEffectStore } from '@/stores/cardEffectStore';
+import { useOpenSessionBeside } from './useOpenSessionBeside';
+import CardRobot from '@/components/session/CardRobot';
 import { sessionAlertOf } from '@/lib/sessionAlertLevel';
 import { PutDownIcon } from '@/components/session/PutDownIcon';
 import { agendaButtonLabel, countOpenTasks, openTaskBadge } from '@/lib/agendaCount';
@@ -376,6 +383,16 @@ export default function SessionsScreen() {
       },
     ];
   }, []);
+  // What each level does is the Mac's table, not this phone's defaults.
+  useAlertConfigSync();
+  // Dec 29 2026: a row shakes and its robot jumps out, as on the Mac (a phone paired to a Lite Mac too).
+  const effectsOn = useCardEffectStore((s) => s.on);
+  useCardEffects({ openId: useOpenSessionBeside() || null, enabled: true });
+  // Seen on the Mac or another device: read here too.
+  useFinishedCleared(null, useCallback((id: string) => {
+    const seen = useSessionStore.getState().sessions.get(id);
+    if (seen) markSessionRead(id, readStamp(seen));
+  }, []));
   const rowProps = useCallback((s: Session, inRecent: boolean) => {
     const id = s.sessionId;
     const unread = isUnreadFinish(s, reads);
@@ -413,16 +430,19 @@ export default function SessionsScreen() {
     ];
     // Alert on (Nov 24 2026): the desktop card's ring, by the same rule; the list is never "the open card". Whether it
     // glows is its alert level's (Nov 25 2026, lib/sessionAlertLevel.ts).
-    const alerting = isAlerting(s, { isCurrent: false, finishedUnseen: unread, glow: sessionAlertOf(s).outputs.glow });
+    const alerting = isAlerting(s, { isCurrent: false, finishedUnseen: unread, glow: cardEffectOf(s, sessionAlertOf(s).outputs, effectsOn, false) !== 'off' });
     return { swipeActions, menuItems, alerting, calling: called.has(id), unread, number: numbers?.get(id) };
-  }, [reads, called, numbers, rooms, pinnedFlat, markRead, setNotifications, setPinned, setPinnedOrder, sessions, openSheet, copy, putDownSession, peekItems]);
+  }, [effectsOn, reads, called, numbers, rooms, pinnedFlat, markRead, setNotifications, setPinned, setPinnedOrder, sessions, openSheet, copy, putDownSession, peekItems]);
 
   const pull = usePullToRefresh<HTMLDivElement>(refreshOrSay);
   const pullHost = useRef<HTMLDivElement>(null);
   const { scrollerRef: pullScrollerRef } = pull;
   useEffect(() => {
     // The Screen's own scroller is the one the pull reads and writes (--pull).
-    pullScrollerRef.current = pullHost.current?.parentElement as HTMLDivElement | null;
+    const scroller = pullHost.current?.parentElement as HTMLDivElement | null;
+    pullScrollerRef.current = scroller;
+    // Where a session's robot may stand (CardRobot).
+    if (scroller) scroller.dataset.sessionList = 'phone';
   });
 
   // ---- Grouped by room (AASC-55) or by project (Nov 4 2026): frames that fold and drag ----
@@ -732,6 +752,7 @@ export default function SessionsScreen() {
         onOpenInfo={sheetFor ? () => push(infoPath(sheetFor)) : undefined}
         onOpenTerminal={sheetFor ? () => openSessionTerminal(sheetFor) : undefined}
       />
+      <CardRobot onOpen={openHit} />
       <SessionViewSheet open={viewSheet} onClose={closeViewSheet} groupBy={groupBy} onGroupBy={setGroupBy} />
       <RoomGroupSheets menuRoomId={roomMenuId} onCloseMenu={closeRoomMenu} visibleRoomIds={visibleRoomIds} remote={!isHost} />
       <ManageRoomsSheet open={manageRooms} onClose={closeManageRooms} />

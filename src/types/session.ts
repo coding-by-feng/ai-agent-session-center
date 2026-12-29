@@ -728,6 +728,8 @@ export interface Session {
    * default. The server keeps `muted` (Silent) and `alerted` (Loud, Urgent) in step with it for older clients.
    */
   alertLevel?: AlertLevel;
+  /** Its card never shakes, glows or sends its robot out, at any alert level (Dec 29 2026). Absent: as its level says. */
+  cardEffectOff?: boolean;
   /**
    * Process-isolation marker for any session spawned from another session
    * (main-session clone/fork actions AND floating popups). Read by the kill

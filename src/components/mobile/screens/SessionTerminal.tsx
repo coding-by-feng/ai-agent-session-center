@@ -49,6 +49,9 @@ import { useLongPress, type LongPressPoint } from '@/hooks/useLongPress';
 import { usePhoneAiScopeOn, usePhoneAiStore } from '@/stores/phoneAiStore';
 import type { AiSource } from '@/lib/floatingSpawn';
 import { phoneTerminalAiScope } from '@/lib/phoneAiScopes';
+import { useComposerDraftStore } from '@/stores/composerDraftStore';
+import { sessionHasChat } from '@/lib/chat/phoneRoutes';
+import { detectCli } from '@/lib/cliDetect';
 import { useWsStore } from '@/stores/wsStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { submitComposed } from '@/lib/terminalCompose';
@@ -106,12 +109,14 @@ interface ViewProps {
   controlSessionId: string | null;
   /** The Commands tab's plain shell (SessionCommands): its own keys and line, no status row. */
   shell?: boolean;
+  /** What the line holds as it opens (never sent by itself). */
+  initialLine?: string;
   onReconnect?: () => void;
   /** The terminal ended, or was closed to this phone. */
   onClosed?: () => void;
 }
 
-export function PhoneTerminalView({ ws, session, terminalId, controlSessionId, shell = false, onReconnect, onClosed }: ViewProps) {
+export function PhoneTerminalView({ ws, session, terminalId, controlSessionId, shell = false, initialLine = '', onReconnect, onClosed }: ViewProps) {
   // The phone's theme paints its terminal too (AASC-58), live as it changes.
   const themeName = useSettingsStore((s) => s.themeName);
   const palette = useMemo(() => phoneTerminalTheme(themeName), [themeName]);
@@ -132,7 +137,7 @@ export function PhoneTerminalView({ ws, session, terminalId, controlSessionId, s
   const [zoom, setZoom] = useState(1);
   const [moreOpen, setMoreOpen] = useState(false);
   const closeMore = useCallback(() => setMoreOpen(false), []);
-  const [line, setLine] = useState('');
+  const [line, setLine] = useState(initialLine);
   const [sending, setSending] = useState(false);
   const fsRef = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -428,6 +433,14 @@ export default function SessionTerminal({ session }: { session: Session }) {
     fetch(`/api/sessions/${encodeURIComponent(sessionId)}/reconnect-terminal`, { method: 'POST' }).catch(() => {});
   }, [sessionId]);
 
+  // "Use again" on an agent without a Chat (Dec 29 2026): there is no composer, so this line takes its draft, once.
+  // One line, as the line is; a Claude or Codex draft stays with its Chat.
+  const takesDraft = !sessionHasChat(detectCli(session));
+  const draft = useComposerDraftStore((s) => (takesDraft ? s.drafts[sessionId] ?? '' : ''));
+  useEffect(() => {
+    if (takesDraft && terminalId) useComposerDraftStore.getState().setDraft(sessionId, '');
+  }, [takesDraft, terminalId, sessionId]);
+
   if (!terminalId) {
     return (
       <div className={styles.segment} data-testid="phone-session-terminal">
@@ -447,6 +460,7 @@ export default function SessionTerminal({ session }: { session: Session }) {
       session={session}
       terminalId={terminalId}
       controlSessionId={sessionId}
+      initialLine={draft.replace(/\s*\n+\s*/g, ' ')}
       onReconnect={canReconnect ? reconnect : undefined}
     />
   );

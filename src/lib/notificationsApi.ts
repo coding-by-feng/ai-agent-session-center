@@ -58,12 +58,26 @@ export async function fetchNotificationHistory(filter: HistoryFilter, before?: H
 }
 
 /** × from this device, for every device. False when the Mac has no open record by that key. */
-export async function dismissNotification(key: string): Promise<boolean> {
+export const dismissNotification = (key: string): Promise<boolean> => postDismiss({ key });
+
+/** The most keys one call takes (server NOTIFICATIONS_DISMISS_MAX). */
+const DISMISS_BATCH = 200;
+
+/** Finished turns seen, or the list's Clear all: closed for every device. False when any of it failed. */
+export async function dismissNotifications(keys: readonly string[]): Promise<boolean> {
+  let ok = true;
+  for (let i = 0; i < keys.length; i += DISMISS_BATCH) {
+    ok = (await postDismiss({ keys: keys.slice(i, i + DISMISS_BATCH) })) && ok;
+  }
+  return ok;
+}
+
+async function postDismiss(body: { key: string } | { keys: readonly string[] }): Promise<boolean> {
   try {
     const res = await fetch('/api/notifications/dismiss', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key }),
+      body: JSON.stringify(body),
     });
     return res.ok;
   } catch {

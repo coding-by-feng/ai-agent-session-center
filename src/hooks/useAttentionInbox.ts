@@ -2,21 +2,20 @@
  * useAttentionInbox — the header bell's list, and what a new moment does (Nov 26 2026). Used once, by AttentionBell in
  * the main window's header (Full only; a pop-out has no header, the phone its own screens).
  *
- * The list is src/lib/attentionInbox.ts `waitingItems` over the sessions, the alerts centrals raised and each
- * session's alert level, less what the person hid with ×. A moment that is new since the last look and still stands
+ * The list is useBellList, shared with the rail's copy of the bell. A finished turn never hints or sounds here: its
+ * session's sound, notification and card effect say it. A moment that is new since the last look and still stands
  * after HINT_SETTLE_MS shows a hint, unless the person is looking at that session. A central's new alert also sounds
  * and notifies as its level says (src/lib/raisedAlerts.ts caps it by the session's own level): a session's own
  * question, approval and proceed ask already sound through the alarm engine and notify through
  * useAlertNotifications / useProceedNotifications, so they only hint here.
  */
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useSessionStore } from '@/stores/sessionStore';
-import { useRoomStore } from '@/stores/roomStore';
 import { useUiStore } from '@/stores/uiStore';
 import { useAlertConfigStore } from '@/stores/alertConfigStore';
 import { useAttentionStore } from '@/stores/attentionStore';
-import { alertOf } from '@/lib/sessionAlertLevel';
-import { dismissedKeys, HINT_SETTLE_MS, newMoments, remoteWaitItems, waitingItems, type InboxSession, type WaitItem } from '@/lib/attentionInbox';
+import { HINT_SETTLE_MS, newMoments, type WaitItem } from '@/lib/attentionInbox';
+import { useBellList, type BellList } from './useBellList';
 import { soundEngine } from '@/lib/soundEngine';
 import type { AlertConfig } from '@/lib/attention';
 
@@ -38,34 +37,9 @@ function announceAlert(item: WaitItem, config: AlertConfig): void {
   }
 }
 
-export function useAttentionInbox(): { items: WaitItem[]; count: number } {
-  const sessions = useSessionStore((s) => s.sessions);
-  const rooms = useRoomStore((s) => s.rooms);
-  const config = useAlertConfigStore((s) => s.config);
-  const alerts = useAttentionStore((s) => s.alerts);
-  const hidden = useAttentionStore((s) => s.hidden);
-  const records = useAttentionStore((s) => s.records);
-  const seenAt = useAttentionStore((s) => s.seenAt);
-
-  const items = useMemo(
-    () =>
-      [
-        ...waitingItems(sessions.values() as Iterable<InboxSession>, alerts, {
-          alertOf: (s) => {
-            const a = alertOf(s, rooms, config);
-            return { level: a.level, outputs: a.outputs };
-          },
-          outputsOf: (level) => config.levels[level],
-          seenAt,
-        }),
-        // Paired computers' shared sessions (Dec 21 2026), from the Mac's record.
-        ...remoteWaitItems(records),
-      ].sort((a, b) => b.since - a.since),
-    [sessions, alerts, rooms, config, seenAt, records],
-  );
-  // Hidden here with ×, or by any device (the Mac's record).
-  const hiddenEverywhere = useMemo(() => dismissedKeys(records), [records]);
-  const visible = useMemo(() => items.filter((i) => !hidden.has(i.key) && !hiddenEverywhere.has(i.key)), [items, hidden, hiddenEverywhere]);
+export function useAttentionInbox(): BellList {
+  const list = useBellList();
+  const { items, visible } = list;
 
   const latest = useRef<WaitItem[]>(visible);
   const prevKeys = useRef<ReadonlySet<string> | null>(null);
@@ -100,5 +74,5 @@ export function useAttentionInbox(): { items: WaitItem[]; count: number } {
     };
   }, []);
 
-  return { items: visible, count: visible.length };
+  return list;
 }

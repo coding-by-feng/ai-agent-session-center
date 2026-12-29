@@ -289,3 +289,22 @@ describe('onChange', () => {
     expect(s.status).toBe('idle');
   });
 });
+
+describe('a permission dialog an agent reported stays open past 10 minutes', () => {
+  const decay = (over: Partial<Session>): string => {
+    const s = makeSession({ status: 'approval', ...over } as Partial<Session>);
+    startAutoIdle(new Map([['s1', s]]));
+    vi.advanceTimersByTime(11 * 60_000);
+    return s.status;
+  };
+
+  it('OpenCode’s, which carries no pendingRequest: no reader answers its dialogs', () => {
+    expect(decay({ cliSource: 'opencode', approvalSource: 'permission_request' })).toBe('approval');
+  });
+
+  it('a timer’s guess still decays, whatever the agent', () => {
+    expect(decay({ cliSource: 'opencode', approvalSource: 'timer' })).toBe('idle');
+    stopAutoIdle();
+    expect(decay({ cliSource: 'claude', approvalSource: 'timer' })).toBe('idle');
+  });
+});

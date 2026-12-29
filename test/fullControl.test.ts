@@ -222,7 +222,7 @@ describe('the gate', () => {
     mkdirSync(join(home, 'hidden'));
     writeFileSync(join(project, '.env'), 'A=1');
     symlinkSync(join(home, '.ssh'), join(project, 'keys'));
-    const rules = { home, sharedProjectPaths: () => [project], isOpsTerminal: (id: string) => id.startsWith('ops-'), foregroundProcess: () => front, mayAttachTmux: (name: string) => name === 'mine' };
+    const rules = { home, enabledClis: () => ['claude', 'codex', 'opencode', 'antigravity'], sharedProjectPaths: () => [project], isOpsTerminal: (id: string) => id.startsWith('ops-'), foregroundProcess: () => front, mayAttachTmux: (name: string) => name === 'mine' };
     const app = express();
     app.use(express.json());
     app.use('/api/mobile', createFullControlDevicesRouter({
@@ -324,6 +324,40 @@ describe('the gate', () => {
   it('restarts in Bypass only unlocked; a plain restart stays a normal phone action', async () => {
     expect((await call('POST', '/sessions/a/restart-terminal', {})).status).toBe(200);
     expect((await call('POST', '/sessions/a/restart-terminal', { permissionMode: 'bypassPermissions' })).body.code).toBe('FULL_CONTROL_OFF');
+  });
+
+  it('never reopens an Antigravity conversation by its own flags (Dec 29 2026)', async () => {
+    control.setOn('p1', true);
+    await unlockOver();
+    reached.mockClear();
+    for (const flag of ['-r abc', '--resume abc', '--resume=abc', '-c', '--conversation abc']) {
+      expect((await call('POST', '/terminals', { workingDir: project, command: `agy ${flag}` })).status, flag).not.toBe(200);
+    }
+    expect(reached).not.toHaveBeenCalled();
+  });
+
+  it('starts OpenCode and Antigravity in the modes that never ask only unlocked (Dec 29 2026)', async () => {
+    const asks: Array<[string, string, string]> = [
+      ['opencode', 'auto', 'opencode --auto'],
+      ['agy', 'auto', 'agy --mode auto'],
+      ['agy', 'bypassPermissions', 'agy --dangerously-skip-permissions'],
+    ];
+    const start = (command: string, permissionMode: string) => call('POST', '/terminals', { workingDir: project, command, permissionMode });
+    for (const [command, mode] of asks) expect((await start(command, mode)).body.code, `${command} ${mode}`).toBe('FULL_CONTROL_OFF');
+    // Plan and Accept edits are a normal launch, as they are for Claude.
+    expect((await start('agy', 'plan')).status).toBe(200);
+    control.setOn('p1', true);
+    expect((await start('agy', 'auto')).body.code).toBe('FULL_CONTROL_LOCKED');
+    await unlockOver();
+    reached.mockClear();
+    for (const [command, mode, line] of asks) {
+      expect((await start(command, mode)).status, line).toBe(200);
+      expect(reached.mock.calls.at(-1)?.[0].body).toMatchObject({ command: line });
+    }
+    for (const [command, mode] of [['opencode', 'bypassPermissions'], ['opencode', 'plan'], ['codex', 'auto']]) {
+      expect((await start(command, mode)).status, `${command} ${mode}`).toBe(403);
+    }
+    expect(reached).toHaveBeenCalledTimes(3);
   });
 
   it('starts SSH, tmux, a command of one’s own and Bypass, and nothing a launch may never carry', async () => {

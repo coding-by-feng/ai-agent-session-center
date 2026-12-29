@@ -17,7 +17,7 @@
  * Built only from what the phone already receives (lib/chat/inboxItems). After
  * AASC restarts, the sessions it cut off come as one "Continue" item. A row
  * opens its session on this tab's own stack, so back returns here (the triage
- * loop). "Read" is this phone's own. Nothing here is answerable from the lock
+ * loop). "Read" is this phone's own, but a finish seen on any device is read on all. Nothing here is answerable from the lock
  * screen: notifications only open the app.
  */
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
@@ -41,6 +41,7 @@ import { detectCli } from '@/lib/cliDetect';
 import {
   filterInbox,
   inboxItems,
+  isUnreadItem,
   loadReadState,
   markRead,
   saveReadState,
@@ -50,6 +51,7 @@ import {
   type InboxItem,
   type ReadState,
 } from '@/lib/chat/inboxItems';
+import { unseenFinishIds, unseenFinishKeys } from '@/lib/attentionInbox';
 import { CONTINUE_AFTER_RESTART_PROMPT, dismissInterrupted, getInterruptedOffer, subscribeInterrupted } from '@/lib/interruptedRestore';
 import { DEFAULT_RESUME_PROMPT } from '@/lib/resumeWatchdog';
 import { promptOutcome, sendPrompt, waitForPrompt } from '@/lib/promptApi';
@@ -117,7 +119,10 @@ export default function InboxScreen() {
   const waiting = useMemo(() => filterInbox(items, 'waiting'), [items]);
   const finished = useMemo(() => filterInbox(items, 'finished'), [items]);
   const shown = filter === 'waiting' ? waiting : filter === 'finished' ? finished : items;
-  const unread = unreadCount(items, read);
+  // A finish seen on any device is read here (Dec 29 2026): the Mac's record of what nobody has looked at yet.
+  const records = useAttentionStore((s) => s.records);
+  const unseen = useMemo(() => unseenFinishIds(records), [records]);
+  const unread = unreadCount(items, read, unseen);
 
   const updateRead = useCallback((ids: readonly string[]) => {
     setRead((prev) => {
@@ -141,8 +146,12 @@ export default function InboxScreen() {
     if (item.alertId) useAttentionStore.getState().dismissAlert(item.alertId);
   }, []);
 
+  const readAll = () => {
+    updateRead(items.map((i) => i.id));
+    useAttentionStore.getState().markFinishedSeen(finished.flatMap((i) => (i.sessionId ? unseenFinishKeys(records, i.sessionId) : [])));
+  };
   const markAll = (
-    <Button small variant="plain" onClick={() => updateRead(items.map((i) => i.id))}>Mark all read</Button>
+    <Button small variant="plain" onClick={readAll}>Mark all read</Button>
   );
 
   return (
@@ -177,7 +186,7 @@ export default function InboxScreen() {
               item={item}
               session={item.sessionId ? sessions.get(item.sessionId) : undefined}
               now={now}
-              unread={read[item.id] === undefined}
+              unread={isUnreadItem(item, read, unseen)}
               onOpen={open}
               onRead={onRead}
               onContinue={(i) => void run(i)}

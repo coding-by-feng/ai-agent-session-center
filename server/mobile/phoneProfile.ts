@@ -29,6 +29,7 @@ import { existsSync } from 'fs';
 import { homedir } from 'os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'path';
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
+import { extraStartMode } from '../../src/lib/extraStartModes.js';
 import { SWITCHABLE_MODES } from '../../src/lib/runMode.js';
 import type { RoomOp } from '../../src/types/room.js';
 import log from '../logger.js';
@@ -506,7 +507,7 @@ function orList(items: readonly string[]): string {
  * What a phone's launch may carry: the quick-launch request plus the new-session
  * form's name, model and effort. Anything else is refused, among them a startup
  * command, an ops shell, SSH or tmux settings, an API key, Remote Control and a resume
- * id. A run mode since Dec 24 2026, for Claude and never bypass.
+ * id. A run mode since Dec 24 2026 for Claude, never bypass; since Dec 29 2026 also Antigravity's that still ask.
  */
 export const PHONE_LAUNCH_FIELDS: ReadonlySet<string> = new Set([
   'workingDir', 'command', 'forceNew', 'requireExistingDir', 'sessionTitle', 'label', 'model', 'effortLevel', 'permissionMode',
@@ -515,9 +516,18 @@ export const PHONE_LAUNCH_FIELDS: ReadonlySet<string> = new Set([
 /** The run modes a phone may start Claude in. Never bypass, which would let it run anything unasked. */
 export const PHONE_START_MODES: ReadonlySet<unknown> = new Set(SWITCHABLE_MODES);
 
+/** May a phone start this CLI in this mode without Full control? The modes that still ask, and only the CLI's own. */
+function isPhoneStartMode(command: unknown, mode: unknown): boolean {
+  if (command === 'claude') return PHONE_START_MODES.has(mode);
+  const extra = extraStartMode(command, mode);
+  return extra !== undefined && !extra.fullControl;
+}
+
 /** The line a phone's launch runs: its CLI, plus the run mode it chose. */
 export function phoneLaunchLine(fields: { command?: unknown; permissionMode?: unknown }): string {
   const mode = fields.permissionMode;
+  const extra = extraStartMode(fields.command, mode);
+  if (extra) return extra.flags ? `${String(fields.command)} ${extra.flags}` : String(fields.command);
   return mode && mode !== 'default' ? `${String(fields.command)} --permission-mode ${String(mode)}` : String(fields.command);
 }
 
@@ -560,7 +570,7 @@ export function phoneLaunchDecision(
   if (typeof fields.command !== 'string' || !clis.includes(fields.command)) {
     return { ok: false, reason: `A phone can start only ${orList(clis)}` };
   }
-  if (fields.permissionMode !== undefined && (fields.command !== 'claude' || !PHONE_START_MODES.has(fields.permissionMode))) {
+  if (fields.permissionMode !== undefined && !isPhoneStartMode(fields.command, fields.permissionMode)) {
     return { ok: false, reason: 'A phone can’t start a session in that run mode' };
   }
   return launchFolderDecision(fields.workingDir, allowedDirs, home, trustedDirs);

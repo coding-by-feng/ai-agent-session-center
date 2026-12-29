@@ -20,6 +20,7 @@ interface AlertLevelPickerProps {
 
 export default function AlertLevelPicker({ session }: AlertLevelPickerProps) {
   const setAlertLevel = useSessionStore((s) => s.setAlertLevel);
+  const setCardEffect = useSessionStore((s) => s.setCardEffect);
   const config = useAlertConfigStore((s) => s.config);
   const alert = useSessionAlert(session);
   const { sessionId } = session;
@@ -63,8 +64,19 @@ export default function AlertLevelPicker({ session }: AlertLevelPickerProps) {
           })),
         ],
       },
+      {
+        id: 'card-effect',
+        items: [{
+          kind: 'checkbox',
+          id: 'card-effect',
+          label: 'Card effect',
+          hint: 'Its card shakes and glows as its level says. Off keeps this card still.',
+          checked: session.cardEffectOff !== true,
+          onSelect: () => setCardEffect(sessionId, session.cardEffectOff === true),
+        }],
+      },
     ],
-    [alert.followed, alert.level, alert.roomLevel, alert.source, choose, config.levels, followLabel],
+    [session.cardEffectOff, sessionId, setCardEffect, alert.followed, alert.level, alert.roomLevel, alert.source, choose, config.levels, followLabel],
   );
 
   const name = ALERT_LEVEL_LABEL[alert.level];

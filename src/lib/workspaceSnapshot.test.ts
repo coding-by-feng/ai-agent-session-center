@@ -1081,9 +1081,10 @@ describe('buildSnapshot — queue automation preservation', () => {
 
   // The alert level (Nov 25 2026, lib/attention.ts): only a session's own level is saved; following is absence.
   it('keeps the session\'s own alert level, and nothing for a session that follows its room', () => {
-    const urgent = { ...loopSession('sess-urgent'), alertLevel: 'urgent', alerted: true } as unknown as Session;
+    const urgent = { ...loopSession('sess-urgent'), alertLevel: 'urgent', alerted: true, cardEffectOff: true } as unknown as Session;
     const saved = buildSnapshot(new Map([['sess-urgent', urgent]]), []).sessions[0];
     expect(saved.alertLevel).toBe('urgent');
+    expect(saved.cardEffectOff).toBe(true);
     expect(saved.alerted).toBe(true);
     const plain = loopSession('sess-follows') as unknown as Session;
     expect(buildSnapshot(new Map([['sess-follows', plain]]), []).sessions[0]).not.toHaveProperty('alertLevel');
@@ -1374,7 +1375,7 @@ describe('importSnapshot — loop round-trip', () => {
       '/api/sessions/clear-all': () => mockResponse({ savedOutputs: [] }),
       '/api/terminals': () => mockResponse({ ok: true, terminalId: 'new-level-1' }),
     });
-    const quiet = { ...loopSession('sess-level-1'), alertLevel: 'quiet' } as unknown as Session;
+    const quiet = { ...loopSession('sess-level-1'), alertLevel: 'quiet', cardEffectOff: true } as unknown as Session;
     const follows = loopSession('sess-level-2') as unknown as Session;
     const saved = buildSnapshot(new Map([['sess-level-1', quiet], ['sess-level-2', follows]]), []);
     const junk = makeSnap({ originalSessionId: 'aaaaaaaa-bbbb-cccc-dddd-888888888888' });
@@ -1384,6 +1385,7 @@ describe('importSnapshot — loop round-trip', () => {
 
     const bodies = calls.filter((c) => c.url.includes('/api/terminals') && c.init?.method === 'POST').map((c) => JSON.parse(String(c.init!.body)));
     expect(bodies.map((b) => b.alertLevel)).toEqual(['quiet', undefined, undefined]);
+    expect(bodies.map((b) => b.cardEffectOff)).toEqual([true, undefined, undefined]);
   });
 
   it('round-trips the Automation mark: what a snapshot saved is what the restore POSTs', async () => {

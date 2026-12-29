@@ -248,8 +248,13 @@ export type ReadState = Readonly<Record<string, number>>;
 const READ_KEY = 'aasc.inboxRead';
 const MAX_READ_ENTRIES = 500;
 
-export function unreadCount(items: readonly InboxItem[], read: ReadState): number {
-  return items.filter((item) => read[item.id] === undefined).length;
+/** Not read on this phone; a finished turn also only while nobody has looked at it on any device (`unseen`, Dec 29 2026). */
+export function isUnreadItem(item: InboxItem, read: ReadState, unseen: ReadonlySet<string>): boolean {
+  return read[item.id] === undefined && (item.kind !== 'finished' || unseen.has(item.sessionId ?? ''));
+}
+
+export function unreadCount(items: readonly InboxItem[], read: ReadState, unseen: ReadonlySet<string>): number {
+  return items.filter((item) => isUnreadItem(item, read, unseen)).length;
 }
 
 /** `read` with `ids` marked at `now`, the oldest entries dropped past the cap. */

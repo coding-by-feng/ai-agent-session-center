@@ -63,7 +63,9 @@ import {
 } from '@/lib/remoteControlName';
 import { commandForMode } from '@/lib/launchPermission';
 import { PLAIN_START, isPlainStart, startFields, startProblem } from '@/lib/phoneStart';
+import { extraStartModes } from '@/lib/extraStartModes';
 import { RUN_MODES, SWITCHABLE_MODES, type RunModeId } from '@/lib/runMode';
+import { useT } from '@/stores/languageStore';
 import { requireFullControl } from '@/stores/fullControlStore';
 import styles from '@/styles/modules/Modal.module.css';
 
@@ -218,6 +220,12 @@ export default function NewSessionModal() {
 
   const isClaudeCommand = command.trim().toLowerCase().startsWith('claude');
   const claudeModels = useClaudeModels(activeModal === 'new-session' && isClaudeCommand);
+  // OpenCode's and Antigravity's own modes, from a phone (on a computer they are part of the command).
+  const t = useT();
+  const extraModes = phoneApp ? extraStartModes(command) : [];
+  const extraMode = extraModes.find((m) => m.id === runMode);
+  const needsFullControl = extraMode ? extraMode.fullControl : isClaudeCommand && runMode === 'bypassPermissions';
+  const runModeNote = extraMode?.fullControl && extraMode.id === 'auto' ? t('startMode.approvesItself') : modeNote(runMode);
   const isCodexCommand = /^(?:\S*\/)?codex(?:\s|$)/i.test(command.trim());
   const apiKeyEnvName = isCodexCommand
     ? 'OPENAI_API_KEY'
@@ -284,11 +292,17 @@ export default function NewSessionModal() {
   // A command of one's own, or a tmux session that is opened, has no agent settings.
   const agentChosen = phoneStart.ownCommand.trim() === '' && phoneStart.tmux !== 'attach';
 
+  /** Another agent starts in Default: the same name can mean more there (Claude's Auto asks, OpenCode's doesn't). */
+  function chooseCli(cli: string) {
+    if (cli !== command) setRunMode('default');
+    setCommand(cli);
+  }
+
   async function handleSubmit(newFolderConfirmed = false) {
     // Mark all required fields as touched so validation errors show
     setTouched({ workingDir: true, command: true });
     if (submitting || !formValid || phoneProblem) return;
-    if (phoneApp && (!isPlainStart(phoneStart) || runMode === 'bypassPermissions') && !(await requireFullControl('Start this session'))) return;
+    if (phoneApp && (!isPlainStart(phoneStart) || (agentChosen && needsFullControl)) && !(await requireFullControl('Start this session'))) return;
     // A phone asks before it starts where no agent has worked (AASC-54).
     if (phoneApp && !newFolderConfirmed && !phoneStart.ssh && !isKnownFolder(workingDir, usedFolders, macHome)) {
       setConfirmDir(workingDir.trim());
@@ -302,7 +316,7 @@ export default function NewSessionModal() {
       workingDir: workingDir || '~',
       // A phone names the mode and its Mac writes the line; the Lite Client sends the line itself.
       command: (IS_LITE_CLIENT && isClaudeCommand && runMode !== 'default' && runMode !== 'bypassPermissions' ? commandForMode('claude', runMode) : command) || undefined,
-      permissionMode: (phoneApp && agentChosen && isClaudeCommand && runMode !== 'default' && runMode) || undefined,
+      permissionMode: (phoneApp && agentChosen && (isClaudeCommand || extraMode) && runMode !== 'default' && runMode) || undefined,
       apiKey: (!phoneApp && !IS_LITE_CLIENT && apiKey) || undefined,
       sessionTitle: sessionTitle || undefined,
       effortLevel: agentChosen && isClaudeCommand ? effortLevel || undefined : undefined,
@@ -413,7 +427,7 @@ export default function NewSessionModal() {
             <span className={styles.phoneFieldLabel} id="new-session-cli">CLI</span>
             <div className={styles.cliChoice} role="group" aria-labelledby="new-session-cli">
               {launchers.map(({ command: cli, label, Icon }) => (
-                <Button key={cli} pressed={command === cli} icon={<Icon size={16} />} onClick={() => setCommand(cli)}>
+                <Button key={cli} pressed={command === cli} icon={<Icon size={16} />} onClick={() => chooseCli(cli)}>
                   {label}
                 </Button>
               ))}
@@ -442,15 +456,15 @@ export default function NewSessionModal() {
           </Suspense>
         )}
 
-        {/* Claude's run mode; elsewhere it is part of the command. */}
-        {(phoneApp || IS_LITE_CLIENT) && isClaudeCommand && agentChosen && (
+        {/* Claude's run mode, or OpenCode's or Antigravity's from a phone; elsewhere it is part of the command. */}
+        {(((phoneApp || IS_LITE_CLIENT) && isClaudeCommand) || extraModes.length > 0) && agentChosen && (
           <div className={styles.sshField}>
-            <label>Run mode <span className={styles.sshFieldHint}>({modeNote(runMode)})</span></label>
+            <label>Run mode <span className={styles.sshFieldHint}>({runModeNote})</span></label>
             <Select
               inDialog
               value={runMode}
               onChange={(value) => setRunMode(value as RunModeId)}
-              options={phoneApp ? PHONE_START_MODES : START_MODES}
+              options={extraModes.length > 0 ? extraModes.map((m) => ({ value: m.id, label: m.label })) : phoneApp ? PHONE_START_MODES : START_MODES}
               title="Run mode"
             />
           </div>

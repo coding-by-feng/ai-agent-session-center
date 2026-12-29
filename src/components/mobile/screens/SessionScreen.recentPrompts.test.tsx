@@ -140,3 +140,12 @@ describe('a plain shell', () => {
     expect(t).not.toHaveAccessibleDescription(/hold/i);
   });
 });
+
+// Dec 29 2026: no hold for these before, though the Sessions list showed their prompts.
+it('an OpenCode session opens its recent prompts too', async () => {
+  useSessionStore.setState({ sessions: new Map([['s1', { ...claude, cliSource: 'opencode' } as Session]]) });
+  show();
+  const sheet = await hold();
+  fireEvent.click(within(sheet).getByText('All prompts'));
+  expect(stack().at(-1)).toBe('/sessions/s1/prompts');
+});

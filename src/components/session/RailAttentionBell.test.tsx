@@ -9,6 +9,7 @@ import { useAttentionStore } from '@/stores/attentionStore';
 import { useAlertConfigStore } from '@/stores/alertConfigStore';
 import { DEFAULT_ALERT_CONFIG } from '@/lib/attention';
 import type { Session } from '@/types';
+import type { NotificationRecord } from '@/types/notification';
 
 const sound = vi.hoisted(() => ({ play: vi.fn(), playLoud: vi.fn() }));
 vi.mock('@/lib/soundEngine', () => ({ soundEngine: sound }));
@@ -17,6 +18,11 @@ import RailAttentionBell from './RailAttentionBell';
 
 const mk = (sessionId: string, over: Partial<Session> = {}): Session =>
   ({ sessionId, status: 'working', title: `Title ${sessionId}`, projectName: 'proj', lastActivityAt: 1, ...over }) as Session;
+
+const finish = (sessionId: string): NotificationRecord => ({
+  id: sessionId, key: `local|${sessionId}:finished`, kind: 'finished', sessionId, computerId: null, computer: null, title: sessionId, detail: '',
+  raisedAt: 1, endedAt: null, end: null, endedBy: null, dismissedAt: null, dismissedBy: null, alertId: null,
+});
 
 function renderBell(path = '/queue') {
   return render(
@@ -35,7 +41,7 @@ beforeEach(() => {
   useSessionStore.setState({ sessions: new Map(), selectedSessionId: null });
   useRoomStore.setState({ rooms: [] });
   useAlertConfigStore.setState({ config: DEFAULT_ALERT_CONFIG });
-  useAttentionStore.setState({ alerts: [], hidden: new Set(), seenAt: new Map(), hint: null });
+  useAttentionStore.setState({ alerts: [], records: [], hidden: new Set(), seenAt: new Map(), hint: null });
   sound.play.mockClear();
   sound.playLoud.mockClear();
 });
@@ -72,6 +78,19 @@ describe('RailAttentionBell', () => {
     expect(sound.play).not.toHaveBeenCalled();
     expect(sound.playLoud).not.toHaveBeenCalled();
     expect(useAttentionStore.getState().hint).toBeNull();
+  });
+
+  it('lists finished sessions apart: a green dot, not in the count; Clear all closes them for every device', () => {
+    useSessionStore.setState({ sessions: new Map([['s1', mk('s1', { status: 'waiting', responseLog: [{ text: 'All tests pass', timestamp: 1 }] })], ['s2', mk('s2', { status: 'approval' })]]) });
+    useAttentionStore.setState({ records: [finish('s1')] });
+    renderBell();
+    fireEvent.click(screen.getByRole('button', { name: /^1 waiting on you/ }));
+    const list = screen.getByRole('dialog');
+    expect(within(list).getByText('All tests pass')).toBeInTheDocument();
+    fireEvent.click(within(list).getByRole('button', { name: 'Clear all' }));
+    expect(within(list).queryByText('All tests pass')).toBeNull();
+    const sent = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith('/notifications/dismiss'));
+    expect(JSON.parse(String(sent![1]!.body))).toEqual({ keys: ['local|s1:finished'] });
   });
 
   it('renders nothing outside the app’s router', () => {

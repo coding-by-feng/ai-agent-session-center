@@ -38,10 +38,10 @@ vi.mock('../server/config.js', () => ({
 vi.mock('../server/logger.js', () => ({ default: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
 import { resolveOriginCli, spawnFloatingSession } from '../server/floatingSessionSpawner.js';
-import { getSession } from '../server/sessionStore.js';
-import { createTerminal } from '../server/sshManager.js';
+import { createTerminalSession, getSession } from '../server/sessionStore.js';
+import { createTerminal, writeWhenReady } from '../server/sshManager.js';
 import { applyClaudeLaunchFlags } from '../server/config.js';
-import { readCodexLastAssistant } from '../server/extractPreviousAnswer.js';
+import { readClaudeLastAssistant, readCodexLastAssistant } from '../server/extractPreviousAnswer.js';
 
 type Origin = Parameters<typeof resolveOriginCli>[0];
 const origin = (o: Partial<Origin>): Origin => o as Origin;
@@ -223,5 +223,85 @@ describe('spawnFloatingSession — a Codex origin', () => {
     });
     expect(readCodexLastAssistant).toHaveBeenCalledWith('/tmp/rollout-x.jsonl');
     expect(String(vi.mocked(applyClaudeLaunchFlags).mock.calls[0][0])).toContain('The build passed.');
+  });
+});
+
+// Dec 29 2026: a popup on an OpenCode or Antigravity session opened Claude Code (or nothing, where Claude isn't installed).
+describe('spawnFloatingSession — an OpenCode or Antigravity origin', () => {
+  const extra = (fields: Record<string, unknown> = {}) => ({
+    sessionId: 'ses_0123456789abcdef', cliSource: 'opencode', startupCommand: 'opencode --standalone --auto',
+    projectPath: '/tmp/proj', model: 'claude-sonnet-5-6', effortLevel: 'high',
+    promptHistory: [{ text: 'earlier', timestamp: 1 }], responseLog: [], ...fields,
+  });
+  const agy = (fields: Record<string, unknown> = {}) => extra({
+    sessionId: '01a1864e-3a18-4f32-81b5-974678409dc2', cliSource: 'antigravity', startupCommand: 'agy --dangerously-skip-permissions', ...fields,
+  });
+  const ask = { mode: 'custom' as const, customPrompt: 'what’s this', selection: "it's x", nativeLanguage: 'en', learningLanguage: 'en' };
+  const typed = () => String(vi.mocked(writeWhenReady).mock.calls.at(-1)?.[1]);
+
+  beforeEach(() => {
+    vi.mocked(getSession).mockReset();
+    vi.mocked(createTerminal).mockReset().mockResolvedValue('term-fake-3');
+    vi.mocked(createTerminalSession).mockReset();
+    vi.mocked(writeWhenReady).mockReset();
+    vi.mocked(readClaudeLastAssistant).mockReset();
+  });
+
+  it('names the agent the session runs', () => {
+    expect(resolveOriginCli(origin({ cliSource: 'opencode', model: 'claude-sonnet-5-6' }))).toBe('opencode');
+    expect(resolveOriginCli(origin({ startupCommand: 'agy --mode plan' }))).toBe('antigravity');
+  });
+
+  it('starts OpenCode itself with the prompt, on its own server so its hooks reach the card', async () => {
+    vi.mocked(getSession).mockReturnValue(extra() as never);
+    await spawnFloatingSession({ ...ask, originSessionId: 'o' });
+    expect(typed()).toMatch(/^opencode --standalone --prompt '/);
+    expect(typed()).toContain(`it'"'"'s x`);
+    // Nothing of the session's own rights is carried over: the popup starts in OpenCode's default mode.
+    expect(typed()).not.toContain('--auto');
+    expect(vi.mocked(createTerminalSession).mock.calls[0][1]).toMatchObject({ command: expect.stringMatching(/^opencode /), isFloating: true });
+  });
+
+  it('keeps OpenCode on its own server when the selection itself names a server flag', async () => {
+    vi.mocked(getSession).mockReturnValue(extra() as never);
+    await spawnFloatingSession({ ...ask, selection: 'run it with --server http://x', originSessionId: 'o' });
+    expect(typed()).toMatch(/^opencode --standalone --prompt '/);
+  });
+
+  it('starts Antigravity itself, in its own screen and not in its print mode', async () => {
+    vi.mocked(getSession).mockReturnValue(agy() as never);
+    await spawnFloatingSession({ ...ask, originSessionId: 'o' });
+    expect(typed()).toMatch(/^agy --prompt-interactive '/);
+    expect(typed()).not.toContain('--dangerously-skip-permissions');
+  });
+
+  it('does not put the session’s model on a popup that starts on the agent’s own default', async () => {
+    vi.mocked(getSession).mockReturnValue(extra() as never);
+    await spawnFloatingSession({ ...ask, originSessionId: 'o', model: 'opus', effortLevel: 'max' });
+    const config = vi.mocked(createTerminalSession).mock.calls[0][1] as { model?: string; effortLevel?: string };
+    expect(config.model).toBeUndefined();
+    expect(config.effortLevel).toBeUndefined();
+  });
+
+  it('translates the last answer the card kept, never one from a Claude transcript', async () => {
+    vi.mocked(readClaudeLastAssistant).mockReturnValue('another session’s words');
+    vi.mocked(getSession).mockReturnValue(extra({ responseLog: [{ text: 'first', timestamp: 1 }, { text: 'The build passed.', timestamp: 2 }] }) as never);
+    await spawnFloatingSession({ ...ask, mode: 'translate-answer', selection: '', originSessionId: 'o' });
+    expect(typed()).toContain('The build passed.');
+    expect(typed()).not.toContain('another session');
+    expect(typed()).not.toContain('cut off');
+  });
+
+  it('says so in the prompt when the card kept only the start of a long answer', async () => {
+    vi.mocked(getSession).mockReturnValue(agy({ responseLog: [{ text: 'x'.repeat(2000), timestamp: 2 }] }) as never);
+    await spawnFloatingSession({ ...ask, mode: 'translate-answer', selection: '', originSessionId: 'o' });
+    expect(typed()).toContain('cut off');
+  });
+
+  it('with no answer yet, says that and starts nothing', async () => {
+    vi.mocked(getSession).mockReturnValue(extra() as never);
+    await expect(spawnFloatingSession({ ...ask, mode: 'translate-answer', selection: '', originSessionId: 'o' }))
+      .rejects.toThrow('OpenCode');
+    expect(createTerminal).not.toHaveBeenCalled();
   });
 });

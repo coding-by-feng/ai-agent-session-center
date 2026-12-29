@@ -15,6 +15,9 @@ import { isActiveStatus } from '@/lib/activeNow';
 import { SESSION_SEARCH_FOCUS_EVENT, stripSessionOrder } from '@/lib/sessionStrip';
 import SearchInput from '@/components/ui/SearchInput';
 import { useCompletionAttention, useSessionStrip } from '@/hooks/useSessionStrip';
+import { useFinishedCleared } from '@/hooks/useFinishedSeen';
+import { unseenFinishIds } from '@/lib/attentionInbox';
+import { useAttentionStore } from '@/stores/attentionStore';
 import { IS_LITE } from '@/lib/edition';
 import RailAttentionBell from './RailAttentionBell';
 import RailCallsButton from '@/components/voice/RailCallsButton';
@@ -88,7 +91,18 @@ export default function SessionSwitcher({
 }: Props) {
   // Sessions that finished work (transitioned to "waiting") but haven't been viewed
   const t = useT();
-  const [attentionIds, acknowledgeAttention] = useCompletionAttention(sessions, currentSession.sessionId);
+  const [finishedHere, acknowledgeAttention] = useCompletionAttention(sessions, currentSession.sessionId);
+  // And those the Mac's record says nobody has looked at (Dec 29 2026): the bell's Finished list and the cards agree,
+  // also after a reload, when this window saw none of them finish.
+  const records = useAttentionStore((s) => s.records);
+  const attentionIds = useMemo(() => {
+    const ids = new Set([...finishedHere, ...unseenFinishIds(records)]);
+    ids.delete(currentSession.sessionId);
+    return ids;
+  }, [finishedHere, records, currentSession.sessionId]);
+
+  // Seen or cleared on another device, or from the bell: its ✓ goes here too.
+  useFinishedCleared(null, acknowledgeAttention);
 
   const handleSwitch = useCallback((id: string) => {
     // The current session is listed too. Re-selecting it would record it as
@@ -286,7 +300,7 @@ export default function SessionSwitcher({
   if (isRailCollapsed) {
     const activeCount = activeSessionIds.size;
     return (
-      <div className={`${styles.switcherBar} ${styles.switcherBarVertical} ${styles.switcherBarCollapsed}`}>
+      <div className={`${styles.switcherBar} ${styles.switcherBarVertical} ${styles.switcherBarCollapsed}`} data-session-list="rail">
         <IconButton size="sm" label="Expand session panel" tooltipPlacement="right" onClick={toggleNavRailCollapsed}>
           <ExpandRailIcon />
         </IconButton>
@@ -384,7 +398,7 @@ export default function SessionSwitcher({
 
       {/* ── Session tab strip ── (hidden when the panel is maximized) */}
       {!maximized && (filteredSessions.length > 0 || remoteFrames.length > 0 || aloneId !== null) && (
-        <div className={`${styles.sessionTabStrip}${isVertical && cardsInRail ? ` ${styles.railCards}` : ''}${drag.rooms.draggingId || drag.pinned.draggingId ? ` ${styles.roomDragActive}` : ''}`}>
+        <div data-session-list="rail" className={`${styles.sessionTabStrip}${isVertical && cardsInRail ? ` ${styles.railCards}` : ''}${drag.rooms.draggingId || drag.pinned.draggingId ? ` ${styles.roomDragActive}` : ''}`}>
           {!isVertical && stripSearchBox}
           {searching && matchCount === 0 && (aloneId !== null || remoteFrames.length === 0) && (
             <p className={styles.stripSearchEmpty}>

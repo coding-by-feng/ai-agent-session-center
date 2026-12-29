@@ -167,3 +167,21 @@ it('shows the Mac’s refusal (a session not shared with this phone) and opens n
   expect(useFloatingSessionsStore.getState().floats).toEqual([]);
   expect(onClose).not.toHaveBeenCalled();
 });
+
+describe('an OpenCode or Antigravity session (Dec 29 2026)', () => {
+  it('says which agent opens and that it starts without the conversation, and sends it no Claude model', async () => {
+    useSessionStore.setState({ sessions: new Map([['root', session({ cliSource: 'opencode', model: 'claude-sonnet-5-6' })]]) });
+    useSettingsStore.setState({ selectionSpawnModel: 'opus', selectionSpawnEffort: 'max' });
+    sheet(SOURCES.terminal);
+    expect(screen.getByText('Opens a new OpenCode session, without this conversation.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'To English' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(lastBody().model).toBeUndefined();
+    expect(lastBody().effortLevel).toBeUndefined();
+  });
+
+  it('says nothing of the kind for Claude Code, whose popup forks the conversation', () => {
+    sheet(SOURCES.terminal);
+    expect(screen.queryByText(/Opens a new/)).toBeNull();
+  });
+});

@@ -1,6 +1,6 @@
 // sessionSleep.ts — put idle sessions to sleep to free memory (Oct 28 2026, by request).
 //
-// Each idle Claude/Codex CLI holds ~250–310 MB (plus its MCP servers) while doing nothing; a restored
+// OpenCode and Antigravity sessions sleep too since Dec 29 2026. Each idle Claude/Codex CLI holds ~250–310 MB (plus its MCP servers) while doing nothing; a restored
 // workspace of 30+ cards kept ~10 GB resident. With the setting on (Settings → ADVANCED, OFF by default),
 // a session that has been quiet for `idleMinutes` has its terminal closed, so its CLI and MCP tree exit. The
 // card stays, marked `asleepAt`, and reads as ended: nothing can be sent to it. Opening it (or RESUME)
@@ -25,6 +25,8 @@ import log from './logger.js';
 import { isLocalRequest } from './requestLocality.js';
 // Minutes a person may pick (0 is off): one list with the dropdown.
 import { SLEEP_CHOICES } from '../src/lib/sessionSleepChoices.js';
+import { agentKindOfCommand, extraAgentResumeLine } from '../src/lib/agentKinds.js';
+import { toolCallInFlight } from './approvalDetector.js';
 import { asksInTerminal } from '../src/lib/terminalQuestion.js';
 import type { Session } from '../src/types/session.js';
 
@@ -95,7 +97,7 @@ type SleepSession = Pick<
   Session,
   'sessionId' | 'status' | 'terminalId' | 'pinned' | 'central' | 'handsOff' | 'backgroundTaskCount'
   | 'pendingRequest' | 'terminalQuestion' | 'lastActivityAt' | 'asleepAt' | 'startupCommand' | 'sshConfig' | 'isFloating' | 'isFork'
->;
+> & Partial<Pick<Session, 'events'>>;
 
 /** The CLI word a launch line starts with (after any `VAR=value` prefixes). */
 function commandWord(line: string | undefined): string {
@@ -118,10 +120,19 @@ export function sleepRefusal(s: SleepSession, ctx: SleepContext): string | null 
   if (s.isFloating || s.isFork) return 'floating';
   if ((s.backgroundTaskCount ?? 0) > 0) return 'background-shells';
   if (s.pendingRequest || asksInTerminal(s)) return 'asking';
-  // Only a CLI session `--resume` can bring back: a real session id, a claude/codex launch, this Mac.
-  if (!UUID_RE.test(s.sessionId)) return 'not-resumable';
-  const word = commandWord(s.startupCommand || s.sshConfig?.command);
-  if (word !== 'claude' && word !== 'codex') return 'not-resumable';
+  // Only a CLI session a Resume can bring back: a real session id, a launch line of its agent's, this Mac.
+  const line = s.startupCommand || s.sshConfig?.command;
+  const kind = agentKindOfCommand(line);
+  if (kind === 'opencode' || kind === 'antigravity') {
+    // The line a wake types reopens the conversation only by an id that agent issues (buildResumeCommand).
+    if (extraAgentResumeLine(kind, s.sessionId, line) === null) return 'not-resumable';
+    // Their dialogs leave no pendingRequest, and an unanswered one decays to idle: the open call still shows it.
+    if (toolCallInFlight(s.events ?? [])) return 'asking';
+  } else {
+    if (!UUID_RE.test(s.sessionId)) return 'not-resumable';
+    const word = commandWord(line);
+    if (word !== 'claude' && word !== 'codex') return 'not-resumable';
+  }
   const host = s.sshConfig?.host;
   if (host && !LOCAL_HOSTS.has(host)) return 'remote';
   const quietSince = Math.max(s.lastActivityAt ?? 0, ctx.lastOutputAt(s.terminalId) ?? 0);

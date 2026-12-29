@@ -1,6 +1,6 @@
 /**
  * AlertLevelSettings — Settings ▸ Sound ▸ Alert levels (Nov 25 2026, lib/attention.ts): what each of the five levels
- * does (sound, notification, phone push, glowing card, repeat) and the default level for sessions and rooms with none
+ * does (sound, notification, phone push, card effect, repeat) and the default level for sessions and rooms with none
  * of their own. The table lives on the server (`/api/alert-levels`, alertConfigStore), so the push and every window
  * follow it. Silent is fixed: all off. Full only. Only the Mac changes it (the PUT answers this machine alone): another
  * device, or one the server hasn't placed yet, sees it to read.
@@ -19,6 +19,7 @@ import {
   type AlertLevelOutputs,
   type AlertNotify,
   type AlertSound,
+  type CardEffect,
 } from '@/lib/attention';
 import NativeSelect, { type NativeSelectOption } from '@/components/ui/NativeSelect';
 import Button from '@/components/ui/Button';
@@ -37,6 +38,12 @@ const NOTIFY_OPTIONS: readonly NativeSelectOption<AlertNotify>[] = [
   { value: 'none', label: 'Off' },
   { value: 'proceed', label: 'Proceed asks' },
   { value: 'all', label: 'Every moment' },
+];
+
+const CARD_OPTIONS: readonly NativeSelectOption<CardEffect>[] = [
+  { value: 'off', label: 'Off' },
+  { value: 'shake', label: 'Shake' },
+  { value: 'robot', label: 'Shake + robot' },
 ];
 
 const repeatLabel = (min: number) => (min === 0 ? 'Off' : `${min} min`);
@@ -117,8 +124,8 @@ export default function AlertLevelSettings() {
   );
 
   const setOutput = useCallback(
-    <K extends keyof AlertLevelOutputs>(level: AlertLevel, key: K, value: AlertLevelOutputs[K]) => {
-      void commit({ ...config, levels: { ...config.levels, [level]: { ...config.levels[level], [key]: value } } });
+    (level: AlertLevel, patch: Partial<AlertLevelOutputs>) => {
+      void commit({ ...config, levels: { ...config.levels, [level]: { ...config.levels[level], ...patch } } });
     },
     [commit, config],
   );
@@ -157,7 +164,7 @@ export default function AlertLevelSettings() {
               <th scope="col">Sound</th>
               <th scope="col">Notification</th>
               <th scope="col">Phone push</th>
-              <th scope="col">Glow</th>
+              <th scope="col">Card effect</th>
               <th scope="col">Repeat</th>
             </tr>
           </thead>
@@ -179,7 +186,7 @@ export default function AlertLevelSettings() {
                       <td className={styles.fixedCell}>{optionLabel(SOUND_OPTIONS, out.sound)}</td>
                       <td className={styles.fixedCell}>{optionLabel(NOTIFY_OPTIONS, out.notify)}</td>
                       <td className={styles.fixedCell}>{onOff(out.push)}</td>
-                      <td className={styles.fixedCell}>{onOff(out.glow)}</td>
+                      <td className={styles.fixedCell}>{optionLabel(CARD_OPTIONS, out.card)}</td>
                       <td className={styles.fixedCell}>{repeatLabel(out.repeatMin)}</td>
                     </>
                   ) : (
@@ -190,7 +197,7 @@ export default function AlertLevelSettings() {
                           className={styles.cellSelect}
                           value={out.sound}
                           options={SOUND_OPTIONS}
-                          onChange={(v) => setOutput(level, 'sound', v)}
+                          onChange={(v) => setOutput(level, { sound: v })}
                         />
                       </td>
                       <td>
@@ -199,14 +206,20 @@ export default function AlertLevelSettings() {
                           className={styles.cellSelect}
                           value={out.notify}
                           options={NOTIFY_OPTIONS}
-                          onChange={(v) => setOutput(level, 'notify', v)}
+                          onChange={(v) => setOutput(level, { notify: v })}
                         />
                       </td>
                       <td>
-                        <SwitchCell label={`${name}: phone push`} checked={out.push} onChange={(v) => setOutput(level, 'push', v)} />
+                        <SwitchCell label={`${name}: phone push`} checked={out.push} onChange={(v) => setOutput(level, { push: v })} />
                       </td>
                       <td>
-                        <SwitchCell label={`${name}: glowing card`} checked={out.glow} onChange={(v) => setOutput(level, 'glow', v)} />
+                        <NativeSelect
+                          aria-label={`${name}: card effect`}
+                          className={styles.cellSelect}
+                          value={out.card}
+                          options={CARD_OPTIONS}
+                          onChange={(card) => setOutput(level, { card, glow: card !== 'off' })}
+                        />
                       </td>
                       <td>
                         <NativeSelect
@@ -214,7 +227,7 @@ export default function AlertLevelSettings() {
                           className={styles.cellSelect}
                           value={String(out.repeatMin)}
                           options={repeatOptions(out.repeatMin)}
-                          onChange={(v) => setOutput(level, 'repeatMin', Number(v))}
+                          onChange={(v) => setOutput(level, { repeatMin: Number(v) })}
                         />
                       </td>
                     </>

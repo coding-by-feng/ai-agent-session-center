@@ -6,14 +6,11 @@
  * Since Dec 21 2026 the list also has a History tab and lists paired computers' shared sessions.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
-import { useSessionStore } from '@/stores/sessionStore';
-import { useUiStore } from '@/stores/uiStore';
 import { useAttentionStore } from '@/stores/attentionStore';
 import { useAttentionInbox } from '@/hooks/useAttentionInbox';
-import { HINT_SHOW_MS, type WaitItem } from '@/lib/attentionInbox';
-import { AttentionHint, AttentionList } from './AttentionPanels';
-import { showRemoteSession } from '@/components/session/showRemoteSession';
+import { bellLabel, useOpenFromBell } from '@/hooks/useBellList';
+import { HINT_SHOW_MS, type FinishedItem, type WaitItem } from '@/lib/attentionInbox';
+import { AttentionHint, AttentionList, BellCount } from './AttentionPanels';
 import headerStyles from '@/styles/modules/Header.module.css';
 import styles from '@/styles/modules/AttentionBell.module.css';
 
@@ -27,12 +24,13 @@ function BellIcon() {
 }
 
 export default function AttentionBell() {
-  const { items, count } = useAttentionInbox();
+  const { visible: items, finished } = useAttentionInbox();
+  const count = items.length;
   const hint = useAttentionStore((s) => s.hint);
   const [open, setOpen] = useState(false);
   const [held, setHeld] = useState(false);
   const bellRef = useRef<HTMLButtonElement>(null);
-  const navigate = useNavigate();
+  const openSession = useOpenFromBell();
 
   // A hint shows HINT_SHOW_MS from when it was last shown or merged into; hovering holds it.
   useEffect(() => {
@@ -42,18 +40,12 @@ export default function AttentionBell() {
     return () => clearTimeout(t);
   }, [hint, held]);
 
-  const openItem = useCallback((item: WaitItem) => {
-    // A paired computer's session opens in this window's remote panel (or that computer's own window).
-    if (item.computerId) showRemoteSession(item.computerId, item.computer ?? 'Another computer', item.sessionId);
-    else {
-      useSessionStore.getState().selectSession(item.sessionId);
-      useUiStore.getState().restoreDetailPanel();
-    }
-    navigate('/');
+  const openItem = useCallback((item: WaitItem | FinishedItem) => {
+    openSession(item);
     setOpen(false);
     setHeld(false);
     useAttentionStore.getState().clearHint();
-  }, [navigate]);
+  }, [openSession]);
 
   const dismiss = useCallback((item: WaitItem) => useAttentionStore.getState().dismiss(item), []);
 
@@ -67,7 +59,7 @@ export default function AttentionBell() {
     useAttentionStore.getState().clearHint();
   }, []);
 
-  const label = count === 0 ? 'Nothing waiting on you' : `${count} waiting on you`;
+  const label = bellLabel(count, finished.length);
 
   return (
     <>
@@ -82,13 +74,9 @@ export default function AttentionBell() {
         title={label}
       >
         <BellIcon />
-        {count > 0 && (
-          <span className={styles.count} data-testid="attention-count" aria-hidden="true">
-            {count > 99 ? '99+' : count}
-          </span>
-        )}
+        <BellCount waiting={count} finished={finished.length} />
       </button>
-      {open && <AttentionList anchor={bellRef} items={items} onOpen={openItem} onDismiss={dismiss} onClose={close} />}
+      {open && <AttentionList anchor={bellRef} items={items} finished={finished} onOpen={openItem} onDismiss={dismiss} onClose={close} />}
       {!open && hint && (
         <AttentionHint
           anchor={bellRef}

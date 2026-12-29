@@ -28,7 +28,10 @@ import { useSessionStore } from '@/stores/sessionStore';
 import { createLog } from '@/lib/translationLog';
 import { openFloatWindow, preopenTerminalPopup } from '@/lib/popoutTerminalWindow';
 import { showToast } from '@/components/ui/ToastContainer';
-import { detectCli } from '@/lib/cliDetect';
+import { detectAgentKind } from '@/lib/cliDetect';
+import { agentKindInfo } from '@/lib/agentKinds';
+import { popupModelFor, popupStartsFresh } from '@/lib/floatingSpawn';
+import { useT } from '@/stores/languageStore';
 import { EFFORT_LEVELS } from '@/lib/remoteControlName';
 import { useClaudeModels } from '@/lib/claudeModels';
 import type { ExtractedSelection } from '@/lib/selectionExtractors';
@@ -157,13 +160,15 @@ export default function SelectionPopup({
   const [pendingExplain, setPendingExplain] = useState<SpawnMode | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
-  // Which CLI the origin runs — drives the quick-settings row (Claude gets
-  // Model + Effort, Codex gets Model only) and AutocompleteTextarea's `/`
+  // Which agent the origin runs — drives the quick-settings row (Claude gets
+  // Model + Effort, Codex gets Model only, OpenCode and Antigravity a line
+  // saying what opens) and AutocompleteTextarea's `/`
   // vs `$` behavior. Same precedence as the server's resolveOriginCli.
   const origin = sessions.get(originSessionId);
-  const cli = origin ? (detectCli(origin) ?? 'claude') : 'claude';
+  const cli = (origin && detectAgentKind(origin)) ?? 'claude';
+  const t = useT();
 
-  const claudeModels = useClaudeModels(cli !== 'codex');
+  const claudeModels = useClaudeModels(cli === 'claude');
   const [codexModels, setCodexModels] = useState<CodexModelOption[]>([]);
   const [codexModelStatus, setCodexModelStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
 
@@ -248,9 +253,7 @@ export default function SelectionPopup({
           inheritContext,
           // Quick-settings override — blank/absent inherits the origin
           // session's own model/effort (spawnFloatingSession's default).
-          // Codex has no effort concept, so effortLevel never applies to it.
-          model: (cli === 'codex' ? spawnCodexModel : spawnModel) || undefined,
-          effortLevel: cli === 'claude' ? (spawnEffort || undefined) : undefined,
+          ...popupModelFor(cli, { model: spawnModel, codexModel: spawnCodexModel, effort: spawnEffort }),
         }),
       });
       const data = await resp.json();
@@ -467,7 +470,9 @@ export default function SelectionPopup({
           behavior. Hidden during the attach-file confirm, like the custom row. */}
       {!pendingExplain && (
         <div className={styles.quickSettingsRow}>
-          {cli === 'codex' ? (
+          {popupStartsFresh(cli) ? (
+            <p className={styles.startsFresh}>{t('popup.startsFresh', { agent: agentKindInfo(cli).label })}</p>
+          ) : cli === 'codex' ? (
             codexModelStatus === 'ready' ? (
               <Select
                 value={spawnCodexModel}

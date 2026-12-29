@@ -59,6 +59,8 @@ interface SessionState {
    * 2026). Optimistic, then `PUT /api/sessions/:id/alert-level`; the server's `session_update` settles it.
    */
   setAlertLevel: (sessionId: string, level: AlertLevel | null) => void;
+  /** Let the session's card shake and glow as its level says, or keep it still. */
+  setCardEffect: (sessionId: string, on: boolean) => void;
   /**
    * Set Alert to `alerted` on several sessions at once (the room frame header's Alert, `roomAlert.ts`). Optimistic, one
    * store update, then the same `PUT /api/sessions/:id/alerted` per session as `toggleAlert`.
@@ -295,6 +297,20 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ level }),
+      }).catch(() => { /* ignore network errors: the next session_update says what the server has */ });
+      return { sessions: next };
+    }),
+
+  setCardEffect: (sessionId, on) =>
+    set((state) => {
+      const session = state.sessions.get(sessionId);
+      if (!session) return state;
+      const next = new Map(state.sessions);
+      next.set(sessionId, { ...session, cardEffectOff: on ? undefined : true });
+      fetch(`/api/sessions/${encodeURIComponent(sessionId)}/alert-level`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cardEffect: on }),
       }).catch(() => { /* ignore network errors: the next session_update says what the server has */ });
       return { sessions: next };
     }),

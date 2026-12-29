@@ -30,7 +30,7 @@ export function callMarkOf(call: DesktopCall, outputs: AlertLevelOutputs | null)
     const shown = outputs?.hint !== false;
     return {
       tone: shown ? 'waiting' : 'plain',
-      flash: shown && outputs?.glow === true,
+      flash: shown && outputs?.card === 'robot',
       label: `Call: ${WAITING_WORDS[call.waiting]}. Click to go to the call.`,
     };
   }

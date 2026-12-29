@@ -25,6 +25,7 @@ import { useAlertNotifications } from '@/hooks/useAlertNotifications';
 import { useAgendaToggle } from '@/hooks/useAgendaToggle';
 import { useFirstRunGuideTracking } from '@/hooks/useFirstRunGuideTracking';
 import { useUrgentRepeat } from '@/hooks/useUrgentRepeat';
+import CardEffects from '@/components/session/CardEffects';
 import { useAlertConfigSync } from '@/hooks/useAlertConfigSync';
 import { useAuth } from '@/hooks/useAuth';
 import { startNotesSync } from '@/stores/skillNotesStore';
@@ -197,6 +198,7 @@ function AppLayout() {
       <ShortcutsPanel />
       <ShortcutSettingsModal />
       {!IS_LITE && <GlobalSearchModal />}
+      {!IS_LITE && <CardEffects />}
       <SessionSwitchOverlay />
       <SessionJumpOverlay />
       <FloatingTerminalRoot />

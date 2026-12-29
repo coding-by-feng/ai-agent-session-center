@@ -20,8 +20,9 @@ function str(val: unknown): string {
   if (Array.isArray(val)) return String(val[0] ?? '');
   return val != null ? String(val) : '';
 }
-import { findClaudeProcess, killSession, archiveSession, setSessionTitle, setSessionCentralName, setSessionRemark, setSessionPinned, setPinnedOrder, setSessionRecap, setSessionRemoteVisible, setSessionAiPopupEnabled, setSessionHookLevel, setSessionAlertLevel, setSessionAccentColor, setSessionCharacterModel, setSummary, getSession, getAllSessions, detectSessionSource, createTerminalSession, findActiveSessionByConfig, deleteSessionFromMemory, clearAllSessions, resumeSession, reconnectSessionTerminal, reconnectOpsTerminal, registerSessionAlias, resolveSessionId, resumeQueueAfterCancel, syncPlanUsage, getSessionIdByTerminalId, clearSessionCentral, hasSplitTwin, healSplitCard, setLaunchResumeId, resumableIdOf, setSessionAgent } from './sessionStore.js';
+import { findClaudeProcess, killSession, archiveSession, setSessionTitle, setSessionCentralName, setSessionRemark, setSessionPinned, setPinnedOrder, setSessionRecap, setSessionRemoteVisible, setSessionAiPopupEnabled, setSessionHookLevel, setSessionAlertLevel, setSessionCardEffect, setSessionAccentColor, setSessionCharacterModel, setSummary, getSession, getAllSessions, detectSessionSource, createTerminalSession, findActiveSessionByConfig, deleteSessionFromMemory, clearAllSessions, resumeSession, reconnectSessionTerminal, reconnectOpsTerminal, registerSessionAlias, resolveSessionId, resumeQueueAfterCancel, syncPlanUsage, getSessionIdByTerminalId, clearSessionCentral, hasSplitTwin, healSplitCard, setLaunchResumeId, resumableIdOf, setSessionAgent } from './sessionStore.js';
 import { planSwitch, prepareHandoff, switchRefusal } from './agentSwitch.js';
+import { noSessionIdError, relaunchLosesNothing } from './restartGuard.js';
 import { config as serverConfig, CONFIG_PATH as SERVER_CONFIG_PATH, CONFIG_DIR as SERVER_DATA_DIR } from './serverConfig.js';
 import { saveServerConfigKeys } from './mobile/accountEnrollSetting.js';
 import { getLocalIP } from './networkInfo.js';
@@ -103,6 +104,7 @@ import { workers } from './mcp/workers.js';
 import { disownSession, sessionLaunchOf } from './sessionLaunch.js';
 import { isMcpEnabled } from './mcp/runtime.js';
 import { relaunchLineOf, TERMINAL_OPEN_CODE } from './mcp/relaunchRule.js';
+import { typedAsWords } from './shellWords.js';
 import { noteTerminalCloser } from './mcp/closedBy.js';
 import {
   CENTRAL_LOCAL_ONLY, bareCliCommand, centralLaunchRefusal, centralRequestSchema, inertAgendaMarker, prepareCentralLaunch,
@@ -132,7 +134,7 @@ import type { TerminalConfig } from '../src/types/terminal.js';
 import type { PromptKind, SessionSearchParams } from '../src/types/api.js';
 import type { Room } from '../src/types/room.js';
 import { opencodePluginInstalled, readAgyHookEvents } from '../hooks/install-extra-agents.js';
-import { agentKindOfCommand, extraAgentFreshLine, extraAgentResumeLine, withOpencodeStandalone } from '../src/lib/agentKinds.js';
+import { agentKindOfCommand, extraAgentFreshLine, extraAgentResumeLine, withOpencodeStandalone, withoutOpeningPrompt } from '../src/lib/agentKinds.js';
 
 const __apiDirname = dirname(fileURLToPath(import.meta.url));
 
@@ -473,7 +475,7 @@ export function buildStartupLaunchCommand(
   sessionTitle: string | undefined | null,
 ): string | null {
   if (!startupCommand) return null;
-  return appendSessionName(startupCommand, sessionTitle);
+  return appendSessionName(typedAsWords(withoutOpeningPrompt(startupCommand)), sessionTitle);
 }
 
 /**
@@ -502,6 +504,11 @@ export function reconnectResumeLine(session: Session, healed: boolean): string |
   return resumeId === session.sessionId ? null : buildResumeCommand(session, resumeId);
 }
 
+/** An OpenCode or Antigravity line that starts a new conversation with the stored line's own flags. */
+function freshExtraAgentLine(kind: 'opencode' | 'antigravity', storedLine: string): string {
+  return withOpencodeStandalone(extraAgentFreshLine(kind, storedLine));
+}
+
 function buildResumeLine(session: { startupCommand?: string; sshCommand?: string; sshConfig?: { command?: string; host?: string }; permissionMode?: string | null; title?: string | null; model?: string; effortLevel?: string; projectPath?: string; transcriptPath?: string | null }, sessionId: string): string {
   // Cleaned before it is read, too: the rewrites below can cut a central's flag from its value (one drops
   // `--fork-session` with the word after it), and a bare value is past what the strip on the way out finds.
@@ -517,14 +524,13 @@ function buildResumeLine(session: { startupCommand?: string; sshCommand?: string
   // OpenCode's `--standalone` (its hooks need it: agentKinds.ts) is added here too.
   const extraKind = agentKindOfCommand(originalCmd);
   if (extraKind === 'opencode' || extraKind === 'antigravity') {
-    const finish = (line: string) => (extraKind === 'opencode' ? withOpencodeStandalone(line) : line);
-    const fresh = finish(extraAgentFreshLine(extraKind, originalCmd));
+    const fresh = freshExtraAgentLine(extraKind, originalCmd);
     const resume = extraAgentResumeLine(extraKind, sessionId, originalCmd);
-    return resume ? `${finish(resume)} || ${fresh}` : fresh;
+    return resume ? `${withOpencodeStandalone(resume)} || ${fresh}` : fresh;
   }
 
   if (commandStartsWithCli(originalCmd, 'codex')) {
-    let baseCmd = stripCodexSessionSubcommand(originalCmd || 'codex') || 'codex';
+    let baseCmd = typedAsWords(stripCodexSessionSubcommand(originalCmd || 'codex') || 'codex');
     // The session's latest model + effort replace the ones baked into its launch command.
     baseCmd = applyClaudeLaunchFlags(baseCmd, session.model, session.effortLevel, { replace: true });
     // Same rationale as the Claude branch below: fall back to a FRESH codex, NOT
@@ -537,7 +543,7 @@ function buildResumeLine(session: { startupCommand?: string; sshCommand?: string
 
   if (commandStartsWithCli(originalCmd, 'claude')) {
     let baseCmd = stripClaudeSessionFlags(originalCmd || 'claude') || 'claude';
-    baseCmd = stripClaudeSessionName(baseCmd);
+    baseCmd = typedAsWords(stripClaudeSessionName(baseCmd));
     baseCmd = reconstructPermissionFlags(baseCmd, session.permissionMode);
     // Relaunch on the session's LATEST model + effort (`/model` / `/effort` write them
     // back via sessionRuntime): they replace the launch-time flags baked into the
@@ -571,7 +577,7 @@ export function buildForkCommand(session: { startupCommand?: string; sshCommand?
   const canUseSessionId = !sessionId.startsWith('term-') && /^[a-zA-Z0-9_-]+$/.test(sessionId);
 
   if (commandStartsWithCli(originalCmd, 'codex')) {
-    let baseCmd = stripCodexSessionSubcommand(originalCmd || 'codex') || 'codex';
+    let baseCmd = typedAsWords(stripCodexSessionSubcommand(originalCmd || 'codex') || 'codex');
     baseCmd = applyClaudeLaunchFlags(baseCmd, session.model, session.effortLevel, { replace: true });
     return canUseSessionId
       ? `${baseCmd} fork '${safeId}'`
@@ -686,6 +692,8 @@ const terminalCreateSchema = z.object({
   alerted: z.boolean().optional(),
   /** The session's own alert level (src/lib/attention.ts), carried through a restore. An unknown one is dropped, never a 400. */
   alertLevel: z.enum(ALERT_LEVELS).optional().catch(undefined),
+  /** The card stays still at any level, carried through a restore. */
+  cardEffectOff: z.boolean().optional().catch(undefined),
   accentColor: z.string().max(50).optional(),
   characterModel: z.string().max(100).optional(),
   /** Same cap as remarkSchema — a workspace restore must not smuggle a longer one. */
@@ -1608,9 +1616,9 @@ router.post('/sessions/:id/resume', async (req: Request, res: Response) => {
     writeToTerminal(result.terminalId, CLEAR_INPUT_LINE);
     // A central (server/mcp) resumed in its still-open shell is typed through the launch hooks, which put
     // its MCP flags on the line: its token is still valid and still in that shell's environment, so nothing
-    // is minted. Every other card's line is typed raw, as before: writeWhenReady would also add the
-    // status-line tap and Codex's --no-daemon, which this branch has never typed.
-    if (session.central || isAgendaFolder(session.projectPath)) writeWhenReady(result.terminalId, `${resumeCmd}\r`);
+    // is minted. So is a Codex's, whose --no-daemon and --no-alt-screen buildResumeCommand took off: without them its
+    // hooks reach no card and its output keeps no scrollback. Every other card's line is typed raw, as before.
+    if (session.central || isAgendaFolder(session.projectPath) || commandStartsWithCli(resumeCmd, 'codex')) writeWhenReady(result.terminalId, `${resumeCmd}\r`);
     else writeToTerminal(result.terminalId, `${resumeCmd}\r`);
     maybeInjectUltracode(result.terminalId, session.effortLevel, resumeCmd);
 
@@ -1887,14 +1895,10 @@ router.post('/sessions/:id/restart-terminal', async (req: Request, res: Response
     : (commandStartsWithCli(launchCommand, 'claude') || commandStartsWithCli(launchCommand, 'codex'))
       && !CLAUDE_SESSION_UUID_RE.test(resumeId);
   // A Codex with no prompts yet has no conversation to lose (its first prompt sends a hook), so a fresh relaunch is
-  // the same session (Dec 11 2026: the Formatted view's start card restarts a Codex that failed to start). A Claude
-  // card without hooks may still hold one AASC never heard about, so it stays refused.
-  const freshCodex = commandStartsWithCli(launchCommand, 'codex') && (session.promptHistory?.length ?? 0) === 0;
-  if (noResumableId && !freshCodex) {
-    res.status(409).json({
-      ok: false,
-      error: 'This session has not reported its Claude session id yet (no hook has arrived), so a restart could not bring its conversation back',
-    });
+  // the same session (Dec 11 2026: the Formatted view's start card restarts a Codex that failed to start). So has a
+  // new OpenCode or Antigravity whose hooks reach this card; a Claude card stays refused (restartGuard.ts).
+  if (noResumableId && !relaunchLosesNothing(session, launchCommand, { enabledClis: readEnabledClis(), isLocalHost })) {
+    res.status(409).json({ ok: false, error: noSessionIdError(restartKind) });
     return;
   }
 
@@ -2095,11 +2099,19 @@ router.post('/sessions/:id/clone', async (req: Request, res: Response) => {
     // name so the clone gets its own title. A Codex line keeps its own approval flags: the permission
     // rebuild below writes Claude's.
     const isCodex = commandStartsWithCli(baseCmd, 'codex');
-    let cloneCmd = isCodex
-      ? stripCodexSessionSubcommand(baseCmd) || 'codex'
-      : reconstructPermissionFlags(stripClaudeSessionName(stripClaudeSessionFlags(baseCmd)), session.permissionMode);
-    // The clone starts on the session's latest model + effort, not its launch flags.
-    cloneCmd = applyClaudeLaunchFlags(cloneCmd, session.model, session.effortLevel, { replace: true });
+    const cloneKind = agentKindOfCommand(baseCmd);
+    let cloneCmd: string;
+    if (cloneKind === 'opencode' || cloneKind === 'antigravity') {
+      // Their resume flags are their own (`-s <id>`, `--conversation <id>`): left on, the clone took over the
+      // original's conversation, and its hooks went to the original's card. No Claude flag is theirs.
+      cloneCmd = freshExtraAgentLine(cloneKind, baseCmd);
+    } else {
+      cloneCmd = isCodex
+        ? typedAsWords(stripCodexSessionSubcommand(baseCmd) || 'codex')
+        : reconstructPermissionFlags(typedAsWords(stripClaudeSessionName(stripClaudeSessionFlags(baseCmd))), session.permissionMode);
+      // The clone starts on the session's latest model + effort, not its launch flags.
+      cloneCmd = applyClaudeLaunchFlags(cloneCmd, session.model, session.effortLevel, { replace: true });
+    }
     cloneCmd = appendSessionName(cloneCmd, newTitle);
 
     if (cfg && cfg.username) {
@@ -2952,7 +2964,7 @@ router.put('/pinned-order', (req: Request, res: Response) => {
 });
 
 // Alert levels (Nov 25 2026): the level table, a session's level, and the older Mute and Alert routes as levels.
-router.use(createAlertLevelRouter({ getSession, setSessionAlertLevel, rooms: () => roomsService.current(), isLocal: mayManageMac }));
+router.use(createAlertLevelRouter({ getSession, setSessionAlertLevel, setSessionCardEffect, rooms: () => roomsService.current(), isLocal: mayManageMac }));
 
 // Update session accent color
 router.put('/sessions/:id/accent-color', (req: Request, res: Response) => {
@@ -3234,6 +3246,7 @@ router.post('/terminals', async (req: Request, res: Response) => {
     if (isLiteHookLevel(body.hookLevel)) config.hookLevel = 'lite';
     if (body.alerted) config.alerted = body.alerted;
     if (body.alertLevel) config.alertLevel = body.alertLevel;
+    if (body.cardEffectOff) config.cardEffectOff = true;
     if (body.accentColor) config.accentColor = body.accentColor;
     if (body.characterModel) config.characterModel = body.characterModel;
     if (body.remark) config.remark = body.remark;

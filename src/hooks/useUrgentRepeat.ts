@@ -1,7 +1,7 @@
 /**
  * useUrgentRepeat — reminds you, every `repeatMin` minutes of the session's alert level (Urgent by default), of a
  * finished turn, approval or question you have not handled (Nov 25 2026). Each reminder plays the level's sound
- * (playReminder; approval's own alarm already repeats) and, in the desktop app, notifies when the level notifies
+ * (playReminder; approval's own alarm already repeats), acts out the card's effect again (lib/cardEffect.ts) and, in the desktop app, notifies when the level notifies
  * (`window.electronAPI.notify`). Looks on every session update, on focus and selection changes, and every
  * REMINDER_TICK_MS. Mounted once in the main window's AppLayout. Rules: src/lib/urgentRepeat.ts.
  */
@@ -10,6 +10,7 @@ import { useSessionStore } from '@/stores/sessionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useUiStore } from '@/stores/uiStore';
 import { playReminder } from '@/lib/alarmEngine';
+import { fireCardEffects } from '@/lib/sessionCardEffect';
 import { sessionAlertOf } from '@/lib/sessionAlertLevel';
 import { REMINDER_TICK_MS, reminderNotice, reminderStep, remindsByNotification, type ReminderState } from '@/lib/urgentRepeat';
 import type { AlertMoment } from '@/lib/alertNotify';
@@ -24,6 +25,7 @@ function remind(moment: AlertMoment, sessions: Map<string, Session>): void {
   const session = sessions.get(moment.sessionId);
   if (!session) return;
   if (moment.kind !== 'approval') playReminder(session, moment.kind);
+  fireCardEffects([moment], sessions);
   const notify = window.electronAPI?.notify;
   const { outputs } = sessionAlertOf(session);
   const proceedEnabled = useSettingsStore.getState().proceedNotifyEnabled;

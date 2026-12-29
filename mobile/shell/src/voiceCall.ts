@@ -181,6 +181,9 @@ export function pageOn(url: string | null, origin: string): string | null {
 export type CentralState = 'working' | 'needs_you' | 'idle' | 'offline';
 export type TaskState = 'working' | 'needs_you' | 'stalled' | 'finished' | 'failed' | 'cancelled';
 
+/** The CLI that answers a call; `other` is an agent the Mac lists no commands for (OpenCode). */
+export type CentralCli = 'claude' | 'codex' | 'other';
+
 export interface CentralProgress {
   title: string;
   state: CentralState;
@@ -189,7 +192,7 @@ export interface CentralProgress {
   /** How long it has been on this call's question; null when it is not on one. A duration, not the Mac's clock. */
   elapsedMs: number | null;
   /** The CLI it runs (Nov 24 2026): the ＋ Add command list asks for that one's commands. */
-  cli?: 'claude' | 'codex';
+  cli?: CentralCli;
 }
 
 /** The central as the screen keeps it: `since` on this phone's clock (read time − elapsedMs). */
@@ -234,7 +237,7 @@ export function parseProgress(data: unknown): CallProgress | null {
         state: CENTRAL_STATES.includes(String(c.state)) ? (c.state as CentralState) : 'working',
         step: typeof c.step === 'string' ? c.step : null,
         elapsedMs: isFiniteNum(c.elapsedMs) && c.elapsedMs >= 0 ? c.elapsedMs : null,
-        ...(c.cli === 'claude' || c.cli === 'codex' ? { cli: c.cli } : {}),
+        ...(typeof c.cli === 'string' && c.cli !== '' ? { cli: c.cli === 'claude' || c.cli === 'codex' ? c.cli : 'other' as const } : {}),
       }
     : null;
   const tasks = Array.isArray(data.tasks)

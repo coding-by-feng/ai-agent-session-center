@@ -15,7 +15,7 @@ import { applyCodexLaunchFlags, CODEX_LAUNCH_FLAGS, codexLaunchFlagSupport, hasC
 import { centrals } from './mcp/centrals.js';
 import { isAgendaFolder } from './mcp/runtime.js';
 import { applyCentralLaunch, centralPtyEnv, centralWiringFor, releaseSelfSeat, restrictAgendaLaunch, selfWiringFor, selfWiringOn, stripCentralLaunch, wiredCliOf, type CentralWiring, type LaunchPlace } from './mcp/launch.js';
-import type { Terminal, TerminalConfig, TerminalInfo, TmuxSessionInfo, SshKeyInfo } from '../src/types/terminal.js';
+import type { ApiKeyEnv, Terminal, TerminalConfig, TerminalInfo, TmuxSessionInfo, SshKeyInfo } from '../src/types/terminal.js';
 import { DEFAULT_TERMINAL_REPLAY_BUFFER_BYTES, clampReplayBufferBytes } from '../src/types/terminal.js';
 import { preferAsOomVictim } from './oomPriority.js';
 import {
@@ -37,6 +37,7 @@ import { scanUpdateBanner, forgetUpdateBanner } from './updateBannerDetector.js'
 import { noteTerminalOutput, forgetTerminalOutput } from './terminalActivity.js';
 import type { FaultMatch } from './interruptionDetector.js';
 import { noteBtwChunk, clearBtwState, type BtwCaptureDeps } from './btwCapture.js';
+import { apiKeyEnvForCommand } from './apiKeyEnv.js';
 import { renderScreenCells, type ScreenCell } from './headlessScreen.js';
 import { armSuggestionWatch, clearSuggestionState, disarmSuggestion, isTypingInput, noteSuggestionChunk, type SuggestionCaptureDeps } from './promptSuggestionCapture.js';
 import type { BtwAnswer, PromptSuggestion } from '../src/types/session.js';
@@ -259,12 +260,6 @@ function validatePid(pid: unknown): number | null {
 // Escape a string for safe use inside single quotes in shell commands
 function shellEscapeSingleQuote(str: string): string {
   return str.replace(/'/g, "'\\''");
-}
-
-function apiKeyEnvForCommand(command: string): 'OPENAI_API_KEY' | 'ANTHROPIC_API_KEY' {
-  const trimmed = command.trim();
-  if (/^(?:\S*\/)?codex\b/i.test(trimmed)) return 'OPENAI_API_KEY';
-  return 'ANTHROPIC_API_KEY';
 }
 
 // ---- Reading PTY output ----
@@ -677,7 +672,7 @@ export function createTerminal(config: TerminalConfig, wsClient: WebSocket | nul
       const env = centralPtyEnv(baseEnv, mcpWiring, mcpWiring ? wiredCliOf(config.central, terminalId) : null);
 
       if (config.apiKey) {
-        env[apiKeyEnvForCommand(command)] = config.apiKey;
+        env[config.apiKeyEnv ?? apiKeyEnvForCommand(command)] = config.apiKey;
       }
 
       if (local) {
@@ -882,7 +877,7 @@ export function createTerminal(config: TerminalConfig, wsClient: WebSocket | nul
               // SSH). ${VAR:-1} keeps a remote pre-set value authoritative.
               innerCmd += `export CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN="\${CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN:-1}" && `;
               if (config.apiKey) {
-                const envVar = apiKeyEnvForCommand(command);
+                const envVar = config.apiKeyEnv ?? apiKeyEnvForCommand(command);
                 innerCmd += `export ${envVar}='${shellEscapeSingleQuote(config.apiKey)}' && `;
               }
             }
@@ -901,7 +896,7 @@ export function createTerminal(config: TerminalConfig, wsClient: WebSocket | nul
               // SSH). ${VAR:-1} keeps a remote pre-set value authoritative.
               launchCmd += ` && export CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN="\${CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN:-1}"`;
               if (config.apiKey) {
-                const envVar = apiKeyEnvForCommand(command);
+                const envVar = config.apiKeyEnv ?? apiKeyEnvForCommand(command);
                 launchCmd += ` && export ${envVar}='${shellEscapeSingleQuote(config.apiKey)}'`;
               }
             }
@@ -1278,9 +1273,11 @@ export async function closeTerminalAndWait(terminalId: string): Promise<boolean>
  * the stored SSH config, so it has to read these off the old terminal or the restarted agent silently
  * runs on the default credentials and drops its Remote Control link.
  */
-export function getTerminalRelaunchSettings(terminalId: string): { apiKey?: string; remoteControlName?: string } {
+export function getTerminalRelaunchSettings(terminalId: string): { apiKey?: string; apiKeyEnv?: ApiKeyEnv; remoteControlName?: string } {
   const config = terminals.get(terminalId)?.config;
-  return { apiKey: config?.apiKey, remoteControlName: config?.remoteControlName };
+  // The variable it was exported as: one given to Claude must not reach a Codex started later in the same terminal.
+  const apiKeyEnv = config?.apiKey ? config.apiKeyEnv ?? apiKeyEnvForCommand(config.command || '') : undefined;
+  return { apiKey: config?.apiKey, apiKeyEnv, remoteControlName: config?.remoteControlName };
 }
 
 /**

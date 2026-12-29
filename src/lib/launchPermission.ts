@@ -14,6 +14,7 @@
  * what the buttons ran before there was a choice.
  */
 import type { LauncherCommand as CliCommand } from '@/components/layout/cliLaunchers';
+import { EXTRA_START_MODES, type ExtraAgentCommand } from '@/lib/extraStartModes';
 
 export const LAUNCH_PERMISSION_KEY = 'quick-launch-permission';
 
@@ -25,6 +26,11 @@ export interface PermissionMode {
 }
 
 const DEFAULT_MODE: PermissionMode = { id: 'default', label: 'Default', flags: '' };
+
+/** OpenCode's and Antigravity's, shared with the phone's launch rules. Bypass keeps the id this menu has always saved. */
+function extraModes(cli: ExtraAgentCommand): readonly PermissionMode[] {
+  return EXTRA_START_MODES[cli].map(({ id, label, flags }) => ({ id: id === 'bypassPermissions' ? 'bypass' : id, label, flags }));
+}
 
 const MODES: Readonly<Record<CliCommand, readonly PermissionMode[]>> = {
   claude: [
@@ -38,18 +44,8 @@ const MODES: Readonly<Record<CliCommand, readonly PermissionMode[]>> = {
     DEFAULT_MODE,
     { id: 'bypass', label: 'Bypass approvals & sandbox', flags: '--dangerously-bypass-approvals-and-sandbox' },
   ],
-  // `opencode --help` / `agy --help` (OpenCode 2.3.2, agy 1.5.14).
-  opencode: [
-    DEFAULT_MODE,
-    { id: 'auto', label: 'Auto-approve', flags: '--auto' },
-  ],
-  agy: [
-    DEFAULT_MODE,
-    { id: 'acceptEdits', label: 'Accept edits', flags: '--mode accept-edits' },
-    { id: 'plan', label: 'Plan', flags: '--mode plan' },
-    { id: 'auto', label: 'Auto', flags: '--mode auto' },
-    { id: 'bypass', label: 'Bypass permissions', flags: '--dangerously-skip-permissions' },
-  ],
+  opencode: extraModes('opencode'),
+  agy: extraModes('agy'),
 };
 
 export function permissionModes(cli: CliCommand): readonly PermissionMode[] {

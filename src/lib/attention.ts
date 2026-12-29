@@ -1,7 +1,7 @@
 /**
  * @module attention
  * Alert levels (Nov 25 2026): how loudly a session asks for you. Five levels, Silent to Urgent, replace the Mute and
- * Alert switches. Each level's outputs (sound, desktop notification, phone push, glowing card, repeat) come from one
+ * Alert switches. Each level's outputs (sound, desktop notification, phone push, card effect, repeat) come from one
  * table the person can edit in Settings; its defaults do what Mute, nothing and Alert did before.
  *
  * A session's level is its own when it chose one, else its room's (`Room.alertLevel`), else the table's default.
@@ -29,12 +29,20 @@ export type AlertSound = 'none' | 'normal' | 'loud';
 /** No desktop notification; only for a "proceed" ask; or for every finish, approval and question. */
 export type AlertNotify = 'none' | 'proceed' | 'all';
 
+/**
+ * What the session's card does (Dec 29 2026, lib/cardEffect.ts): nothing; shake, then glow until opened; or the same with
+ * the AASC robot jumping out of it.
+ */
+export const CARD_EFFECTS = ['off', 'shake', 'robot'] as const;
+export type CardEffect = (typeof CARD_EFFECTS)[number];
+
 export interface AlertLevelOutputs {
   sound: AlertSound;
   notify: AlertNotify;
   /** A push to the paired phone (shared sessions only; the server decides it). */
   push: boolean;
-  /** The card's glowing ring while it finished unseen or needs you. */
+  card: CardEffect;
+  /** `card` is not off: what a build from before card effects reads (the glowing ring). Always written with it. */
   glow: boolean;
   /** Listed in the header's bell (the bell arrives with the next phase). */
   hint: boolean;
@@ -52,17 +60,18 @@ export interface AlertConfig {
 export const REPEAT_MINUTES = [0, 1, 2, 5, 10, 15, 30] as const;
 export const REPEAT_MAX_MIN = 60;
 
-const SILENT: AlertLevelOutputs = { sound: 'none', notify: 'none', push: false, glow: false, hint: false, repeatMin: 0 };
+const SILENT: AlertLevelOutputs = { sound: 'none', notify: 'none', push: false, card: 'off', glow: false, hint: false, repeatMin: 0 };
 
 export const DEFAULT_ALERT_CONFIG: AlertConfig = {
   defaultLevel: 'normal',
   levels: {
     silent: SILENT,
-    quiet: { sound: 'none', notify: 'none', push: false, glow: false, hint: true, repeatMin: 0 },
+    quiet: { sound: 'none', notify: 'none', push: false, card: 'off', glow: false, hint: true, repeatMin: 0 },
     // Dec 18 2026: Normal notifies every moment (approval, question, finished turn), not only "proceed" asks.
-    normal: { sound: 'normal', notify: 'all', push: true, glow: false, hint: true, repeatMin: 0 },
-    loud: { sound: 'loud', notify: 'all', push: true, glow: true, hint: true, repeatMin: 0 },
-    urgent: { sound: 'loud', notify: 'all', push: true, glow: true, hint: true, repeatMin: 5 },
+    // Dec 29 2026: and its card shakes, then glows.
+    normal: { sound: 'normal', notify: 'all', push: true, card: 'shake', glow: true, hint: true, repeatMin: 0 },
+    loud: { sound: 'loud', notify: 'all', push: true, card: 'robot', glow: true, hint: true, repeatMin: 0 },
+    urgent: { sound: 'loud', notify: 'all', push: true, card: 'robot', glow: true, hint: true, repeatMin: 5 },
   },
 };
 
@@ -79,6 +88,8 @@ export interface AlertLevelCarrier {
   alertLevel?: AlertLevel | null;
   muted?: boolean;
   alerted?: boolean;
+  /** Its card stays still at any level (the alert level menu's switch, Dec 29 2026). Absent: it follows its level. */
+  cardEffectOff?: boolean;
 }
 
 /**
@@ -198,6 +209,8 @@ const outputsSchema = z.object({
   sound: z.enum(['none', 'normal', 'loud']),
   notify: z.enum(['none', 'proceed', 'all']),
   push: z.boolean(),
+  /** Absent from a build before card effects: read from its `glow` (cardFromGlow). */
+  card: z.enum(CARD_EFFECTS).optional(),
   glow: z.boolean(),
   hint: z.boolean(),
   repeatMin: z.number().int().min(0).max(REPEAT_MAX_MIN),
@@ -214,26 +227,39 @@ const strictConfigSchema = z.object({
   }),
 });
 
+/** Which levels glowed by default before card effects: a saved row that says the same never chose. */
+const GLOWED: Readonly<Record<AlertLevel, boolean>> = { silent: false, quiet: false, normal: false, loud: true, urgent: true };
+
+/** A row saved before card effects: its default effect, unless someone had switched its glow on or off. */
+function cardFromGlow(level: AlertLevel, glow: boolean): CardEffect {
+  if (glow === GLOWED[level]) return DEFAULT_ALERT_CONFIG.levels[level].card;
+  return glow ? 'shake' : 'off';
+}
+
+const withCard = (out: Omit<AlertLevelOutputs, 'card' | 'glow'>, card: CardEffect): AlertLevelOutputs =>
+  ({ ...out, card, glow: card !== 'off' });
+
 /** Silent is the one fixed row: the name promises nothing is heard, sent or shown. */
 function withFixedSilent(config: AlertConfig): AlertConfig {
   return { ...config, levels: { ...config.levels, silent: SILENT } };
 }
 
 /** One field of a saved row, or the default's when it is missing or wrong. */
-function lenientOutputs(raw: unknown, fallback: AlertLevelOutputs): AlertLevelOutputs {
+function lenientOutputs(raw: unknown, level: AlertLevel): AlertLevelOutputs {
+  const fallback = DEFAULT_ALERT_CONFIG.levels[level];
   const row = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-  const pick = <K extends keyof AlertLevelOutputs>(key: K): AlertLevelOutputs[K] => {
+  const pick = <K extends Exclude<keyof AlertLevelOutputs, 'glow'>>(key: K): AlertLevelOutputs[K] => {
     const parsed = outputsSchema.shape[key].safeParse(row[key]);
-    return (parsed.success ? parsed.data : fallback[key]) as AlertLevelOutputs[K];
+    return (parsed.success && parsed.data !== undefined ? parsed.data : fallback[key]) as AlertLevelOutputs[K];
   };
-  return {
+  const card = row.card === undefined && typeof row.glow === 'boolean' ? cardFromGlow(level, row.glow) : pick('card');
+  return withCard({
     sound: pick('sound'),
     notify: pick('notify'),
     push: pick('push'),
-    glow: pick('glow'),
     hint: pick('hint'),
     repeatMin: pick('repeatMin'),
-  };
+  }, card);
 }
 
 /** A saved table, read leniently: anything missing or wrong is the default's. */
@@ -241,17 +267,27 @@ export function parseAlertConfig(raw: unknown): AlertConfig {
   const body = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const levels = body.levels && typeof body.levels === 'object' ? (body.levels as Record<string, unknown>) : {};
   const next = {} as Record<AlertLevel, AlertLevelOutputs>;
-  for (const level of ALERT_LEVELS) next[level] = lenientOutputs(levels[level], DEFAULT_ALERT_CONFIG.levels[level]);
+  for (const level of ALERT_LEVELS) next[level] = lenientOutputs(levels[level], level);
   return withFixedSilent({
     defaultLevel: isAlertLevel(body.defaultLevel) ? body.defaultLevel : DEFAULT_ALERT_CONFIG.defaultLevel,
     levels: next,
   });
 }
 
-/** A whole table from a request, or null when any part of it is missing or wrong. Silent is kept silent. */
-export function readAlertConfigBody(raw: unknown): AlertConfig | null {
+/**
+ * A whole table from a request, or null when any part of it is missing or wrong. Silent is kept silent. A page from
+ * before card effects sends no `card`: the `current` one stays while its glow says the same.
+ */
+export function readAlertConfigBody(raw: unknown, current?: AlertConfig): AlertConfig | null {
   const parsed = strictConfigSchema.safeParse(raw);
-  return parsed.success ? withFixedSilent(parsed.data) : null;
+  if (!parsed.success) return null;
+  const levels = {} as Record<AlertLevel, AlertLevelOutputs>;
+  for (const level of ALERT_LEVELS) {
+    const { card, glow, ...rest } = parsed.data.levels[level];
+    const kept = current?.levels[level];
+    levels[level] = withCard(rest, card ?? (kept?.glow === glow ? kept.card : cardFromGlow(level, glow)));
+  }
+  return withFixedSilent({ defaultLevel: parsed.data.defaultLevel, levels });
 }
 
 /** A level's outputs in a few words: the picker's line under each level. */
@@ -262,7 +298,8 @@ export function alertLevelSummary(out: AlertLevelOutputs): string {
   if (out.notify === 'all') parts.push('notification');
   else if (out.notify === 'proceed') parts.push('notification for proceed asks');
   if (out.push) parts.push('phone push');
-  if (out.glow) parts.push('glowing card');
+  if (out.card === 'robot') parts.push('card shakes, robot jumps out');
+  else if (out.card === 'shake') parts.push('card shakes');
   if (parts.length === 0) return 'No sound, notification or push';
   if (out.repeatMin > 0) parts.push(`again every ${out.repeatMin} min`);
   const text = parts.join(' · ');

@@ -325,6 +325,8 @@ describe('the session segments (AASC-56): Chat · Changes · Project, a shell Te
   it('lists the segments a session shows', () => {
     expect(segmentsFor(true)).toEqual(['chat', 'changes', 'project', 'prompts', 'agents', 'commands', 'notes']);
     expect(segmentsFor(false)).toEqual(['terminal', 'project', 'commands', 'notes']);
+    // Dec 29 2026: OpenCode and Antigravity have no Chat here, but the Mac keeps their prompts.
+    expect(segmentsFor(false, true)).toEqual(['terminal', 'project', 'prompts', 'commands', 'notes']);
   });
 
   it('shows a shell’s chat or changes path as its Terminal; a chat session keeps its path', () => {
@@ -332,6 +334,8 @@ describe('the session segments (AASC-56): Chat · Changes · Project, a shell Te
     expect(shownSegment('changes', false)).toBe('terminal');
     expect(shownSegment('prompts', false)).toBe('terminal'); // a shell has no prompts
     expect(shownSegment('agents', false)).toBe('terminal'); // nor agents
+    expect(shownSegment('prompts', false, true)).toBe('prompts');
+    expect(shownSegment('chat', false, true)).toBe('terminal');
     expect(shownSegment('project', false)).toBe('project');
     expect(shownSegment('commands', false)).toBe('commands');
     expect(shownSegment('terminal', false)).toBe('terminal');

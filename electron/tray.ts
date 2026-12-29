@@ -1,23 +1,18 @@
 import { Tray, Menu, app, BrowserWindow, nativeImage, shell, autoUpdater } from 'electron'
-import path from 'path'
 import { getCrashLogPath } from './crashLogger.js'
+import { MENU_BAR_ICON, TRAY_ICON } from './trayIcon.js'
+
+function trayImage(): Electron.NativeImage {
+  const mac = process.platform === 'darwin'
+  const icon = mac ? MENU_BAR_ICON : TRAY_ICON
+  const image = nativeImage.createFromDataURL(icon.x1)
+  image.addRepresentation({ scaleFactor: 2, dataURL: icon.x2 })
+  if (mac) image.setTemplateImage(true)
+  return image
+}
 
 export function setupTray(win: BrowserWindow, appName: string) {
-  const iconName = process.platform === 'win32' ? 'tray.ico' : 'tray.png'
-  const iconPath = path.join(__dirname, '..', 'icon', iconName)
-
-  // Use the icon file if it exists, otherwise fall back to an empty image
-  let trayIcon: Electron.NativeImage
-  try {
-    trayIcon = nativeImage.createFromPath(iconPath)
-    if (trayIcon.isEmpty()) {
-      trayIcon = nativeImage.createEmpty()
-    }
-  } catch {
-    trayIcon = nativeImage.createEmpty()
-  }
-
-  const tray = new Tray(trayIcon)
+  const tray = new Tray(trayImage())
 
   // Track whether a real quit is in progress (Cmd+Q, tray Quit, etc.)
   let isQuitting = false

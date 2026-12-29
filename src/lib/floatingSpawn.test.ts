@@ -75,6 +75,12 @@ describe('buildFloatingSpawnRequest', () => {
     expect(codex.model).toBe('gpt-5.5');
     expect(codex.effortLevel).toBeUndefined();
     expect(build('explain-native', chat).model).toBeUndefined();
+    // Dec 29 2026: a Claude model or effort never goes with another agent's popup.
+    for (const cli of ['opencode', 'antigravity'] as const) {
+      const extra = build('explain-native', chat, { settings: s, cli });
+      expect(extra.model).toBeUndefined();
+      expect(extra.effortLevel).toBeUndefined();
+    }
   });
 });
 
@@ -93,9 +99,12 @@ describe('aiActionsFor', () => {
     expect(aiActionsFor({ source: terminal, cli: 'claude', hasSelection: true })['translate-answer']).toEqual({ offered: true });
     // Oct 30 2026: the Mac reads a Codex answer from its rollout.
     expect(aiActionsFor({ source: terminal, cli: 'codex', hasSelection: false })['translate-answer']).toEqual({ offered: true });
+    // Dec 29 2026: OpenCode's and Antigravity's answers are in the card's own log.
+    expect(aiActionsFor({ source: chat, cli: 'opencode', hasSelection: false })['translate-answer']).toEqual({ offered: true });
+    expect(aiActionsFor({ source: chat, cli: 'antigravity', hasSelection: false })['translate-answer']).toEqual({ offered: true });
     const other = aiActionsFor({ source: chat, cli: null, hasSelection: false })['translate-answer'];
     expect(other.offered).toBe(true);
-    expect(other.disabledReason).toMatch(/Claude Code and Codex only/);
+    expect(other.disabledReason).toMatch(/doesn’t know which agent/);
     expect(aiActionsFor({ source: file, cli: 'claude', hasSelection: true })['translate-answer'].offered).toBe(false);
     expect(aiActionsFor({ source: popup, cli: 'claude', hasSelection: true })['translate-answer'].offered).toBe(false);
   });
