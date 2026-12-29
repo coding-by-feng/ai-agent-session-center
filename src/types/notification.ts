@@ -3,13 +3,13 @@
  * (server/notifications/) so every device lists the same thing and History can say how each one ended.
  */
 
-/** What asked: a session's own wait, an alert a central raised, or a finished turn (History only). */
+/** What asked: a session's own wait, an alert a central raised, or a finished turn (open until someone has seen it). */
 export type NotificationKind = 'question' | 'approval' | 'proceed' | 'alert' | 'finished';
 
 /**
  * How it ended. `answered`: an answer route cleared it (with the device that answered). `cleared`: the session
  * moved on by itself, or was answered in its terminal. `dismissed`: an alert closed with ×. `expired`: the session or
- * the computer went away, or the alert timed out. `finished`: a finished turn, recorded as it happened.
+ * the computer went away, or the alert timed out. `finished`: a finished turn, once seen; `endedAt` is when the turn finished.
  */
 export type NotificationEnd = 'answered' | 'cleared' | 'dismissed' | 'expired' | 'finished';
 

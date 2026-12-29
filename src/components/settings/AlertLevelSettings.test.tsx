@@ -24,7 +24,8 @@ describe('AlertLevelSettings', () => {
     expect(screen.queryByLabelText('Silent: sound')).toBeNull();
     expect((screen.getByLabelText('Urgent: repeat') as HTMLSelectElement).value).toBe('5');
     expect((screen.getByLabelText('Normal: notification') as HTMLSelectElement).value).toBe('all');
-    expect((screen.getByLabelText('Loud: glowing card') as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText('Normal: card effect') as HTMLSelectElement).value).toBe('shake');
+    expect((screen.getByLabelText('Loud: card effect') as HTMLSelectElement).value).toBe('robot');
   });
 
   it('saves the whole table with the one change', () => {
@@ -40,6 +41,9 @@ describe('AlertLevelSettings', () => {
 
     fireEvent.change(screen.getByLabelText('Default level'), { target: { value: 'quiet' } });
     expect(save.mock.calls[2]![0].defaultLevel).toBe('quiet');
+
+    fireEvent.change(screen.getByLabelText('Urgent: card effect'), { target: { value: 'off' } });
+    expect(save.mock.calls[3]![0].levels.urgent).toMatchObject({ card: 'off', glow: false });
   });
 
   it('offers Reset only once the table differs from the defaults', () => {
@@ -63,7 +67,7 @@ describe('AlertLevelSettings', () => {
       expect(screen.getByText('Only your Mac can change these.')).toBeTruthy();
       const urgent = screen.getByRole('rowheader', { name: 'Urgent' }).closest('tr')!;
       expect(within(urgent).getByText('5 min')).toBeTruthy();
-      expect(within(urgent).getAllByText('On')).toHaveLength(2);
+      expect(within(urgent).getAllByText('On')).toHaveLength(1);
       unmount();
     }
     expect(save).not.toHaveBeenCalled();

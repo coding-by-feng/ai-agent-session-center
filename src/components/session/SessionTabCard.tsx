@@ -15,6 +15,9 @@ import WorkerBadge from './WorkerBadge';
 import SessionCallMark from '@/components/voice/SessionCallMark';
 import { useCardCallDescription } from '@/hooks/useCardCallDescription';
 import { isAlerting } from '@/lib/alertNotify';
+import { cardEffectOf, cardToneOf } from '@/lib/cardEffect';
+import { IS_LITE } from '@/lib/edition';
+import { useCardEffectStore } from '@/stores/cardEffectStore';
 import { useSessionAlert } from '@/lib/sessionAlertLevel';
 import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
 import { PutDownIcon } from './SessionFrameIcons';
@@ -192,11 +195,13 @@ export default function SessionTabCard({
 
   // The rail runs down the left, so the peek opens beside it; the top strip's opens below.
   const peekPlacement = useUiStore((s) => (s.navPosition === 'left' && !s.maximized ? 'right' : 'bottom'));
-  // Alert on (Nov 23 2026, lib/alertNotify.ts): the card rings while it finished unseen or needs you, when its alert
-  // level glows (Nov 25 2026, lib/sessionAlertLevel.ts).
+  // The card glows while it finished unseen (green) or needs you (orange), and shakes as that begins, when its alert
+  // level's card effect is on (lib/cardEffect.ts). Lite keeps the amber ring of a Loud session.
   const { outputs: alertOutputs } = useSessionAlert(session);
+  const effectsOn = useCardEffectStore((s) => s.on);
   // Another computer's session has that computer's alert level, not that of a room here holding the same id.
-  const alerting = !host && isAlerting(session, { isCurrent, finishedUnseen: !!needsAttention, glow: alertOutputs.glow });
+  const alerting = !host && isAlerting(session, { isCurrent, finishedUnseen: !!needsAttention, glow: cardEffectOf(session, alertOutputs, effectsOn, IS_LITE) !== 'off' });
+  const shaking = useCardEffectStore((s) => !host && s.shaking.has(session.sessionId));
 
   // Hover peeks at the session (Oct 23 2026): its name, where it runs, your remark and
   // the last prompts you typed, in place of the native "title · project · status" title.
@@ -304,8 +309,10 @@ export default function SessionTabCard({
       triggerClassName={styles.sessionTabTrigger}
     >
     <button
-      className={`${styles.sessionTabCard} ${styles.sessionTabCardCompact}${rail === 'list' ? ` ${styles.railRow}` : rail === 'card' ? ` ${styles.railCard}` : ''}${isCurrent ? ` ${styles.sessionTabCardCurrent}` : ''}${alerting ? ` ${styles.sessionTabCardAlerting}` : ''}`}
+      className={`${styles.sessionTabCard} ${styles.sessionTabCardCompact}${rail === 'list' ? ` ${styles.railRow}` : rail === 'card' ? ` ${styles.railCard}` : ''}${isCurrent ? ` ${styles.sessionTabCardCurrent}` : ''}${alerting ? ` ${styles.sessionTabCardAlerting}` : ''}${shaking ? ` ${styles.sessionTabCardShaking}` : ''}`}
       data-alerting={alerting ? 'true' : undefined}
+      data-alert-tone={alerting && !IS_LITE ? cardToneOf(session) : undefined}
+      data-session-card={host ? undefined : session.sessionId}
       aria-current={isCurrent && !isCopy ? 'true' : undefined}
       data-status={session.status}
       onMouseDown={(e) => {

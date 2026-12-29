@@ -116,6 +116,15 @@ beforeAll(async () => {
       sessions.set(id, next);
       return next;
     },
+    setSessionCardEffect: (id, on) => {
+      const s = sessions.get(id);
+      if (!s) return null;
+      const next = { ...s } as Session;
+      if (on) delete next.cardEffectOff;
+      else next.cardEffectOff = true;
+      sessions.set(id, next);
+      return next;
+    },
     rooms: () => rooms,
     isLocal: (req) => req.get('X-Test-Remote') !== '1',
   }));
@@ -145,12 +154,23 @@ describe('PUT /sessions/:id/alert-level', () => {
   it('sets the level, and null lets it follow again', async () => {
     let res = await put('/sessions/s1/alert-level', { level: 'urgent' });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, alertLevel: 'urgent' });
+    expect(await res.json()).toEqual({ ok: true, alertLevel: 'urgent', cardEffect: true });
     expect(sessions.get('s1')).toMatchObject({ alertLevel: 'urgent', alerted: true, muted: false });
 
     res = await put('/sessions/s1/alert-level', { level: null });
-    expect(await res.json()).toEqual({ ok: true, alertLevel: null });
+    expect(await res.json()).toEqual({ ok: true, alertLevel: null, cardEffect: true });
     expect(sessions.get('s1')?.alertLevel).toBeUndefined();
+  });
+
+  it('switches the card effect alone, leaving the level as it was', async () => {
+    let res = await put('/sessions/s1/alert-level', { cardEffect: false });
+    expect(await res.json()).toEqual({ ok: true, alertLevel: null, cardEffect: false });
+    expect(setLevel).not.toHaveBeenCalled();
+    res = await put('/sessions/s1/alert-level', { cardEffect: true });
+    expect(await res.json()).toEqual({ ok: true, alertLevel: null, cardEffect: true });
+    expect(sessions.get('s1')).not.toHaveProperty('cardEffectOff');
+    expect((await put('/sessions/nope/alert-level', { cardEffect: true })).status).toBe(404);
+    expect((await put('/sessions/s1/alert-level', { cardEffect: 'no' })).status).toBe(400);
   });
 
   it('refuses a level it does not know, and a session it does not have', async () => {
@@ -234,6 +254,6 @@ describe('GET and PUT /alert-levels', () => {
 
   it("lets another device set a session's own level (the session route's visibility gate decides that)", async () => {
     const res = await put('/sessions/s1/alert-level', { level: 'quiet' }, true);
-    expect(await res.json()).toEqual({ ok: true, alertLevel: 'quiet' });
+    expect(await res.json()).toEqual({ ok: true, alertLevel: 'quiet', cardEffect: true });
   });
 });

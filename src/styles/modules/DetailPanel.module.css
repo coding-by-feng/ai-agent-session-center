@@ -1730,20 +1730,33 @@
    it (lib/alertNotify.ts isAlerting). Amber, where the plain finish is the green ✓; the ring is drawn outside the
    box (outline), so the row never reflows. */
 .sessionTabCard.sessionTabCardAlerting {
-  outline: 2px solid var(--accent-orange, #ff9100);
+  --alert-glow: var(--accent-orange, #ff9100);
+
+  outline: 2px solid var(--alert-glow);
   outline-offset: 1px;
   animation: alertCardPulse 1.2s ease-in-out infinite;
 }
+/* Finished, not looked at yet (Dec 29 2026): green, as its ✓. Orange is for what needs you. */
+.sessionTabCard.sessionTabCardAlerting[data-alert-tone='finished'] { --alert-glow: var(--accent-green, #00e676); }
 
 @keyframes alertCardPulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 145, 0, 0.55); }
-  50% { box-shadow: 0 0 10px 2px rgba(255, 145, 0, 0.85); }
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--alert-glow) 55%, transparent); }
+  50% { box-shadow: 0 0 10px 2px color-mix(in srgb, var(--alert-glow) 85%, transparent); }
+}
+
+/* As the moment comes (lib/cardEffect.ts SHAKE_MS), before the glow takes over; never under reduced motion. */
+.sessionTabCard.sessionTabCardShaking { animation: alertCardShake 500ms ease-in-out; }
+
+@keyframes alertCardShake {
+  0%, 100% { transform: none; }
+  15%, 55% { transform: translateX(-4px) rotate(-0.8deg); }
+  35%, 75% { transform: translateX(4px) rotate(0.8deg); }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .sessionTabCard.sessionTabCardAlerting {
     animation: none;
-    box-shadow: 0 0 8px 1px rgba(255, 145, 0, 0.7);
+    box-shadow: 0 0 8px 1px color-mix(in srgb, var(--alert-glow) 70%, transparent);
   }
 }
 

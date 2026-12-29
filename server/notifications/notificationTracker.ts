@@ -2,18 +2,21 @@
 //
 //   observeSession   every session_update broadcast: a wait (question / approval / proceed) opens a record; when the
 //                    session moves off it the record closes as `answered` (an answer route named the device within
-//                    ANSWER_WINDOW_MS) or `cleared`. A turn that finishes is recorded at once as `finished`.
+//                    ANSWER_WINDOW_MS) or `cleared`. A turn that finishes opens a `finished` record, which stands until
+//                    someone has seen it on any device, or the session is busy again, asks, goes Silent or ends
+//                    (Dec 29 2026). It closes as `finished`, dated by when the turn ended, not when it was seen.
 //   observeAlert     a central's alert (alertStore): raised opens or refreshes, dismissed closes.
 //   observeComputer  a paired computer's shared sessions (computerWatch.ts) by the same wait rule; a computer that
 //                    can't be read for COMPUTER_STALE_MS, or is no longer paired, closes its records as `expired`.
 //   dismiss          × from any device: an alert closes for everyone; a session's wait is hidden from every device's
-//                    live list until it ends, and its record keeps who dismissed it.
+//                    live list until it ends, and its record keeps who dismissed it; a finished turn is seen, so over.
 //   sweep            auto-idle decays are not broadcast: re-read each open local record's session and close what no
 //                    longer stands (the session went: `expired`).
 //
 // A session whose alert level does not hint (Silent) is not recorded, as the bell does not list it.
 
 import { randomUUID } from 'node:crypto';
+import { completionStillApplies } from '../../src/lib/sessionAttention.js';
 import { sessionDisplayTitle } from '../../src/lib/sessionDisplayTitle.js';
 import { isTurnFinish, remoteWaitSession, waitDetailOf, waitKindOf, type RemoteWaitRow, type SessionWaitKind } from '../../src/lib/waitKind.js';
 import type { NotificationEnd, NotificationKind, NotificationRecord } from '../../src/types/notification.js';
@@ -68,7 +71,7 @@ export interface NotificationTracker {
   observeComputer(computer: { id: string; name: string }, rows: readonly ComputerRow[] | null): void;
   /** The paired computers now: any other computer's open records close. */
   keepComputers(ids: ReadonlySet<string>): void;
-  /** × on a live item, by its record key. The record, or null when no open record has that key. */
+  /** × on a live item (or a finished turn someone has seen), by its record key. The record, or null when no open record has that key. */
   dismiss(key: string, by: string): NotificationRecord | null;
   sweep(): void;
 }
@@ -96,7 +99,17 @@ export function createNotificationTracker(deps: TrackerDeps): NotificationTracke
   }
 
   function close(rec: NotificationRecord, end: NotificationEnd, endedBy: string | null): void {
-    deps.store.update(rec.id, { endedAt: now(), end, endedBy });
+    // Whatever ended its stay in the list, a finished turn finished when it did.
+    if (rec.kind === 'finished') deps.store.update(rec.id, { endedAt: rec.raisedAt, end: 'finished', endedBy });
+    else deps.store.update(rec.id, { endedAt: now(), end, endedBy });
+  }
+
+  /** Close the session's open finished turn unless it is still unseen news. */
+  function settleFinish(computerId: string | null, sessionId: string, stands: boolean, open: ReadonlyMap<string, NotificationRecord>): boolean {
+    const rec = stands ? undefined : open.get(waitKey(computerId, sessionId, 'finished'));
+    if (!rec) return false;
+    close(rec, 'finished', null);
+    return true;
   }
 
   /** Bring one session's (or one remote row's) open waits in line with the kind it stands on now. */
@@ -111,7 +124,7 @@ export function createNotificationTracker(deps: TrackerDeps): NotificationTracke
     let changed = false;
     const computerId = computer?.id ?? null;
     for (const rec of open.values()) {
-      if (rec.computerId !== computerId || rec.sessionId !== sessionId || rec.kind === 'alert' || rec.kind === kind) continue;
+      if (rec.computerId !== computerId || rec.sessionId !== sessionId || rec.kind === 'alert' || rec.kind === 'finished' || rec.kind === kind) continue;
       const answer = computer ? undefined : answers.get(sessionId);
       const answered = answer && now() - answer.at <= ANSWER_WINDOW_MS;
       close(rec, answered ? 'answered' : 'cleared', answered ? answer.device : null);
@@ -133,11 +146,13 @@ export function createNotificationTracker(deps: TrackerDeps): NotificationTracke
   }
 
   function recordFinish(computer: { id: string; name: string } | null, sessionId: string, title: string): void {
-    const at = now();
+    const key = waitKey(computer?.id ?? null, sessionId, 'finished');
+    // One per session: an earlier turn still unseen (the busy moment between was never broadcast) moves to History.
+    const earlier = openByKey().get(key);
+    if (earlier) close(earlier, 'finished', null);
     insert({
-      key: `${waitKey(computer?.id ?? null, sessionId, 'finished')}@${at}`, kind: 'finished', sessionId,
-      computerId: computer?.id ?? null, computer: computer?.name ?? null, title, detail: 'finished — ready for review',
-      raisedAt: at, endedAt: at, end: 'finished', alertId: null,
+      key, kind: 'finished', sessionId, computerId: computer?.id ?? null, computer: computer?.name ?? null, title,
+      detail: 'finished — ready for review', raisedAt: now(), alertId: null,
     });
   }
 
@@ -169,6 +184,7 @@ export function createNotificationTracker(deps: TrackerDeps): NotificationTracke
         && open.has(waitKey(null, session.sessionId, 'question'))) kind = null;
       const title = sessionDisplayTitle(session);
       changed = reconcile(null, session.sessionId, kind, title, kind ? waitDetailOf(kind, session) : '', open) || changed;
+      changed = settleFinish(null, session.sessionId, record && completionStillApplies(session.status), open) || changed;
       const prev = lastStatus.get(session.sessionId);
       lastStatus.set(session.sessionId, session.status);
       if (record && isTurnFinish(prev, session.status)) {
@@ -230,6 +246,7 @@ export function createNotificationTracker(deps: TrackerDeps): NotificationTracke
         const s = remoteWaitSession(row);
         const kind = waitKindOf(s);
         changed = reconcile(computer, row.id, kind, row.title, kind ? waitDetailOf(kind, s) : '', open) || changed;
+        changed = settleFinish(computer.id, row.id, completionStillApplies(row.status), open) || changed;
         const statusKey = `${computer.id}|${row.id}`;
         const prev = lastStatus.get(statusKey);
         lastStatus.set(statusKey, row.status);
@@ -273,9 +290,10 @@ export function createNotificationTracker(deps: TrackerDeps): NotificationTracke
         }
         return deps.store.get(rec.id);
       }
-      const updated = deps.store.update(rec.id, { dismissedAt: now(), dismissedBy: by });
+      if (rec.kind === 'finished') close(rec, 'finished', by);
+      else deps.store.update(rec.id, { dismissedAt: now(), dismissedBy: by });
       deps.onChange();
-      return updated;
+      return deps.store.get(rec.id);
     },
 
     sweep() {
@@ -293,6 +311,12 @@ export function createNotificationTracker(deps: TrackerDeps): NotificationTracke
         const session = deps.getSession(rec.sessionId);
         if (!session || session.status === 'ended') {
           close(rec, 'expired', null);
+          changed = true;
+          continue;
+        }
+        if (rec.kind === 'finished') {
+          if (deps.shouldRecord(session) && completionStillApplies(session.status)) continue;
+          close(rec, 'finished', null);
           changed = true;
           continue;
         }

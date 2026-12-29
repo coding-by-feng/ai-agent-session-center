@@ -20,7 +20,7 @@ function str(val: unknown): string {
   if (Array.isArray(val)) return String(val[0] ?? '');
   return val != null ? String(val) : '';
 }
-import { findClaudeProcess, killSession, archiveSession, setSessionTitle, setSessionCentralName, setSessionRemark, setSessionPinned, setPinnedOrder, setSessionRecap, setSessionRemoteVisible, setSessionAiPopupEnabled, setSessionHookLevel, setSessionAlertLevel, setSessionAccentColor, setSessionCharacterModel, setSummary, getSession, getAllSessions, detectSessionSource, createTerminalSession, findActiveSessionByConfig, deleteSessionFromMemory, clearAllSessions, resumeSession, reconnectSessionTerminal, reconnectOpsTerminal, registerSessionAlias, resolveSessionId, resumeQueueAfterCancel, syncPlanUsage, getSessionIdByTerminalId, clearSessionCentral, hasSplitTwin, healSplitCard, setLaunchResumeId, resumableIdOf, setSessionAgent } from './sessionStore.js';
+import { findClaudeProcess, killSession, archiveSession, setSessionTitle, setSessionCentralName, setSessionRemark, setSessionPinned, setPinnedOrder, setSessionRecap, setSessionRemoteVisible, setSessionAiPopupEnabled, setSessionHookLevel, setSessionAlertLevel, setSessionCardEffect, setSessionAccentColor, setSessionCharacterModel, setSummary, getSession, getAllSessions, detectSessionSource, createTerminalSession, findActiveSessionByConfig, deleteSessionFromMemory, clearAllSessions, resumeSession, reconnectSessionTerminal, reconnectOpsTerminal, registerSessionAlias, resolveSessionId, resumeQueueAfterCancel, syncPlanUsage, getSessionIdByTerminalId, clearSessionCentral, hasSplitTwin, healSplitCard, setLaunchResumeId, resumableIdOf, setSessionAgent } from './sessionStore.js';
 import { planSwitch, prepareHandoff, switchRefusal } from './agentSwitch.js';
 import { config as serverConfig, CONFIG_PATH as SERVER_CONFIG_PATH, CONFIG_DIR as SERVER_DATA_DIR } from './serverConfig.js';
 import { saveServerConfigKeys } from './mobile/accountEnrollSetting.js';
@@ -686,6 +686,8 @@ const terminalCreateSchema = z.object({
   alerted: z.boolean().optional(),
   /** The session's own alert level (src/lib/attention.ts), carried through a restore. An unknown one is dropped, never a 400. */
   alertLevel: z.enum(ALERT_LEVELS).optional().catch(undefined),
+  /** The card stays still at any level, carried through a restore. */
+  cardEffectOff: z.boolean().optional().catch(undefined),
   accentColor: z.string().max(50).optional(),
   characterModel: z.string().max(100).optional(),
   /** Same cap as remarkSchema — a workspace restore must not smuggle a longer one. */
@@ -2952,7 +2954,7 @@ router.put('/pinned-order', (req: Request, res: Response) => {
 });
 
 // Alert levels (Nov 25 2026): the level table, a session's level, and the older Mute and Alert routes as levels.
-router.use(createAlertLevelRouter({ getSession, setSessionAlertLevel, rooms: () => roomsService.current(), isLocal: mayManageMac }));
+router.use(createAlertLevelRouter({ getSession, setSessionAlertLevel, setSessionCardEffect, rooms: () => roomsService.current(), isLocal: mayManageMac }));
 
 // Update session accent color
 router.put('/sessions/:id/accent-color', (req: Request, res: Response) => {
@@ -3234,6 +3236,7 @@ router.post('/terminals', async (req: Request, res: Response) => {
     if (isLiteHookLevel(body.hookLevel)) config.hookLevel = 'lite';
     if (body.alerted) config.alerted = body.alerted;
     if (body.alertLevel) config.alertLevel = body.alertLevel;
+    if (body.cardEffectOff) config.cardEffectOff = true;
     if (body.accentColor) config.accentColor = body.accentColor;
     if (body.characterModel) config.characterModel = body.characterModel;
     if (body.remark) config.remark = body.remark;

@@ -23,6 +23,8 @@ import {
   ViewIcon,
 } from '@/components/ui/icons';
 import { STATUS_COLORS, STATUS_LEGEND } from '@/lib/sessionStatusStyle';
+import { IS_LITE } from '@/lib/edition';
+import { useCardEffectStore } from '@/stores/cardEffectStore';
 import type { SessionSortMode } from '@/stores/uiStore';
 import type { Room } from '@/stores/roomStore';
 import { computerFilterOf, type ComputerFilter } from '@/lib/remoteStrip';
@@ -85,6 +87,8 @@ export default function SessionViewMenu({
   className,
 }: SessionViewMenuProps) {
   const filtering = selectedRoomIds.size > 0;
+  const effectsOn = useCardEffectStore((s) => s.on);
+  const setEffectsOn = useCardEffectStore((s) => s.setOn);
 
   const sections = useMemo<MenuSection[]>(() => {
     const viewModes: SessionSortMode[] = ['room', 'project', 'activity'];
@@ -152,10 +156,19 @@ export default function SessionViewMenu({
             checked: maximized,
             onSelect: onToggleMaximized,
           },
+          // This device's switch for the whole list; each session has its own in its alert level menu. None in Lite.
+          ...(IS_LITE ? [] : [{
+            kind: 'checkbox' as const,
+            id: 'card-effects',
+            label: 'Card effects',
+            hint: 'Cards shake and glow when a session needs you or finishes',
+            checked: effectsOn,
+            onSelect: () => setEffectsOn(!effectsOn),
+          }]),
         ],
       },
     ];
-  }, [mode, onModeChange, rooms, filtering, selectedRoomIds, onToggleRoom, onClearRooms, computers, computerFilter, onComputerFilterChange, navPosition, onToggleNavPosition, maximized, onToggleMaximized]);
+  }, [effectsOn, setEffectsOn, mode, onModeChange, rooms, filtering, selectedRoomIds, onToggleRoom, onClearRooms, computers, computerFilter, onComputerFilterChange, navPosition, onToggleNavPosition, maximized, onToggleMaximized]);
 
   const projectsFiltered = selectedProjectCount > 0;
   const state = [

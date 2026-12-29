@@ -164,6 +164,8 @@ export interface TerminalConfig {
   alerted?: boolean;
   /** The session's own alert level (src/lib/attention.ts), carried through a restore; wins over `muted` / `alerted`. */
   alertLevel?: AlertLevel;
+  /** The card stays still at any alert level (Session.cardEffectOff), carried through a restore. */
+  cardEffectOff?: boolean;
   accentColor?: string;
   characterModel?: string;
   /** User's progress remark, carried through a workspace restore. */

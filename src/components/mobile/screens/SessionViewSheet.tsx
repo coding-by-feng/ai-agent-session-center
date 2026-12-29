@@ -3,6 +3,7 @@
  *
  *   Look              (Card) (List)
  *   Group by          (Room) (Project) (Status) (Recent)
+ *   Card effects  (on)          (Dec 29 2026, lib/cardEffect.ts: this phone's switch for the whole list)
  *   Arrange sessions ›
  *   Status colours    (✓) Finished  (!) Waiting for approval  …
  *
@@ -10,6 +11,7 @@
  * The rooms and projects shown are chips on the list itself since Dec 29 2026 (SessionTagRows).
  */
 import { ListRow, ListSection, Sheet, StatusRing } from '../kit';
+import { useCardEffectStore } from '@/stores/cardEffectStore';
 import { usePhoneListViewStore, type PhoneListLook } from '@/stores/phoneListViewStore';
 import { GROUP_BY_OPTIONS, type SessionsGroupBy } from '@/lib/chat/sessionsModel';
 import { STATUS_LEGEND } from '@/lib/sessionStatusStyle';
@@ -29,6 +31,8 @@ export interface SessionViewSheetProps {
 
 export default function SessionViewSheet({ open, onClose, groupBy, onGroupBy }: SessionViewSheetProps) {
   const { look, setLook, setArranging } = usePhoneListViewStore();
+  const effectsOn = useCardEffectStore((s) => s.on);
+  const setEffectsOn = useCardEffectStore((s) => s.setOn);
 
   return (
     <Sheet open={open} onClose={onClose} title="View" detents={FIT} testId="session-view-sheet">
@@ -50,7 +54,12 @@ export default function SessionViewSheet({ open, onClose, groupBy, onGroupBy }: 
           </div>
         </div>
       </div>
-      <ListSection label="Arrange">
+      <ListSection label="List">
+        <ListRow
+          title="Card effects"
+          subtitle="Sessions shake and glow when they need you or finish"
+          toggle={{ checked: effectsOn, onChange: setEffectsOn }}
+        />
         <ListRow
           title="Arrange sessions"
           chevron={groupBy === 'room'}

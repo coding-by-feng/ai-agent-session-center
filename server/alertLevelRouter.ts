@@ -7,6 +7,7 @@
 //                                    `requireLocalOnly` answers): the table decides the alerts of sessions hidden
 //                                    from that device too, like the Mac's other settings (`/config/keep-awake`).
 //   PUT  /sessions/:id/alert-level   { level: 'silent' | … | 'urgent' | null } — null: follow the room and the default
+//                                    and/or { cardEffect: false } — its card stays still at any level (true: as its level says)
 //   PUT  /sessions/:id/muted         the older switch, as a level (levelAfterMute)
 //   PUT  /sessions/:id/alerted       the older switch, as a level (levelAfterAlert)
 //
@@ -32,6 +33,8 @@ export interface AlertLevelRouterDeps {
   getSession(sessionId: string): Session | null | undefined;
   /** Sets (or with null clears) a session's own level, keeps the older switches in step and tells every window. */
   setSessionAlertLevel(sessionId: string, level: AlertLevel | null): Session | null;
+  /** Lets the session's card shake and glow as its level says, or keeps it still. */
+  setSessionCardEffect(sessionId: string, on: boolean): Session | null;
   /**
    * The Mac's rooms as its window last sent them (the room mirror), for the level a session follows. They can still
    * name a session by its id from before a re-key; the router reads them under current ids.
@@ -41,7 +44,9 @@ export interface AlertLevelRouterDeps {
   isLocal(req: Request): boolean;
 }
 
-const levelBodySchema = z.object({ level: z.enum(ALERT_LEVELS).nullable() });
+const levelBodySchema = z
+  .object({ level: z.enum(ALERT_LEVELS).nullable().optional(), cardEffect: z.boolean().optional() })
+  .refine((b) => b.level !== undefined || b.cardEffect !== undefined);
 const mutedBodySchema = z.object({ muted: z.boolean() });
 const alertedBodySchema = z.object({ alerted: z.boolean() });
 
@@ -85,15 +90,17 @@ export function createAlertLevelRouter(deps: AlertLevelRouterDeps): Router {
   router.put('/sessions/:id/alert-level', (req, res) => {
     const body = levelBodySchema.safeParse(req.body);
     if (!body.success) {
-      badBody(res, `level must be one of ${ALERT_LEVELS.join(', ')}, or null`);
+      badBody(res, `level must be one of ${ALERT_LEVELS.join(', ')}, or null; cardEffect true or false`);
       return;
     }
-    const updated = deps.setSessionAlertLevel(idOf(req), body.data.level);
+    const { level, cardEffect } = body.data;
+    let updated = level === undefined ? null : deps.setSessionAlertLevel(idOf(req), level);
+    if (cardEffect !== undefined) updated = deps.setSessionCardEffect(idOf(req), cardEffect);
     if (!updated) {
       res.status(404).json({ ok: false, error: 'Session not found' });
       return;
     }
-    res.json({ ok: true, alertLevel: updated.alertLevel ?? null });
+    res.json({ ok: true, alertLevel: updated.alertLevel ?? null, cardEffect: updated.cardEffectOff !== true });
   });
 
   /** An older switch: the level it asks for, given the session's own level and the one it follows. */

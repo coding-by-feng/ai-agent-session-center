@@ -23,11 +23,11 @@ describe('the five levels', () => {
   it('default to Mute, Alert and a Normal that notifies every moment (Dec 18 2026), with Urgent repeating every 5 min', () => {
     const { levels, defaultLevel } = DEFAULT_ALERT_CONFIG;
     expect(defaultLevel).toBe('normal');
-    expect(levels.silent).toEqual({ sound: 'none', notify: 'none', push: false, glow: false, hint: false, repeatMin: 0 });
-    expect(levels.quiet).toEqual({ sound: 'none', notify: 'none', push: false, glow: false, hint: true, repeatMin: 0 });
-    expect(levels.normal).toEqual({ sound: 'normal', notify: 'all', push: true, glow: false, hint: true, repeatMin: 0 });
-    expect(levels.loud).toEqual({ sound: 'loud', notify: 'all', push: true, glow: true, hint: true, repeatMin: 0 });
-    expect(levels.urgent).toEqual({ sound: 'loud', notify: 'all', push: true, glow: true, hint: true, repeatMin: 5 });
+    expect(levels.silent).toEqual({ sound: 'none', notify: 'none', push: false, card: 'off', glow: false, hint: false, repeatMin: 0 });
+    expect(levels.quiet).toEqual({ sound: 'none', notify: 'none', push: false, card: 'off', glow: false, hint: true, repeatMin: 0 });
+    expect(levels.normal).toEqual({ sound: 'normal', notify: 'all', push: true, card: 'shake', glow: true, hint: true, repeatMin: 0 });
+    expect(levels.loud).toEqual({ sound: 'loud', notify: 'all', push: true, card: 'robot', glow: true, hint: true, repeatMin: 0 });
+    expect(levels.urgent).toEqual({ sound: 'loud', notify: 'all', push: true, card: 'robot', glow: true, hint: true, repeatMin: 5 });
   });
 
   it('knows a level when it sees one', () => {
@@ -140,14 +140,33 @@ describe('the level table', () => {
     expect(readAlertConfigBody(body)?.levels.silent).toEqual(DEFAULT_ALERT_CONFIG.levels.silent);
   });
 
+  it('reads a table from before card effects: the new default, unless its glow had been switched', () => {
+    const before = (level: 'normal' | 'loud' | 'urgent', over = {}) =>
+      Object.fromEntries(Object.entries({ ...DEFAULT_ALERT_CONFIG.levels[level], ...over }).filter(([key]) => key !== 'card'));
+    const oldNormal = before('normal', { glow: false });
+    const oldLoud = before('loud', { glow: true });
+    const never = parseAlertConfig({ levels: { normal: oldNormal, loud: oldLoud } }).levels;
+    expect([never.normal.card, never.loud.card, never.urgent.card]).toEqual(['shake', 'robot', 'robot']);
+    const switched = parseAlertConfig({ levels: { normal: { ...oldNormal, glow: true }, loud: { ...oldLoud, glow: false } } }).levels;
+    expect([switched.normal.card, switched.loud.card]).toEqual(['shake', 'off']);
+    const bare = before('urgent');
+    expect(readAlertConfigBody({ ...DEFAULT_ALERT_CONFIG, levels: { ...DEFAULT_ALERT_CONFIG.levels, urgent: bare } })?.levels.urgent.card).toBe('robot');
+  });
+
+  it('writes glow in step with the card effect, for builds that only know glow', () => {
+    const body = { ...DEFAULT_ALERT_CONFIG, levels: { ...DEFAULT_ALERT_CONFIG.levels, loud: { ...DEFAULT_ALERT_CONFIG.levels.loud, card: 'off', glow: true } } };
+    expect(readAlertConfigBody(body)?.levels.loud).toMatchObject({ card: 'off', glow: false });
+    expect(parseAlertConfig({ levels: { quiet: { card: 'robot' } } }).levels.quiet).toMatchObject({ card: 'robot', glow: true });
+  });
+
   it('sums a level up in a few words, for the picker', () => {
     const { levels } = DEFAULT_ALERT_CONFIG;
     expect(alertLevelSummary(levels.silent)).toBe('No sound, notification or push');
     expect(alertLevelSummary(levels.quiet)).toBe('No sound, notification or push');
-    expect(alertLevelSummary(levels.normal)).toBe('Sounds · notification · phone push');
-    expect(alertLevelSummary({ ...levels.normal, notify: 'proceed' })).toBe('Sounds · notification for proceed asks · phone push');
-    expect(alertLevelSummary(levels.loud)).toBe('Loud sound · notification · phone push · glowing card');
-    expect(alertLevelSummary(levels.urgent)).toBe('Loud sound · notification · phone push · glowing card · again every 5 min');
+    expect(alertLevelSummary(levels.normal)).toBe('Sounds · notification · phone push · card shakes');
+    expect(alertLevelSummary({ ...levels.normal, notify: 'proceed' })).toBe('Sounds · notification for proceed asks · phone push · card shakes');
+    expect(alertLevelSummary(levels.loud)).toBe('Loud sound · notification · phone push · card shakes, robot jumps out');
+    expect(alertLevelSummary(levels.urgent)).toBe('Loud sound · notification · phone push · card shakes, robot jumps out · again every 5 min');
   });
 });
 

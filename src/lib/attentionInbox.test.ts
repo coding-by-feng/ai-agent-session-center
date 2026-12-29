@@ -1,14 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ALERT_CONFIG, type AlertLevel } from '@/lib/attention';
 import type { RaisedAlert } from '@/types';
+import type { NotificationRecord } from '@/types/notification';
 import {
+  FINISHED_WORDS,
+  finishedItems,
   HINT_MERGE_MS,
   mergeHint,
   newMoments,
   pruneHidden,
+  unseenFinishIds,
+  unseenFinishKeys,
   waitAge,
   waitKindOf,
   waitingItems,
+  type FinishedSession,
   type InboxSession,
   type WaitItem,
 } from './attentionInbox';
@@ -159,5 +165,39 @@ describe('waitAge', () => {
     expect(waitAge(0, 3 * 3_600_000 + 5)).toBe('3h');
     expect(waitAge(0, 50 * 3_600_000)).toBe('2d');
     expect(waitAge(10, 0)).toBe('now');
+  });
+});
+
+describe('finished turns nobody has looked at (Dec 29 2026)', () => {
+  const finish = (sessionId: string, over: Partial<NotificationRecord> = {}): NotificationRecord => ({
+    id: `n-${sessionId}`, key: `${over.computerId ?? 'local'}|${sessionId}:finished`, kind: 'finished', sessionId, computerId: null, computer: null,
+    title: `Title ${sessionId}`, detail: '', raisedAt: 5_000, endedAt: null, end: null, endedBy: null, dismissedAt: null, dismissedBy: null, alertId: null, ...over,
+  });
+
+  it('one row per session with its last words, newest first', () => {
+    const sessions = new Map<string, FinishedSession>([
+      ['a', { ...session('a', { status: 'waiting' }), responseLog: [{ text: 'old' }, { text: '**Done**: all `tests` pass' }] }],
+      ['b', session('b', { status: 'idle' })],
+    ]);
+    expect(finishedItems([finish('a'), finish('b', { raisedAt: 6_000 })], sessions, [])).toMatchObject([
+      { sessionId: 'b', words: FINISHED_WORDS },
+      { sessionId: 'a', title: 'Title a', words: 'Done : all tests pass' },
+    ]);
+  });
+
+  it('leaves out one seen, one cleared, one still waiting on you, and one that is gone', () => {
+    const sessions = new Map(['a', 'b', 'c'].map((id) => [id, session(id, { status: 'waiting' })]));
+    const asks = waitingItems([session('c', { status: 'waiting', pendingProceedAt: 5 })], [], ctx());
+    const records = [finish('a', { endedAt: 7_000 }), finish('b', { dismissedAt: 7_000 }), finish('c'), finish('gone')];
+    expect(finishedItems(records, sessions, asks)).toEqual([]);
+  });
+
+  it('names a paired computer’s, and keeps its sessions apart from this Mac’s', () => {
+    const records = [finish('a'), finish('a', { computerId: 'air', computer: 'Air' })];
+    const items = finishedItems(records, new Map([['a', session('a', { status: 'waiting' })]]), []);
+    expect(items.map((i) => i.computer)).toEqual([undefined, 'Air']);
+    expect(unseenFinishKeys(records, 'a')).toEqual(['local|a:finished']);
+    expect(unseenFinishKeys(records, 'a', 'air')).toEqual(['air|a:finished']);
+    expect([...unseenFinishIds([finish('b', { dismissedAt: 1 }), finish('a')])]).toEqual(['a']);
   });
 });

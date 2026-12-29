@@ -42,6 +42,8 @@ import { centralGlyph, centralLabel } from '@/lib/centralChoice';
 import { useClock } from '@/lib/chat/clock';
 import type { PhoneListLook } from '@/stores/phoneListViewStore';
 import { PhoneCallIcon, PinIcon } from '../phoneIcons';
+import { cardToneOf } from '@/lib/cardEffect';
+import { useCardEffectStore } from '@/stores/cardEffectStore';
 import { useOpenSessionBeside } from './useOpenSessionBeside';
 import type { GripHandlers } from './useSessionRoomDrag';
 import styles from '@/styles/modules/mobile/Sessions.module.css';
@@ -139,10 +141,11 @@ export default function SessionListRow({
   const cliWord = cli === 'claude' ? 'Claude Code' : cli ? agentLabel(cli) : null;
   const queuedWords = queued > 0 ? `${queued} queued prompt${queued === 1 ? '' : 's'}` : null;
   const ringing = alerting && !current;
+  const shaking = useCardEffectStore((s) => s.shaking.has(session.sessionId));
   const centralWords = central ? centralLabel(central, centralRoomName) : null;
   const spoken = [
     title, number ? `number ${number}` : null, centralWords, cliWord, session.isExternal ? 'started outside AASC' : null, status,
-    ringing ? 'alert' : null, calling ? 'on a call' : null, words === status ? null : words, project, room ? `room ${room.name}` : null,
+    ringing && session.alerted ? 'alert' : null, calling ? 'on a call' : null, words === status ? null : words, project, room ? `room ${room.name}` : null,
     task ? workerBadgeLabel(task, taskCentral, taskRoom) : null, queuedWords, session.pinned ? 'pinned' : null, age === 'now' ? 'active now' : `${age} ago`,
   ]
     .filter(Boolean)
@@ -186,7 +189,7 @@ export default function SessionListRow({
       data-look={look}
       data-testid={`session-row-${session.sessionId}`}
     >
-      <span className={styles.avatar} data-alerting={ringing ? '' : undefined}>
+      <span className={styles.avatar} data-alerting={ringing ? '' : undefined} data-alert-tone={ringing ? cardToneOf(session) : undefined}>
         <StatusRing status={shown} interrupted={faultMark(session)} size={look === 'list' ? 'small' : 'regular'} />
       </span>
       {look === 'card' ? (
@@ -246,6 +249,8 @@ export default function SessionListRow({
       className={styles.item}
       data-grip={grip ? '' : undefined}
       data-dragging={dragging ? '' : undefined}
+      data-session-card={session.sessionId}
+      data-shaking={shaking && !dragging ? '' : undefined}
       style={dragging ? ({ '--drag-y': `${dragY}px` } as CSSProperties) : undefined}
     >
       {swipeActions?.length ? <SwipeRow actions={swipeActions}>{withMenu}</SwipeRow> : withMenu}

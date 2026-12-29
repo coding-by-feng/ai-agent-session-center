@@ -1979,6 +1979,7 @@ export async function createTerminalSession(terminalId: string, config: Terminal
   // The alert level (src/lib/attention.ts): a restore's own level, else its older switches as one, with the
   // switches kept as its mirror, so older clients read the same thing.
   applyAlertLevel(session, ownAlertLevel(config) ?? null);
+  if (config.cardEffectOff) session.cardEffectOff = true;
   // Hands-off (server/mcp) survives a restore like the level does, and is on the first broadcast.
   if (config.handsOff) session.handsOff = true;
   // The Automation mark is on the card from its first broadcast, so the next auto-save keeps it.
@@ -2607,6 +2608,23 @@ export function setSessionAlertLevel(sessionId: string, level: AlertLevel | null
   const session = id === null ? undefined : sessions.get(id);
   if (id === null || !session) return null;
   applyAlertLevel(session, level);
+  invalidateSessionsCache();
+  dropPendingSessionUpdates(session.sessionId);
+  void broadcastAsync({ type: WS_TYPES.SESSION_UPDATE, session: { ...session } });
+  return { ...session };
+}
+
+/**
+ * Let the session's card shake, glow and send its robot out as its alert level says, or keep it still at any level
+ * (Dec 29 2026, src/lib/cardEffect.ts). Absent means on, so switching it on removes the flag. Broadcast and re-key as
+ * `setSessionAlertLevel`.
+ */
+export function setSessionCardEffect(sessionId: string, on: boolean): Session | null {
+  const id = resolveSessionId(sessionId);
+  const session = id === null ? undefined : sessions.get(id);
+  if (id === null || !session) return null;
+  if (on) delete session.cardEffectOff;
+  else session.cardEffectOff = true;
   invalidateSessionsCache();
   dropPendingSessionUpdates(session.sessionId);
   void broadcastAsync({ type: WS_TYPES.SESSION_UPDATE, session: { ...session } });

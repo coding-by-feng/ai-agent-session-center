@@ -7,7 +7,9 @@
  *   waitingItems  every session that waits, and every alert a central raised (src/types/alert.ts), as one list,
  *                 newest first. A session's alert level decides whether it is listed at all (its `hint` output:
  *                 Silent never is); a central's alert is listed at the level it asked for under the session's own
- *                 (src/lib/raisedAlerts.ts). A finished turn is not here: review comes with the Flow lanes.
+ *                 (src/lib/raisedAlerts.ts). A finished turn asks for nothing, so it is not here but in:
+ *   finishedItems the finished turns nobody has looked at yet (Dec 29 2026), from the Mac's record: one row per
+ *                 session with its last words, until someone opens it on any device, it works again, or ×
  *   newMoments    the items that were not there at the last look (a first look never counts, so opening AASC
  *                 doesn't bring every standing wait back as a hint)
  *   pruneHidden   the bell's × hides a session's item until that moment is over; then the next one shows
@@ -155,6 +157,67 @@ export function mergeHint(current: Hint | null, fresh: readonly WaitItem[], now:
     return { item: newest, more: current.more + fresh.length, shownAt: now };
   }
   return { item: newest, more: fresh.length - 1, shownAt: now };
+}
+
+// ---- Finished, not looked at yet (Dec 29 2026) ----
+
+export interface FinishedItem {
+  /** The Mac's record key: what marks it seen. */
+  key: string;
+  sessionId: string;
+  title: string;
+  /** The session's last words, or that it is ready when this window has none (a paired computer's). */
+  words: string;
+  since: number;
+  computerId?: string;
+  computer?: string;
+}
+
+/** What a session must offer for its finished row. */
+export interface FinishedSession extends InboxSession {
+  responseLog?: ReadonlyArray<{ text: string }>;
+}
+
+export const FINISHED_WORDS = 'ready for review';
+
+function lastWords(s: FinishedSession | undefined): string {
+  const text = s?.responseLog?.at(-1)?.text ?? '';
+  // Markdown marks read as noise in one line.
+  return clip(text.replace(/[`*#>|]+/g, ' ').replace(/\s+/g, ' ').trim()) || FINISHED_WORDS;
+}
+
+const isUnseenFinish = (r: NotificationRecord): boolean => r.kind === 'finished' && r.endedAt === null && r.dismissedAt === null;
+
+/**
+ * The finished turns nobody has looked at, newest first. A session listed among `waits` (a proceed ask, hidden with ×
+ * or not) is left out: one session, one row.
+ */
+export function finishedItems(
+  records: readonly NotificationRecord[],
+  sessions: ReadonlyMap<string, FinishedSession>,
+  waits: readonly WaitItem[],
+): FinishedItem[] {
+  const waiting = new Set(waits.map((w) => `${w.computerId ?? ''}|${w.sessionId}`));
+  return records.flatMap((r): FinishedItem[] => {
+    if (!isUnseenFinish(r) || waiting.has(`${r.computerId ?? ''}|${r.sessionId}`)) return [];
+    const base = { key: r.key, sessionId: r.sessionId, since: r.raisedAt };
+    if (r.computerId !== null) {
+      return [{ ...base, title: r.title, words: FINISHED_WORDS, computerId: r.computerId, computer: r.computer ?? 'Another computer' }];
+    }
+    const s = sessions.get(r.sessionId);
+    if (!s || s.isFloating) return [];
+    return [{ ...base, title: sessionDisplayTitle(s), words: lastWords(s) }];
+  }).sort((a, b) => b.since - a.since);
+}
+
+/** The unseen finishes of one session: what opening it marks seen. `computerId` null: this Mac's. */
+export function unseenFinishKeys(records: readonly NotificationRecord[], sessionId: string, computerId: string | null = null): string[] {
+  return records.filter((r) => isUnseenFinish(r) && r.sessionId === sessionId && r.computerId === computerId).map((r) => r.key);
+}
+
+/** The sessions with an unseen finish on `computerId` (null: this Mac). */
+export function unseenFinishIds(records: readonly NotificationRecord[], computerId: string | null = null): ReadonlySet<string> {
+  return new Set(records.filter((r) => isUnseenFinish(r) && r.computerId === computerId).map((r) => r.sessionId));
 }
 
 // ---- The notifications center (Dec 21 2026): the Mac's shared record, grouped ----

@@ -7,7 +7,7 @@
 import { create } from 'zustand';
 import type { Hint, WaitItem } from '@/lib/attentionInbox';
 import { mergeHint, pruneHidden, recordKeyOf } from '@/lib/attentionInbox';
-import { dismissNotification, fetchOpenNotifications } from '@/lib/notificationsApi';
+import { dismissNotification, dismissNotifications, fetchOpenNotifications } from '@/lib/notificationsApi';
 import type { RaisedAlert } from '@/types';
 import type { NotificationRecord } from '@/types/notification';
 
@@ -29,6 +29,8 @@ interface AttentionState {
   dismiss: (item: WaitItem) => void;
   /** Close a central's alert for every device (the bell's ×, the phone Inbox's Dismiss). */
   dismissAlert: (alertId: string) => void;
+  /** Finished turns looked at, or cleared with ×: closed for every device. */
+  markFinishedSeen: (keys: readonly string[]) => void;
   /** The items listed now: forget hides and first sightings of items that went, note the new ones. */
   track: (items: readonly WaitItem[], now: number) => void;
   showHint: (fresh: readonly WaitItem[], now: number) => void;
@@ -71,6 +73,16 @@ export const useAttentionStore = create<AttentionState>((set, get) => ({
         body: '{}',
       }).then(() => undefined);
     }).catch(() => { /* the next alerts_update says what the server has */ });
+  },
+
+  markFinishedSeen: (keys) => {
+    if (keys.length === 0) return;
+    const gone = new Set(keys);
+    set((s) => ({ records: s.records.filter((r) => !gone.has(r.key)) }));
+    void dismissNotifications(keys).then((ok) => {
+      // Refused or offline: the Mac's own list says what is still open.
+      if (!ok) void fetchNotificationRecords();
+    });
   },
 
   track: (items, now) => {

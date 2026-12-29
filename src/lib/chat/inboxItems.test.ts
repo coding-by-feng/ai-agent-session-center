@@ -182,16 +182,22 @@ describe('read state, per phone', () => {
 
   it('counts what this phone has not read, and marks items read', () => {
     const items = inboxItems(map(session('a', 'approval', { pendingRequest: bash() }), session('d', 'waiting', { responseLog: [{ text: 'x', timestamp: NOW }] })), { titleOf, now: NOW });
-    expect(unreadCount(items, {})).toBe(2);
+    expect(unreadCount(items, {}, new Set(['d']))).toBe(2);
     const read = markRead({}, [items[0].id], NOW);
-    expect(unreadCount(items, read)).toBe(1);
+    expect(unreadCount(items, read, new Set(['d']))).toBe(1);
+  });
+
+  it('a finish somebody has looked at on another device is not unread here', () => {
+    const items = inboxItems(map(session('d', 'waiting', { responseLog: [{ text: 'x', timestamp: NOW }] })), { titleOf, now: NOW });
+    expect(unreadCount(items, {}, new Set(['d']))).toBe(1);
+    expect(unreadCount(items, {}, new Set())).toBe(0);
   });
 
   it('a new request on the same session is unread again', () => {
     const before = inboxItems(map(session('a', 'approval', { pendingRequest: bash('t1') })), { titleOf, now: NOW });
     const read = markRead({}, before.map((i) => i.id), NOW);
     const after = inboxItems(map(session('a', 'approval', { pendingRequest: bash('t2') })), { titleOf, now: NOW });
-    expect(unreadCount(after, read)).toBe(1);
+    expect(unreadCount(after, read, new Set())).toBe(1);
   });
 
   it('survives a reload, and an unreadable store reads as nothing read', () => {

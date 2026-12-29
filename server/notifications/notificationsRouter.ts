@@ -3,7 +3,9 @@
 //   GET  /notifications?state=now                 the open records this device may see (dismissed ones carry dismissedAt)
 //   GET  /notifications?state=history&before=&limit=&kind=&computer=
 //                                                 ended records, newest first
-//   POST /notifications/dismiss { key }           × from any device (notificationTracker.ts `dismiss`)
+//   POST /notifications/dismiss { key }           × from any device (notificationTracker.ts `dismiss`), or a finished
+//                                                 turn someone has seen
+//   POST /notifications/dismiss { keys }          the same for several (Clear all); ones already gone are skipped
 //
 // Every change goes to each device cut for what it may see (`notifications_update`). A remote device (a phone, a
 // signed-in browser) sees this Mac's shared sessions only, and never a paired computer's records: those reach this
@@ -52,7 +54,12 @@ export interface NotificationsService {
   dispose(): void;
 }
 
-const dismissSchema = z.object({ key: z.string().min(1).max(500) }).strict();
+const keySchema = z.string().min(1).max(500);
+export const NOTIFICATIONS_DISMISS_MAX = 200;
+const dismissSchema = z.union([
+  z.object({ key: keySchema }).strict(),
+  z.object({ keys: z.array(keySchema).min(1).max(NOTIFICATIONS_DISMISS_MAX) }).strict(),
+]);
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : Array.isArray(v) && typeof v[0] === 'string' ? v[0] : '');
 
@@ -121,7 +128,16 @@ export function createNotificationsService(deps: NotificationsServiceDeps): Noti
       return;
     }
     const isLocal = deps.isLocal(req);
-    const rec = deps.store.open().find((r) => r.key === parsed.data.key);
+    const body = parsed.data;
+    if ('keys' in body) {
+      const wanted = new Set(body.keys);
+      const mine = deps.store.open().filter((r) => wanted.has(r.key) && visible(isLocal)(r));
+      const by = deps.deviceOf(req);
+      for (const r of mine) deps.tracker.dismiss(r.key, by);
+      res.json({ ok: true, count: mine.length });
+      return;
+    }
+    const rec = deps.store.open().find((r) => r.key === body.key);
     if (!rec || !visible(isLocal)(rec)) {
       res.status(404).json({ ok: false, error: 'Not found' });
       return;

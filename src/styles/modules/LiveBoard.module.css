@@ -207,6 +207,17 @@
   outline-offset: 2px;
 }
 
+/* It needs you or finished just now (lib/cardEffect.ts); never under reduced motion. */
+.card[data-shaking] {
+  animation: boardCardShake 500ms ease-in-out;
+}
+
+@keyframes boardCardShake {
+  0%, 100% { transform: none; }
+  15%, 55% { transform: translateX(-5px) rotate(-0.4deg); }
+  35%, 75% { transform: translateX(5px) rotate(0.4deg); }
+}
+
 /* Blocked on the user (approval / input), or its answer asks you to proceed (Oct 23 2026):
    the whole frame takes the status colour. Its own hover/active rules follow: this selector
    is as specific as .card:hover, and coming later it would otherwise swallow both. */

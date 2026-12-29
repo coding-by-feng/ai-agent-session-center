@@ -12,6 +12,7 @@ import { useMemo, type ReactNode } from 'react';
 import type { Room, Session } from '@/types';
 import type { RemoteFrame } from '@/lib/remoteStrip';
 import { useCompletionAttention } from '@/hooks/useSessionStrip';
+import { useFinishedCleared } from '@/hooks/useFinishedSeen';
 import { useRemoteSessionRoomDrop, type SessionRoomDrop } from '@/hooks/useSessionRoomDrop';
 import { groupByRoom } from '@/lib/builtinFrameGroups';
 import type { ComputerSessionRow } from '@/lib/computersApi';
@@ -70,6 +71,7 @@ export default function RemoteSessionList({ frame, control, now, vertical, alone
   );
   const rooms = useMemo(() => remoteRooms(rows, control?.rooms), [rows, control?.rooms]);
   const [attentionIds, acknowledge] = useCompletionAttention(sessions, currentId);
+  useFinishedCleared(computerId, acknowledge);
 
   const items = useMemo((): StripItem[] => {
     // The top bar is one row: its cards name nothing below them, so no frame inside this computer's frame.

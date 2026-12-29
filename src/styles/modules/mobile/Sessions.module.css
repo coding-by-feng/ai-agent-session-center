@@ -418,19 +418,31 @@
 /* An alerted session that finished unseen or needs you (Nov 24 2026, the desktop card's ring): the status ring
    pulses in the approval colour. Reduced motion keeps a steady ring. The ring is on top of the status glyph,
    which still says which moment it is (never colour alone). */
+.avatar[data-alerting] { --alert-glow: var(--ph-status-approval); }
+/* Finished, not looked at yet (Dec 29 2026): green, as on the Mac. */
+.avatar[data-alert-tone='finished'] { --alert-glow: var(--ph-status-finished); }
 .avatar[data-alerting]::after {
   content: '';
   position: absolute;
   inset: -3px;
   border-radius: 50%;
-  border: 2px solid var(--ph-status-approval);
+  border: 2px solid var(--alert-glow);
   pointer-events: none;
   animation: alertRingPulse 1.2s ease-in-out infinite;
 }
 
 @keyframes alertRingPulse {
-  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 color-mix(in srgb, var(--ph-status-approval) 55%, transparent); }
-  50% { opacity: 0.75; box-shadow: 0 0 8px 2px color-mix(in srgb, var(--ph-status-approval) 70%, transparent); }
+  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 color-mix(in srgb, var(--alert-glow) 55%, transparent); }
+  50% { opacity: 0.75; box-shadow: 0 0 8px 2px color-mix(in srgb, var(--alert-glow) 70%, transparent); }
+}
+
+/* It needs you or finished just now (lib/cardEffect.ts); never under reduced motion. */
+.item[data-shaking] { animation: phoneRowShake 500ms ease-in-out; }
+
+@keyframes phoneRowShake {
+  0%, 100% { transform: none; }
+  15%, 55% { transform: translateX(-6px); }
+  35%, 75% { transform: translateX(6px); }
 }
 
 @media (prefers-reduced-motion: reduce) {

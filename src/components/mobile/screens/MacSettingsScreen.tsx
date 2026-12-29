@@ -10,7 +10,7 @@ import ChoiceRow, { type Choice } from './ChoiceRow';
 import { usePhoneNavStore } from '@/stores/phoneNavStore';
 import { showToast } from '@/components/ui/ToastContainer';
 import {
-  ALERT_LEVELS, ALERT_LEVEL_LABEL, REPEAT_MINUTES, type AlertConfig, type AlertLevel, type AlertLevelOutputs, type AlertNotify, type AlertSound,
+  ALERT_LEVELS, ALERT_LEVEL_LABEL, REPEAT_MINUTES, type AlertConfig, type AlertLevel, type AlertLevelOutputs, type AlertNotify, type AlertSound, type CardEffect,
 } from '@/lib/attention';
 import { SLEEP_CHOICES, sleepChoiceLabel } from '@/lib/sessionSleepChoices';
 import {
@@ -26,6 +26,9 @@ const SOUNDS: readonly Choice<AlertSound>[] = [{ value: 'none', label: 'Off' }, 
 const NOTIFY: readonly Choice<AlertNotify>[] = [
   { value: 'none', label: 'Off' }, { value: 'proceed', label: 'Proceed asks' }, { value: 'all', label: 'Every moment' },
 ];
+const CARD: readonly Choice<CardEffect>[] = [
+  { value: 'off', label: 'Off' }, { value: 'shake', label: 'Shake and glow' }, { value: 'robot', label: 'Shake, robot and glow' },
+];
 const LEVELS: readonly Choice<AlertLevel>[] = ALERT_LEVELS.map((value) => ({ value, label: ALERT_LEVEL_LABEL[value] }));
 const LANGUAGES: readonly Choice<CallSettings['language']>[] = [
   { value: 'auto', label: 'Detect it' }, { value: 'en', label: 'English' }, { value: 'zh', label: 'Chinese (with English terms)' },
@@ -37,7 +40,7 @@ const withCurrent = <T,>(all: readonly T[], now: T): T[] => (all.includes(now) ?
 function levelLine(o: AlertLevelOutputs): string {
   const on = [
     o.sound !== 'none' && (o.sound === 'loud' ? 'loud sound' : 'sound'), o.notify !== 'none' && 'notification', o.push && 'phone push',
-    o.glow && 'glow', o.repeatMin > 0 && `every ${o.repeatMin} min`,
+    o.card === 'robot' ? 'card shakes, robot' : o.card === 'shake' && 'card shakes', o.repeatMin > 0 && `every ${o.repeatMin} min`,
   ].filter(Boolean).join(', ');
   return on ? on[0].toUpperCase() + on.slice(1) : o.hint ? 'Only in the bell' : 'Nothing';
 }
@@ -55,7 +58,7 @@ function LevelSheet({ level, table, onSave, onClose }: {
         <ChoiceRow title="Sound" name={`${name}: sound`} choices={SOUNDS} value={out.sound} onChoose={(sound) => set({ sound })} />
         <ChoiceRow title="Notification" name={`${name}: notification`} choices={NOTIFY} value={out.notify} onChoose={(notify) => set({ notify })} />
         <ListRow title="Phone push" toggle={{ checked: out.push, onChange: (push) => set({ push }) }} />
-        <ListRow title="Glowing card" toggle={{ checked: out.glow, onChange: (glow) => set({ glow }) }} />
+        <ChoiceRow title="Card effect" name={`${name}: card effect`} choices={CARD} value={out.card} onChoose={(card) => set({ card, glow: card !== 'off' })} />
         <ChoiceRow title="Repeat" name={`${name}: repeat`} choices={repeats} value={String(out.repeatMin)} onChoose={(m) => set({ repeatMin: Number(m) })} />
       </ListSection>
     </Sheet>

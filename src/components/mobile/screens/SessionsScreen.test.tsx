@@ -595,7 +595,7 @@ describe('SessionsScreen', () => {
       });
 
       // The desktop card's Alert ring, on the phone (Nov 24 2026): Alert on and it needs you or finished unseen.
-      it('rings an alerted session that needs you, not one without Alert, and says so', () => {
+      it('glows on a session that needs you (orange) or finished (green), not on a Quiet one, and says Alert on', () => {
         const sessions = fixtures();
         sessions.set('s1', { ...sessions.get('s1')!, alerted: true } as Session); // approval
         sessions.set('s2', { ...sessions.get('s2')!, alerted: true } as Session); // working: nothing to ring for
@@ -605,7 +605,12 @@ describe('SessionsScreen', () => {
         expect(avatarOf('s1')).not.toBeNull();
         expect(screen.getAllByTestId('session-row-s1')[0].getAttribute('aria-label')).toMatch(/, alert,/);
         expect(avatarOf('s2')).toBeNull();
-        expect(avatarOf('s3')).toBeNull(); // waiting but no Alert
+        expect(avatarOf('s1')!.getAttribute('data-alert-tone')).toBe('needs');
+        expect(avatarOf('s3')!.getAttribute('data-alert-tone')).toBe('finished'); // Normal glows too (Dec 29 2026)
+        const quiet = new Map(sessions);
+        quiet.set('s3', { ...quiet.get('s3')!, alertLevel: 'quiet' } as Session);
+        act(() => useSessionStore.setState({ sessions: quiet }));
+        expect(avatarOf('s3')).toBeNull();
       });
 
       // The desktop rail's Put down / Put back, on the phone (Nov 24 2026).

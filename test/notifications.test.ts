@@ -141,12 +141,56 @@ describe('notification tracker', () => {
     expect(store.history({ limit: 1 })[0]).toMatchObject({ sessionId: 's2', end: 'cleared', endedBy: null });
   });
 
-  it('records a finished turn at once, and skips a Silent session and a floating one', () => {
+  it('keeps a finished turn open until it is seen, then History dates it by when it finished', () => {
     see({ sessionId: 's1', status: 'working', title: 'w' });
     clock += 10;
     see({ sessionId: 's1', status: 'waiting', title: 'w' });
-    const [done] = store.history({ limit: 5 });
-    expect(done).toMatchObject({ kind: 'finished', end: 'finished', raisedAt: clock, endedAt: clock });
+    const finishedAt = clock;
+    expect(store.open()).toEqual([expect.objectContaining({ kind: 'finished', key: waitKey(null, 's1', 'finished'), raisedAt: finishedAt })]);
+    expect(store.history({ limit: 5 })).toHaveLength(0);
+    see({ sessionId: 's1', status: 'idle', title: 'w' }); // the five-minute decay is not "seen"
+    expect(store.open()).toHaveLength(1);
+    clock += 60_000;
+    expect(tracker.dismiss(waitKey(null, 's1', 'finished'), 'Pixel 9')).toMatchObject({ end: 'finished', endedAt: finishedAt, endedBy: 'Pixel 9', dismissedAt: null });
+    expect(store.open()).toHaveLength(0);
+  });
+
+  it('closes a finished turn when its session works again, asks, ends or goes Silent, and keeps one per session', () => {
+    const finish = (id: string) => { see({ sessionId: id, status: 'working' }); see({ sessionId: id, status: 'waiting' }); };
+    for (const status of ['prompting', 'approval', 'ended']) {
+      finish('s1');
+      expect(store.open().map((r) => r.kind)).toEqual(['finished']);
+      see({ sessionId: 's1', status });
+      expect(store.open().filter((r) => r.kind === 'finished')).toHaveLength(0);
+      see({ sessionId: 's1', status: 'idle' });
+    }
+    finish('s2');
+    finish('s2');
+    expect(store.open()).toHaveLength(1);
+    silent.add('s2');
+    see({ sessionId: 's2', status: 'waiting' });
+    expect(store.open()).toHaveLength(0);
+    expect(new Set(store.history({ limit: 20, kind: 'finished' }).map((r) => r.end))).toEqual(new Set(['finished']));
+  });
+
+  it('sweep closes the finished turn of a session that is gone or busy, never one still unseen', () => {
+    for (const id of ['gone', 'busy', 'unseen']) { see({ sessionId: id, status: 'working' }); see({ sessionId: id, status: 'waiting' }); }
+    sessions.delete('gone');
+    sessions.set('busy', { sessionId: 'busy', status: 'working' });
+    sessions.set('unseen', { sessionId: 'unseen', status: 'idle' });
+    tracker.sweep();
+    expect(store.open().map((r) => r.sessionId)).toEqual(['unseen']);
+    expect(store.history({ limit: 5 }).map((r) => r.end)).toEqual(['finished', 'finished']);
+  });
+
+  it('carries a finished turn to the new id of a re-keyed session', () => {
+    see({ sessionId: 'old', status: 'working' });
+    see({ sessionId: 'old', status: 'waiting' });
+    see({ sessionId: 'new', status: 'waiting' }, 'old');
+    expect(store.open().map((r) => r.key)).toEqual([waitKey(null, 'new', 'finished')]);
+  });
+
+  it('skips a Silent session and a floating one', () => {
 
     silent.add('quiet');
     see({ sessionId: 'quiet', status: 'working' });
@@ -154,7 +198,7 @@ describe('notification tracker', () => {
     see({ sessionId: 'quiet', status: 'waiting' });
     see({ sessionId: 'f', status: 'approval', isFloating: true });
     expect(store.open()).toHaveLength(0);
-    expect(store.history({ limit: 10 })).toHaveLength(1);
+    expect(store.history({ limit: 10 })).toHaveLength(0);
   });
 
   it('moves open records to the new id when a session is re-keyed', () => {
@@ -254,11 +298,11 @@ describe('notification tracker', () => {
       { id: 'r1', title: 'etl', status: 'waiting', proceed: true, request: null },
       { id: 'r2', title: 'web', status: 'waiting', proceed: false, request: null },
     ]);
-    expect(store.open().map((r) => r.kind)).toEqual(['proceed']);
-    expect(store.history({ limit: 10 }).map((r) => r.kind).sort()).toEqual(['finished', 'question']);
+    expect(store.open().map((r) => `${r.sessionId}:${r.kind}`).sort()).toEqual(['r1:proceed', 'r2:finished']);
+    expect(store.history({ limit: 10 }).map((r) => r.kind)).toEqual(['question']);
 
     tracker.observeComputer(air, null);
-    expect(store.open()).toHaveLength(1); // a missed read is not the end
+    expect(store.open()).toHaveLength(2); // a missed read is not the end
     clock += COMPUTER_STALE_MS;
     tracker.observeComputer(air, null);
     expect(store.open()).toHaveLength(0);
@@ -376,6 +420,15 @@ describe('notifications routes', () => {
     expect(ok.status).toBe(200);
     expect(ok.body.record).toMatchObject({ dismissedBy: 'Pixel 9' });
     expect((await call('POST', '/notifications/dismiss', { nope: 1 })).status).toBe(400);
+  });
+
+  it('clears several at once, and leaves alone the ones the caller may not see', async () => {
+    const keys = [waitKey(null, 'shared', 'question'), waitKey(null, 'hidden', 'question'), 'gone'];
+    const phone = await call('POST', '/notifications/dismiss', { keys }, remote);
+    expect(phone).toMatchObject({ status: 200, body: { ok: true, count: 1 } });
+    expect(store.open().find((r) => r.sessionId === 'hidden')?.dismissedAt).toBeNull();
+    expect((await call('POST', '/notifications/dismiss', { keys: [] })).status).toBe(400);
+    expect((await call('POST', '/notifications/dismiss', { keys: Array.from({ length: 201 }, (_, i) => `k${i}`) })).status).toBe(400);
   });
 
   it('publishes each change cut per device, debounced', async () => {
