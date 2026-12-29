@@ -69,6 +69,9 @@ export const en = {
   'settings.language.system': 'Follow system ({name})',
   'settings.language.hint': 'Menus, buttons and settings. Agent replies, prompts and terminals stay as written.',
 
+  // AI popups
+  'popup.startsFresh': 'Opens a new {agent} session, without this conversation.',
+
   // Phone app frame and More → Settings
   'phone.tab.sessions': 'Sessions',
   'phone.tab.inbox': 'Inbox',

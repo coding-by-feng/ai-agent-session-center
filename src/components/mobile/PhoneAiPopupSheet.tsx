@@ -28,11 +28,14 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useFloatingSessionsStore } from '@/stores/floatingSessionsStore';
 import type { PhoneAiSelection } from '@/stores/phoneAiStore';
-import { detectCli } from '@/lib/cliDetect';
+import { detectAgentKind } from '@/lib/cliDetect';
+import { agentKindInfo } from '@/lib/agentKinds';
+import { useT } from '@/stores/languageStore';
 import {
   aiActionsFor,
   buildFloatingSpawnRequest,
   logFloatingSpawn,
+  popupStartsFresh,
   requestFloatingSpawn,
   type AiSource,
   type FloatingSpawnMode,
@@ -79,7 +82,8 @@ export default function PhoneAiPopupSheet({ open, selection, originSessionId, so
   // An explanation of text from a file, waiting on "name the file?" (preference "ask").
   const [pendingExplain, setPendingExplain] = useState<FloatingSpawnMode | null>(null);
 
-  const detected = origin ? detectCli(origin) : null;
+  const t = useT();
+  const detected = origin ? detectAgentKind(origin) : null;
   const cli = detected ?? 'claude';
   const actions = aiActionsFor({ source, cli, hasSelection: !!selection });
 
@@ -171,6 +175,7 @@ export default function PhoneAiPopupSheet({ open, selection, originSessionId, so
           {selection
             ? <blockquote className={styles.aiQuote} aria-label="Selected text">{selection.text}</blockquote>
             : <p className={styles.aiHint}>{NO_SELECTION_HINT[source.kind]}</p>}
+          {popupStartsFresh(cli) && <p className={styles.aiNote}>{t('popup.startsFresh', { agent: agentKindInfo(cli).label })}</p>}
           {selection && (
             <>
               <section className={styles.aiGroup} aria-label="Explain">

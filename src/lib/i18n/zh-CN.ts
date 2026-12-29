@@ -60,6 +60,8 @@ const zhCN = {
   'settings.language.system': '跟随系统（{name}）',
   'settings.language.hint': '菜单、按钮和设置。智能体回复、提示词和终端保持原文。',
 
+  'popup.startsFresh': '会打开一个新的 {agent} 会话，不带当前对话。',
+
   'phone.tab.sessions': '会话',
   'phone.tab.inbox': '收件箱',
   'phone.tab.queue': '队列',

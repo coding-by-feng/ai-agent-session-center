@@ -9,6 +9,7 @@
  * fetch and the Dexie write, so each mode's payload is testable on its own.
  */
 import { createLog } from './translationLog';
+import { EXTRA_AGENT_KINDS, type AgentKind } from './agentKinds';
 
 /** The modes a text selection starts (the desktop popup's six buttons). */
 export type SelectionSpawnMode =
@@ -101,7 +102,8 @@ const isExplain = (mode: FloatingSpawnMode): boolean => mode === 'explain-learni
 
 export interface BuildSpawnInput {
   originSessionId: string;
-  cli: 'claude' | 'codex';
+  /** The origin's agent (detectAgentKind): the popup runs the same one. */
+  cli: AgentKind;
   mode: FloatingSpawnMode;
   source: AiSource;
   selection?: { text: string; contextLine?: string } | null;
@@ -110,6 +112,20 @@ export interface BuildSpawnInput {
   attachFilePath?: boolean;
   settings: SpawnSettings;
 }
+
+/**
+ * The quick settings a popup of this agent takes. Blank inherits the origin's own model/effort. Codex has no effort;
+ * OpenCode and Antigravity have neither (the saved ones are Claude's and Codex's).
+ */
+export function popupModelFor(cli: AgentKind, saved: { model: string; codexModel: string; effort: string }): { model?: string; effortLevel?: string } {
+  return {
+    model: (cli === 'claude' ? saved.model : cli === 'codex' ? saved.codexModel : '') || undefined,
+    effortLevel: (cli === 'claude' && saved.effort) || undefined,
+  };
+}
+
+/** An agent whose popup can't fork the conversation: it opens new, with only the text it is given. */
+export const popupStartsFresh = (cli: AgentKind): boolean => EXTRA_AGENT_KINDS.includes(cli);
 
 /** The spawn request for one mode from one source, as the desktop's popup builds it. */
 export function buildFloatingSpawnRequest(input: BuildSpawnInput): FloatingSpawnRequest {
@@ -129,9 +145,7 @@ export function buildFloatingSpawnRequest(input: BuildSpawnInput): FloatingSpawn
     nativeLanguage: settings.nativeLanguage,
     learningLanguage: settings.learningLanguage,
     inheritContext: settings.inheritContext,
-    // Blank inherits the origin's own model/effort, as on the desktop. Codex has no effort.
-    model: (cli === 'codex' ? settings.codexModel : settings.model) || undefined,
-    effortLevel: cli === 'claude' ? settings.effort || undefined : undefined,
+    ...popupModelFor(cli, settings),
   };
 }
 
@@ -143,12 +157,13 @@ export interface AiActionState {
 
 /**
  * Which modes a source offers. A selection offers the desktop popup's six; the
- * session's Chat and Terminal also offer its last answer (Claude and Codex: the Mac reads
- * it from the transcript or rollout); a project file offers the whole file.
+ * session's Chat and Terminal also offer its last answer (the Mac reads it from the
+ * transcript or rollout, or from what an OpenCode or Antigravity card kept); a project file offers the whole file.
  */
 export function aiActionsFor(input: {
   source: AiSource;
-  cli: 'claude' | 'codex' | null;
+  /** Null: a session whose agent AASC can't tell. */
+  cli: AgentKind | null;
   hasSelection: boolean;
 }): Record<FloatingSpawnMode, AiActionState> {
   const { source, cli, hasSelection } = input;
@@ -169,8 +184,8 @@ export function aiActionsFor(input: {
     custom: selection,
     'translate-answer': {
       offered: answerOffered,
-      ...(answerOffered && cli !== 'claude' && cli !== 'codex'
-        ? { disabledReason: 'Claude Code and Codex only: your Mac reads the answer from the session’s transcript.' }
+      ...(answerOffered && cli === null
+        ? { disabledReason: 'Your Mac can’t read this session’s answers: it doesn’t know which agent runs here.' }
         : {}),
     },
     'translate-file': {

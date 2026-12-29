@@ -333,6 +333,22 @@ describe('SelectionPopup — quick settings (Model/Effort)', () => {
     expect(body.effortLevel).toBe('xhigh');
   });
 
+  it('an Antigravity origin has no model row and says which agent opens; no Claude model is sent', async () => {
+    const fetchMock = stubFetchOk();
+    useSettingsStore.setState({ selectionSpawnModel: 'opus', selectionSpawnEffort: 'max' });
+    seedSession('s1', { cliSource: 'antigravity' });
+    render(<SelectionPopup selection={mkSelection()} originSessionId="s1" onClose={vi.fn()} />);
+    expect(screen.queryByPlaceholderText('Model')).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Effort')).not.toBeInTheDocument();
+    expect(screen.getByText('Opens a new Antigravity session, without this conversation.')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: /^Translate to/ })[0]);
+    await waitFor(() => expect(fetchMock.mock.calls.some((c) => String((c as unknown[])[0]).includes('spawn-floating'))).toBe(true));
+    const call = fetchMock.mock.calls.find((c) => String((c as unknown[])[0]).includes('spawn-floating')) as unknown as [string, RequestInit];
+    const body = JSON.parse(String(call[1].body));
+    expect(body.model).toBeUndefined();
+    expect(body.effortLevel).toBeUndefined();
+  });
+
   it('a Codex origin shows a Model-only Select (live catalog) with no Effort control', async () => {
     stubFetchWithCodexModels([
       { id: 'gpt-5.1-codex-max', displayName: 'GPT-5.1 Codex Max', isDefault: true },
