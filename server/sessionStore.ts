@@ -1373,6 +1373,10 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
           ?? session.transcriptPath,
         'prompt_id' in hookData && typeof hookData.prompt_id === 'string' ? hookData.prompt_id : undefined,
       );
+      // OpenCode and Antigravity write no transcript marker AASC reads: their Stop itself says the user cancelled.
+      if (requestCliOf(session.cliSource) === null && 'stop_reason' in hookData && hookData.stop_reason === 'USER_CANCELED') {
+        confirmUserCancel(session);
+      }
       checkStopHooksNow(
         session,
         ('transcript_path' in hookData && typeof hookData.transcript_path === 'string' ? hookData.transcript_path : undefined)

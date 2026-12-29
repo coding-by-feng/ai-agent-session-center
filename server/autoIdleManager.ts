@@ -9,6 +9,7 @@ import { SESSION_STATUS, ANIMATION_STATE, WS_TYPES } from './constants.js';
 import log from './logger.js';
 import { terminalLastOutputAt } from './terminalActivity.js';
 import { timerApprovalDisproved } from './dialogCloseWatch.js';
+import { requestCliOf } from './pendingRequests.js';
 import { raisedByScreen } from './terminalQuestionState.js';
 import type { Session, PendingResume } from '../src/types/session.js';
 import type { ServerMessage } from '../src/types/websocket.js';
@@ -42,7 +43,9 @@ let pendingResumeCleanupInterval: ReturnType<typeof setInterval> | null = null;
  */
 function dialogReportedOpen(session: Session): boolean {
   const source = session.pendingRequest?.source;
-  return source === 'permission_request' || source === 'pre_tool_use';
+  if (source === 'permission_request' || source === 'pre_tool_use') return true;
+  // OpenCode's dialog has no pendingRequest (no reader answers it): its report is the source alone.
+  return requestCliOf(session.cliSource) === null && session.approvalSource === 'permission_request';
 }
 
 /**
