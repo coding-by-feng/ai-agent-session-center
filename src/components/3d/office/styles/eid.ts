@@ -9,7 +9,7 @@ const GREEN = '#1f8a7c';
 const gold = (dark: boolean) => (dark ? '#e0b34c' : '#d9a93f');
 
 export const eid: OfficeStyle = {
-  sky: ['#eaeef7', '#0b1130'],
+  sky: ['#e0e3eb', '#000a34'],
   ground: ['#c5cfe0', '#2f3f80'],
   floor: (dark) => (dark ? checks(7, '#3a4a80', '#344376', '#293662') : checks(7, '#eceadf', '#e2dfd2', '#cbc7b6')),
   court: zellige,

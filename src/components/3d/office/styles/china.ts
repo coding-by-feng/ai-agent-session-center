@@ -5,7 +5,7 @@ import { checks } from '../textures';
 import { BACK, type OfficeStyle } from './types';
 
 export const china: OfficeStyle = {
-  sky: ['#e9eee6', '#121c1e'],
+  sky: ['#e1e7de', '#011517'],
   ground: ['#b9c2b2', '#4a5f57'],
   cap: ['#3d454a', '#23292d'],
   floor: (dark) => (dark ? checks(8, '#56635f', '#4e5a57', '#3c4846') : checks(8, '#d5d8cf', '#cbd0c6', '#b5bcb0')),

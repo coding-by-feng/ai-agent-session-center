@@ -117,3 +117,14 @@ export function pickRobot(spots: Iterable<RobotSpot>, v: OfficeViewState, size: 
   }
   return best?.id ?? null;
 }
+
+/** From this width on, the office moves aside for the open style menu; in a narrower view the menu lies over it. */
+const ROOM_FOR_MENU = 1000;
+/** The style menu's width, its distance from the edge and a gap (OfficeScene.module.css `.panel`). */
+const MENU = 440;
+
+/** The part of the view the buttons and the open style menu leave free. */
+export function paddingFor({ width }: Size, menuOpen: boolean): Padding {
+  if (width < 700) return { top: 76, right: 12, bottom: 24, left: 12 };
+  return { top: 48, right: menuOpen && width >= ROOM_FOR_MENU ? MENU : 76, bottom: 28, left: 76 };
+}

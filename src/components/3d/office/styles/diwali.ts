@@ -13,7 +13,7 @@ const RX = 0.72;
 const RZ = 0.95;
 
 export const diwali: OfficeStyle = {
-  sky: ['#fdeedd', '#180a26'],
+  sky: ['#ede0ce', '#170028'],
   ground: ['#e7b98d', '#5a2f74'],
   floor: (dark) => (dark ? checks(7, '#5e3568', '#57305f', '#45254d') : checks(7, '#f6dcc0', '#efd0b0', '#dbb38d')),
   palette: (dark) => (dark

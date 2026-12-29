@@ -9,7 +9,7 @@ const LANTERNS = ['#ffb347', '#ff7f50', '#ffd86b'];
 const CAP = '#8a5a3a';
 
 export const midautumn: OfficeStyle = {
-  sky: ['#f1f0e2', '#0c1626'],
+  sky: ['#e7e7d9', '#001126'],
   ground: ['#b8c4a8', '#34507a'],
   floor: (dark) => (dark ? planks('#5b4a52', '#54444c', '#40343c') : planks('#dcbf96', '#d3b489', '#bb9a6e')),
   court: (dark) => (dark ? checks(8, '#3f5168', '#394a61', '#2d3c52') : checks(8, '#dfe0d0', '#d5d7c6', '#bfc3b0')),

@@ -14,7 +14,7 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useWindowActivity } from '@/hooks/useWindowActivity';
 import { resolveDaylight } from '@/lib/office/daylight';
 import type { OfficeLayout } from '@/lib/office/layout';
-import { azimuthOf, clampZoom, fitView, turnBy, type OfficeViewState, type Size } from '@/lib/office/view';
+import { azimuthOf, clampZoom, fitView, paddingFor, turnBy, type OfficeViewState, type Size } from '@/lib/office/view';
 import { resolveFrameloop } from '@/lib/sceneFrameloop';
 import { useT } from '@/stores/languageStore';
 import { useOfficeViewStore, type OfficeViewCommand } from '@/stores/officeViewStore';
@@ -46,9 +46,8 @@ const HEIGHT = 1.7;
 /** Ground round the office that the whole view keeps in sight. */
 const MARGIN = 1.15;
 
-const paddingFor = ({ width }: Size) => (width < 700 ? { top: 76, right: 12, bottom: 24, left: 12 } : { top: 48, right: 76, bottom: 28, left: 76 });
-const homeView = ({ half }: OfficeLayout, size: Size, az: number): OfficeViewState =>
-  fitView({ minX: -half[0] - MARGIN, maxX: half[0] + MARGIN, minZ: -half[1] - MARGIN, maxZ: half[1] + MARGIN, height: HEIGHT }, size, az, paddingFor(size), HOME_ZOOM);
+const homeView = ({ half }: OfficeLayout, size: Size, az: number, menuOpen: boolean): OfficeViewState =>
+  fitView({ minX: -half[0] - MARGIN, maxX: half[0] + MARGIN, minZ: -half[1] - MARGIN, maxZ: half[1] + MARGIN, height: HEIGHT }, size, az, paddingFor(size, menuOpen), HOME_ZOOM);
 
 export default function OfficeScene({ onlySessionIds, frameOn }: OfficeSceneProps) {
   const t = useT();
@@ -82,8 +81,8 @@ export default function OfficeScene({ onlySessionIds, frameOn }: OfficeSceneProp
     if (!layout || !el) return;
     resize(stage, { width: el.clientWidth, height: el.clientHeight });
     atHome.current = true;
-    aim(stage, homeView(layout, stage.size, azimuthOf(turnsRef.current)), atOnce);
-  }, [layout, stage]);
+    aim(stage, homeView(layout, stage.size, azimuthOf(turnsRef.current), styleOpen), atOnce);
+  }, [layout, stage, styleOpen]);
 
   const run = useCallback((command: OfficeViewCommand) => {
     const away = (target: OfficeViewState) => { atHome.current = false; aim(stage, target); };
@@ -103,19 +102,21 @@ export default function OfficeScene({ onlySessionIds, frameOn }: OfficeSceneProp
       case 'room': {
         const room = layout?.rooms.find((r) => r.id === command.roomId);
         const box = room && { minX: room.x - room.w / 2, maxX: room.x + room.w / 2, minZ: room.z - room.d / 2, maxZ: room.z + room.d / 2, height: HEIGHT };
-        return box && away(fitView(box, stage.size, azimuthOf(turnsRef.current), paddingFor(stage.size), ROOM_ZOOM));
+        return box && away(fitView(box, stage.size, azimuthOf(turnsRef.current), paddingFor(stage.size, styleOpen), ROOM_ZOOM));
       }
     }
-  }, [goHome, layout, stage]);
+  }, [goHome, layout, stage, styleOpen]);
 
-  // The size of the office or of the window changed.
+  // The size of the office or of the window changed, or the style menu opened or closed.
   const placed = useRef(false);
   useEffect(() => {
     const el = surface.current;
     if (!el || !layout) return undefined;
     if (atHome.current) goHome(!placed.current);
     placed.current = true;
-    const watch = new ResizeObserver(() => { if (atHome.current) goHome(true); });
+    // The first call only reports the size it starts with; acting on it would cut the glide above short.
+    let started = false;
+    const watch = new ResizeObserver(() => { if (started && atHome.current) goHome(true); started = true; });
     watch.observe(el);
     return () => watch.disconnect();
   }, [layout, goHome]);

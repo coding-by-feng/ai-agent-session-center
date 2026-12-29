@@ -78,9 +78,22 @@ function mergePlanes(planes: readonly PlanePart[]): THREE.BufferGeometry {
   return geometry;
 }
 
-/** Corners per ring of a pool of light, and how its light falls off from the middle. */
+/** Corners per ring of a pool of light, and how its light falls off from the middle: fast to 0.4 of the way, then slowly. */
 const POOL_SEGMENTS = 28;
-const POOL_RINGS: ReadonlyArray<readonly [number, number]> = [[0, 1], [0.22, 0.36], [0.45, 0.09], [0.72, 0.009], [1, 0]];
+const POOL_RINGS: ReadonlyArray<readonly [number, number]> = [0, 0.1, 0.2, 0.3, 0.4, 0.55, 0.7, 0.85, 1]
+  .map((at) => [at, at < 0.4 ? 1 - at * 1.55 : 0.38 * (1 - (at - 0.4) / 0.6)] as const);
+/** How bright an evening floor is before the lamplight falls on it. */
+const EVENING_FLOOR = 0.04;
+
+/**
+ * Light adds up before the screen's brightness curve, but the graphics card adds the pool to the finished picture. This
+ * gives the colour that lands where real light on an evening floor would.
+ */
+function lampOnFloor(light: THREE.Color): THREE.Color {
+  const floor = new THREE.Color().setRGB(EVENING_FLOOR, EVENING_FLOOR, EVENING_FLOOR);
+  const seen = light.clone().add(floor).convertLinearToSRGB();
+  return seen.sub(floor.convertLinearToSRGB()).convertSRGBToLinear();
+}
 interface Pool { p: V3; r: number; color: THREE.Color }
 function mergePools(pools: readonly Pool[]): THREE.BufferGeometry | null {
   if (pools.length === 0) return null;
@@ -90,11 +103,12 @@ function mergePools(pools: readonly Pool[]): THREE.BufferGeometry | null {
   const row = POOL_SEGMENTS + 1;
   pools.forEach(({ p, r, color: c }) => {
     const base = position.length / 3;
-    POOL_RINGS.forEach(([at, light]) => {
+    POOL_RINGS.forEach(([at, strength]) => {
+      const light = lampOnFloor(c.clone().multiplyScalar(strength));
       for (let i = 0; i < row; i += 1) {
         const a = (i / POOL_SEGMENTS) * Math.PI * 2;
         position.push(p[0] + Math.cos(a) * r * at, p[1], p[2] + Math.sin(a) * r * at);
-        color.push(c.r * light, c.g * light, c.b * light);
+        color.push(light.r, light.g, light.b);
       }
     });
     for (let k = 0; k < POOL_RINGS.length - 1; k += 1) for (let i = 0; i < POOL_SEGMENTS; i += 1) {
@@ -210,7 +224,7 @@ export class Builder {
   /** A soft pool of light on the floor: cheap, no lamp behind it. */
   pool(p: V3, r: number, strength: number, c = '#ffc46e'): void {
     const at = new THREE.Vector3(...this.where(p)).applyMatrix4(this.matrix);
-    this.pools.push({ p: [at.x, at.y, at.z], r, color: new THREE.Color(c).multiplyScalar((strength * 0.62) ** 2) });
+    this.pools.push({ p: [at.x, at.y, at.z], r, color: new THREE.Color(c).multiplyScalar(strength) });
   }
 
   bake(withTint = false): Baked {
