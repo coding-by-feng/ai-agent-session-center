@@ -10,7 +10,8 @@
 //     `--standalone` to every local launch line (src/lib/agentKinds.ts withOpencodeStandalone);
 //   - prompt text arrives through the `session.prompt` hook; tools through `tool.execute.before/after`; a
 //     permission dialog as the `permission.asked` event; a turn ends with `session.execution.succeeded`,
-//     `.failed` or `.interrupted` (Esc); the reply text comes as `session.text.ended`.
+//     `.failed` or `.interrupted` (Esc); the reply text comes as `session.text.ended`. A dialog's answer is
+//     `permission.replied` (Dec 29 2026: name and fields read from the 2.3.2 program, not probed live).
 // Its hooks never change what OpenCode does: each returns nothing and every error is swallowed.
 //
 // It also answers AASC's model sheet (Dec 25 2026; probed on 2.3.2): the TUI has no command that takes a model name, but
@@ -91,6 +92,8 @@ export function createRelay({ host, emit, now = () => Date.now(), lite = LITE, t
   const running = new Set();
   const cwdOf = new Map();
   const modelOf = new Map();
+  /** The permission dialogs each session has open, by request id: two tools can ask at once. */
+  const askedOf = new Map();
 
   const base = (sessionID, event) => ({
     hook_event_name: event,
@@ -151,6 +154,7 @@ export function createRelay({ host, emit, now = () => Date.now(), lite = LITE, t
         ensureStarted(sessionID);
         const resources = Array.isArray(d.resources) ? d.resources : [];
         const name = toolName(d.action);
+        if (d.id) askedOf.set(sessionID, new Set(askedOf.get(sessionID)).add(d.id));
         send({
           ...base(sessionID, 'PermissionRequest'),
           tool_name: name,
@@ -159,8 +163,17 @@ export function createRelay({ host, emit, now = () => Date.now(), lite = LITE, t
         });
         return;
       }
+      if (type === 'permission.replied') {
+        // Allowed or refused, the agent goes on: say so when the last dialog closes, not when its command ends.
+        const asked = askedOf.get(sessionID);
+        if (asked?.delete(d.requestID) && asked.size === 0) {
+          send({ ...base(sessionID, 'Notification'), notification_type: 'permission_replied', title: 'Permission answered' });
+        }
+        return;
+      }
       if (type === 'session.execution.succeeded' || type === 'session.execution.failed' || type === 'session.execution.interrupted') {
         running.delete(sessionID);
+        askedOf.delete(sessionID);
         ensureStarted(sessionID);
         const reason = type.endsWith('succeeded') ? 'end_turn' : type.endsWith('interrupted') ? 'USER_CANCELED' : 'ERROR';
         send({

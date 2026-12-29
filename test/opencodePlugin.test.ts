@@ -55,6 +55,26 @@ describe('opencode plugin relay', () => {
     expect(lines[3]).toMatchObject({ error: 'HTTP 403' });
   });
 
+  it('says when the last open permission dialog was answered, and no other reply', () => {
+    const { r, lines } = relay();
+    const asked = (id: string) => r.onEvent({ type: 'permission.asked', data: { id, sessionID: SES, action: 'shell', resources: ['x'] } });
+    const replied = (requestID: string, reply = 'once') => r.onEvent({ type: 'permission.replied', data: { sessionID: SES, requestID, reply } });
+    r.onEvent({ type: 'session.created', data: { sessionID: SES } });
+    replied('per_0'); // one its own rules settled: no dialog was open
+    asked('per_1');
+    asked('per_2');
+    replied('per_1');
+    expect(lines.map((l) => l.hook_event_name)).toEqual(['SessionStart', 'PermissionRequest', 'PermissionRequest']);
+    replied('per_2', 'reject');
+    expect(lines).toHaveLength(4);
+    expect(lines[3]).toMatchObject({ hook_event_name: 'Notification', notification_type: 'permission_replied', session_id: SES, cli_source: 'opencode' });
+    // A turn that ends drops what was open: a late reply is nobody's.
+    asked('per_3');
+    r.onEvent({ type: 'session.execution.interrupted', data: { sessionID: SES } });
+    replied('per_3');
+    expect(lines.slice(4).map((l) => l.hook_event_name)).toEqual(['PermissionRequest', 'Stop']);
+  });
+
   it('says which model and variant the session runs, also after a switch', () => {
     const { r, lines } = relay();
     r.onEvent({ type: 'session.created', data: { sessionID: SES, model: { id: 'a', providerID: 'p' } } });

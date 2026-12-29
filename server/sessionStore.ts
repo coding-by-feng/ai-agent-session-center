@@ -1279,6 +1279,7 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
         (s) => (s.terminalId ? getTerminalOutputTail(s.terminalId) : null),
         ('permission_mode' in hookData && typeof hookData.permission_mode === 'string' && hookData.permission_mode)
           || session.permissionMode,
+        async (s) => (s.terminalId ? (await readTerminalScreenCells(s.terminalId))?.map((row) => row.map((c) => c.ch).join('')) ?? null : null),
       );
       break;
     }
@@ -1487,6 +1488,19 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
         );
         session.animationState = ANIMATION_STATE.WAITING;
         session.waitingDetail = message || 'Approval needed';
+      }
+      // OpenCode's plugin: its last open dialog was answered. The command it allowed may run for minutes before its
+      // PostToolUse, and OpenCode's screen shows none of the spinners dialogCloseWatch looks for.
+      if (
+        'notification_type' in hookData && hookData.notification_type === 'permission_replied'
+        && session.status === SESSION_STATUS.APPROVAL && session.approvalSource === 'permission_request'
+      ) {
+        session.status = SESSION_STATUS.WORKING;
+        session.animationState = ANIMATION_STATE.RUNNING;
+        session.approvalSource = null;
+        session.pendingRequest = null;
+        session.waitingDetail = null;
+        eventEntry.detail = 'Permission answered';
       }
       break;
     }
