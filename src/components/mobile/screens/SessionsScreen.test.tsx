@@ -34,6 +34,7 @@ vi.mock('@/hooks/useKnownProjects', () => ({
   useRankedProjects: () => ['/w/agent-manager', '/w/site'],
 }));
 
+vi.mock('@/hooks/useAlertConfigSync', () => ({ useAlertConfigSync: () => undefined }));
 vi.mock('@/hooks/useCalledSessions', () => ({ useCalledSessions: () => new Set() }));
 import SessionsScreen from './SessionsScreen';
 import { useFullControlStore } from '@/stores/fullControlStore';
