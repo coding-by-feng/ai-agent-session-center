@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { openLiveSession, openSessionPanel, pickLiveSession } from './liveSession';
+import { openLiveSession, openSessionPanel, openSessionTerminal, pickLiveSession, robotOpensOn } from './liveSession';
 import { useSessionStore } from '@/stores/sessionStore';
+import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { useUiStore } from '@/stores/uiStore';
 import type { Session } from '@/types';
 
@@ -91,5 +92,65 @@ describe('openSessionPanel', () => {
     openSessionPanel('a');
     expect(useSessionStore.getState().previousSessionId).toBe(prev);
     expect(useUiStore.getState().detailPanelMinimized).toBe(false);
+  });
+});
+
+// A click on a robot in the 3D office (Dec 30 2026).
+describe('robotOpensOn: the tab with something to show', () => {
+  it.each<[string, Partial<Session>, string]>([
+    ['a session with a terminal', { terminalId: 'term-1' }, 'terminal'],
+    ['an ended one that can reconnect', { status: 'ended', startupCommand: 'claude' }, 'terminal'],
+    ['an ended one AASC launched', { status: 'ended', source: 'ssh' }, 'terminal'],
+    ['one AASC launched whose terminal went away', { terminalId: null, source: 'ssh' }, 'terminal'],
+    ['one started outside AASC', { terminalId: null, startupCommand: 'claude' }, 'conversation'],
+    ['an ended one with nothing to reconnect', { status: 'ended' }, 'conversation'],
+  ])('%s', (_, over, tab) => {
+    expect(robotOpensOn(s('a', over))).toBe(tab);
+  });
+});
+
+describe('openSessionTerminal', () => {
+  const asked: unknown[] = [];
+  const onTab = (e: Event) => { asked.push((e as CustomEvent<{ tabId: string }>).detail.tabId); };
+  beforeEach(() => {
+    asked.length = 0;
+    useSessionStore.setState({ sessions: map(s('a', { terminalId: 'term-a' }), s('outside')), selectedSessionId: null, previousSessionId: null, lastSelectedSessionId: null });
+    useUiStore.setState({ detailPanelMinimized: false });
+    document.addEventListener('detailTabs:switchTab', onTab);
+    return () => document.removeEventListener('detailTabs:switchTab', onTab);
+  });
+
+  it('opens the session on its terminal', () => {
+    openSessionTerminal('a');
+    expect(useSessionStore.getState().selectedSessionId).toBe('a');
+    expect(asked).toEqual(['terminal']);
+  });
+
+  it('brings back the panel of the session already open, on its terminal', () => {
+    useSessionStore.getState().selectSession('a');
+    useUiStore.setState({ detailPanelMinimized: true });
+    openSessionTerminal('a');
+    expect(useUiStore.getState().detailPanelMinimized).toBe(false);
+    expect(useSessionStore.getState().previousSessionId).toBeNull();
+    expect(asked).toEqual(['terminal']);
+  });
+
+  it("leaves another computer's session that lay over the one already open", () => {
+    useSessionStore.getState().selectSession('a');
+    useRemoteViewStore.getState().show({ computerId: 'mac-2', computerName: 'Studio', sessionId: 'theirs' });
+    useUiStore.setState({ detailPanelMinimized: true });
+    openSessionTerminal('a');
+    expect(useRemoteViewStore.getState().shown).toBeNull();
+  });
+
+  it('opens a session with no terminal here on its conversation', () => {
+    openSessionTerminal('outside');
+    expect(asked).toEqual(['conversation']);
+  });
+
+  it('does nothing for a session that is gone', () => {
+    openSessionTerminal('gone');
+    expect(useSessionStore.getState().selectedSessionId).toBeNull();
+    expect(asked).toEqual([]);
   });
 });

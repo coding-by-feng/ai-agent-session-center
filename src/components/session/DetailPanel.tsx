@@ -804,7 +804,9 @@ export default function DetailPanel() {
     const handler = (e: Event) => {
       const tabId = (e as CustomEvent<{ tabId?: string }>).detail?.tabId;
       if (!tabId) return;
-      setExternalTab(tabId === 'queue' ? 'terminal' : tabId);
+      const shown = tabId === 'queue' ? 'terminal' : tabId;
+      setExternalTab(shown);
+      setActiveTab(shown); // DetailTabs reports only its own clicks; the search's ▼ asks which tab is open
       if (clearId) clearTimeout(clearId);
       clearId = setTimeout(() => setExternalTab(null), 50);
     };

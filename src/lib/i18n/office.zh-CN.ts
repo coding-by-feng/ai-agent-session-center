@@ -46,5 +46,6 @@ export const officeZhCN = {
   'office.bubble.fetching': '正在上网查找',
   'office.agent.unknown': '未知智能体',
   'office.card.open': '点击机器人打开会话',
+  'office.card.terminal': '点击机器人打开它的终端',
   'office.model.hint': '3D 办公室里的机器人造型',
 } satisfies Record<keyof typeof officeEn, string>;

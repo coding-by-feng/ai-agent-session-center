@@ -10,6 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { createPortal } from 'react-dom';
 import SessionPromptPeek from '@/components/session/SessionPromptPeek';
 import { OWN_ESCAPE, useOwnEscape } from '@/hooks/useOwnEscape';
+import { robotOpensOn } from '@/lib/liveSession';
 import { bubbleWords, type Bubble } from '@/lib/office/people';
 import { runsOnLine, waitingForLine } from '@/lib/office/robotCard';
 import { robotBox, type RobotSpot } from '@/lib/office/view';
@@ -31,7 +32,7 @@ const DRIFT_PX = 24;
 const AWAY: TooltipPos = { left: -9999, top: -9999, placement: 'right' };
 const keep = (e: SyntheticEvent) => e.stopPropagation();
 
-interface RobotCardProps { stage: OfficeStage; surface: RefObject<HTMLElement | null>; hovered: string | null; /** An open session lies over the office. */ covered?: boolean; /** Whose card is open now. */ onShown: (id: string | null) => void; /** What that robot is busy with. */ doing: Bubble | null }
+interface RobotCardProps { stage: OfficeStage; surface: RefObject<HTMLElement | null>; hovered: string | null; /** An open session lies over the office. */ covered?: boolean; /** In a call's panel, where a click may switch the call instead. */ inCall?: boolean; /** Whose card is open now. */ onShown: (id: string | null) => void; /** What that robot is busy with. */ doing: Bubble | null }
 
 interface Opened { id: string; box: TriggerBox; /** Where the robot was then. */ spot: RobotSpot }
 const drifted = (a: TriggerBox, b: TriggerBox): boolean => Math.abs(a.left - b.left) > DRIFT_PX || Math.abs(a.top - b.top) > DRIFT_PX;
@@ -47,7 +48,7 @@ function placeOf(stage: OfficeStage, surface: HTMLElement | null, id: string): O
   return spot && surface ? { id, spot, box: boxOf(stage, surface, spot) } : null;
 }
 
-export default function RobotCard({ stage, surface, hovered, covered = false, onShown, doing }: RobotCardProps) {
+export default function RobotCard({ stage, surface, hovered, covered = false, inCall = false, onShown, doing }: RobotCardProps) {
   const [open, setOpen] = useState<Opened | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /** The pointer is on the card. The scene says "left the robot" a moment after that, which must not close it. */
@@ -114,10 +115,10 @@ export default function RobotCard({ stage, surface, hovered, covered = false, on
   const shown = open?.id ?? null;
   useEffect(() => onShown(shown), [onShown, shown]);
 
-  return open && <Card key={open.id} sessionId={open.id} doing={doing} box={open.box} onEnter={enter} onLeave={exit} />;
+  return open && <Card key={open.id} sessionId={open.id} doing={doing} inCall={inCall} box={open.box} onEnter={enter} onLeave={exit} />;
 }
 
-function Card({ sessionId, doing, box, onEnter, onLeave }: { sessionId: string; doing: Bubble | null; box: TriggerBox; onEnter: () => void; onLeave: () => void }) {
+function Card({ sessionId, doing, inCall, box, onEnter, onLeave }: { sessionId: string; doing: Bubble | null; inCall: boolean; box: TriggerBox; onEnter: () => void; onLeave: () => void }) {
   const t = useT();
   const session = useSessionStore((s) => s.sessions.get(sessionId));
   const rooms = useRoomStore((s) => s.rooms);
@@ -148,7 +149,7 @@ function Card({ sessionId, doing, box, onEnter, onLeave }: { sessionId: string; 
         {now && <p className={office.now}>{now}</p>}
         <SessionPromptPeek session={session} />
       </div>
-      <p className={office.openHint}>{t('office.card.open')}</p>
+      <p className={office.openHint}>{t(!inCall && robotOpensOn(session) === 'terminal' ? 'office.card.terminal' : 'office.card.open')}</p>
       <span className={styles.arrow} style={arrowStyle(pos)} aria-hidden />
     </div>,
     document.body,

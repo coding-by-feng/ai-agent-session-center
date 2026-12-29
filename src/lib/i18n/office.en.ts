@@ -44,5 +44,6 @@ export const officeEn = {
   'office.bubble.fetching': 'Looking on the web',
   'office.agent.unknown': 'Unknown agent',
   'office.card.open': 'Click the robot to open it',
+  'office.card.terminal': 'Click the robot to open its terminal',
   'office.model.hint': 'The robot model in the 3D office',
 } as const;

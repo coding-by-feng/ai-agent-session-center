@@ -37,6 +37,16 @@ describe('RobotCard', () => {
     expect(card()).toHaveTextContent('Click the robot to open it');
   });
 
+  it('names the terminal when that is where a click goes, but not in a call, where a click may switch the call', () => {
+    useSessionStore.setState((s) => ({ sessions: new Map([...s.sessions].map(([id, x]) => [id, { ...x, terminalId: 'term-1' }])) }));
+    const view = render(show('s1'));
+    wait(350);
+    expect(card()).toHaveTextContent('Click the robot to open its terminal');
+    view.rerender(<RobotCard stage={stage} surface={surface} hovered="s1" inCall onShown={onShown} doing={null} />);
+    expect(card()).toHaveTextContent('Click the robot to open it');
+    expect(card()).not.toHaveTextContent('terminal');
+  });
+
   it('stays while the pointer is on the card and closes after it leaves', () => {
     const view = render(show('s1'));
     wait(350);

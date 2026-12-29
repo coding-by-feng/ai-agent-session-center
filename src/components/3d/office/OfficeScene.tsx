@@ -12,6 +12,7 @@ import { OfficeCounts, OfficeMapButtons, useStyleMenu } from '@/components/offic
 import OfficeStylePanel from '@/components/office/OfficeStylePanel';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useWindowActivity } from '@/hooks/useWindowActivity';
+import { openSessionTerminal } from '@/lib/liveSession';
 import { resolveDaylight } from '@/lib/office/daylight';
 import type { OfficeLayout } from '@/lib/office/layout';
 import { azimuthOf, clampZoom, fitView, paddingFor, turnBy, type OfficeViewState, type Size } from '@/lib/office/view';
@@ -164,15 +165,18 @@ export default function OfficeScene({ onlySessionIds, frameOn }: OfficeSceneProp
     if (s.request && s.request !== before.request) runRef.current(s.request.command);
   }), []);
 
+  // On the LIVE page a robot opens its session's terminal. In a call's panel the panel decides (CallFocus3D).
+  const inCall = onlySessionIds !== undefined;
   useEffect(() => {
     const onSelect = (e: Event) => {
       const { sessionId } = (e as CustomEvent<{ sessionId: string }>).detail;
-      selectSession(sessionId);
+      if (inCall) selectSession(sessionId);
+      else openSessionTerminal(sessionId);
       runRef.current({ type: 'session', sessionId });
     };
     window.addEventListener('robot-select', onSelect);
     return () => window.removeEventListener('robot-select', onSelect);
-  }, [selectSession]);
+  }, [selectSession, inCall]);
 
   // A call's panel moves to the live call's robot, once it has a desk.
   const frameKey = frameOn?.join('|') ?? '';
@@ -224,7 +228,7 @@ export default function OfficeScene({ onlySessionIds, frameOn }: OfficeSceneProp
         </Canvas>
       </div>
       {crew && layout && <OfficeLabels members={crew.members} layout={layout} stage={stage} hover={hover} selected={selected} carded={carded} />}
-      <RobotCard stage={stage} surface={surface} hovered={covered ? null : hover.sessionId} covered={covered} onShown={setCarded} doing={crew?.members.find((m) => m.person.id === carded)?.person.bubble ?? null} />
+      <RobotCard stage={stage} surface={surface} hovered={covered ? null : hover.sessionId} covered={covered} inCall={inCall} onShown={setCarded} doing={crew?.members.find((m) => m.person.id === carded)?.person.bubble ?? null} />
       {crew && <OfficeCounts people={crew.people} hidden={crew.layout.hidden} />}
       <OfficeMapButtons styleOpen={styleOpen} onStyle={toggleStyle} />
       {styleOpen ? <OfficeStylePanel onClose={closeStyle} /> : <SceneOverlay sessionCount={crew?.people.length ?? 0} />}

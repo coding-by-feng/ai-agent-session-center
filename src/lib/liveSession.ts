@@ -6,6 +6,7 @@
  * remembered separately (sessionStore.lastSelectedSessionId).
  */
 import { useSessionStore } from '@/stores/sessionStore';
+import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { useUiStore } from '@/stores/uiStore';
 import { lastWorkAt } from '@/lib/recentSessions';
 import { isListedSession as isListed } from '@/lib/sessionSort';
@@ -56,6 +57,25 @@ export function openSessionPanel(sessionId: string): void {
   const { selectedSessionId, selectSession } = useSessionStore.getState();
   if (sessionId !== selectedSessionId) selectSession(sessionId);
   useUiStore.getState().restoreDetailPanel();
+}
+
+/**
+ * Pure. The tab a robot's click opens: TERMINAL when it has a terminal or a Reconnect button to show, else
+ * CONVERSATION. A live session started outside AASC has no terminal here, and reconnecting would start a second agent.
+ */
+export function robotOpensOn(session: Session): 'terminal' | 'conversation' {
+  const canReconnect = session.source === 'ssh' || (session.status === 'ended' && !!session.startupCommand);
+  return session.terminalId || canReconnect ? 'terminal' : 'conversation';
+}
+
+/** A robot's click on the LIVE page: its session's panel, on the tab `robotOpensOn` names, whatever tab was last used. */
+export function openSessionTerminal(sessionId: string): void {
+  const session = useSessionStore.getState().sessions.get(sessionId);
+  if (!session) return;
+  openSessionPanel(sessionId);
+  // The session already open may lie under another computer's: only selecting it anew would leave that one.
+  useRemoteViewStore.getState().clear();
+  document.dispatchEvent(new CustomEvent('detailTabs:switchTab', { detail: { tabId: robotOpensOn(session) } }));
 }
 
 /**
