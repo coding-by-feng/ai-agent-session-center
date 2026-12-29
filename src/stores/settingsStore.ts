@@ -8,6 +8,8 @@ import {
   DEFAULT_TERMINAL_SCROLLBACK_LINES,
   clampScrollbackLines,
 } from '@/types/terminal';
+import { DEFAULT_OFFICE_STYLE, type OfficeStyleId } from '@/lib/office/styles';
+import type { OfficeTime } from '@/lib/office/daylight';
 
 // ---------------------------------------------------------------------------
 // Dashboard and phone themes in picker order
@@ -229,6 +231,12 @@ interface SettingsState extends BrowserSettings {
 
   // UI
   scene3dEnabled: boolean;
+  /** The 3D office's look, one of 13 (lib/office/styles.ts). Per computer, like every setting here. */
+  officeStyle: OfficeStyleId;
+  /** Day or evening in the 3D office; 'auto' follows the light or dark theme. */
+  officeTime: OfficeTime;
+  /** Change the office's style for a festival and back again after it. Off until turned on. */
+  officeFestivals: boolean;
   /** Desktop app: a system notification when a session's answer asks the user to reply "proceed" (Nov 8 2026). */
   proceedNotifyEnabled: boolean;
 
@@ -290,6 +298,9 @@ interface SettingsState extends BrowserSettings {
   setKeepAwakeWhileWorking: (enabled: boolean) => void;
   setTerminalScrollbackLines: (lines: number) => void;
   setScene3dEnabled: (enabled: boolean) => void;
+  setOfficeStyle: (style: OfficeStyleId) => void;
+  setOfficeTime: (time: OfficeTime) => void;
+  setOfficeFestivals: (enabled: boolean) => void;
   setProceedNotifyEnabled: (enabled: boolean) => void;
   setInstantTyping: (enabled: boolean) => void;
   setTranslationEnabled: (enabled: boolean) => void;
@@ -336,6 +347,9 @@ const defaultSettings: SettingsData = {
   characterModel: 'robot',
   hookDensity: 'medium',
   scene3dEnabled: false,
+  officeStyle: DEFAULT_OFFICE_STYLE,
+  officeTime: 'auto',
+  officeFestivals: false,
   proceedNotifyEnabled: true,
   translationEnabled: true,
   translationNativeLanguage: '简体中文',
@@ -556,6 +570,21 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   setScene3dEnabled: (scene3dEnabled) => {
     set({ scene3dEnabled });
     get().persistSetting('scene3dEnabled', scene3dEnabled);
+  },
+
+  setOfficeStyle: (officeStyle) => {
+    set({ officeStyle });
+    get().persistSetting('officeStyle', officeStyle);
+  },
+
+  setOfficeTime: (officeTime) => {
+    set({ officeTime });
+    get().persistSetting('officeTime', officeTime);
+  },
+
+  setOfficeFestivals: (officeFestivals) => {
+    set({ officeFestivals });
+    get().persistSetting('officeFestivals', officeFestivals);
   },
 
   setProceedNotifyEnabled: (proceedNotifyEnabled) => {

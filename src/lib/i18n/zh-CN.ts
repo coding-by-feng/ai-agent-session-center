@@ -3,10 +3,12 @@
  * language is Chinese) downloads this chunk. Keys come from en.ts; a missing one reads in English.
  */
 import type { Messages } from './en';
+import { officeZhCN } from './office.zh-CN';
 import { userCenterZhCN } from './userCenter.zh-CN';
 
 const zhCN = {
   ...userCenterZhCN,
+  ...officeZhCN,
   'nav.live': '实时',
   'nav.agenda': '日程',
   'nav.history': '历史',

@@ -8,10 +8,12 @@
  * Only the app's own words live here. Agent replies, prompts, session titles, terminal text,
  * file names, CLI flags and brand names are shown as they are.
  */
+import { officeEn } from './office.en';
 import { userCenterEn } from './userCenter.en';
 
 export const en = {
   ...userCenterEn,
+  ...officeEn,
   // Top tabs (NavBar)
   'nav.live': 'LIVE',
   'nav.agenda': 'AGENDA',
