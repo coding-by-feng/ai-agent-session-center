@@ -8,7 +8,7 @@ const ROOF = '#2c2438';
 const EIGHTH = Math.PI / 4;
 
 export const halloween: OfficeStyle = {
-  sky: ['#efe6f2', '#140e24'],
+  sky: ['#e6dde9', '#0b0124'],
   ground: ['#b99a78', '#473a6a'],
   floor: (dark) => (dark ? planks('#4d3f62', '#463a5a', '#352b47') : planks('#cbb091', '#c0a485', '#a3896c')),
   palette: (dark) => (dark

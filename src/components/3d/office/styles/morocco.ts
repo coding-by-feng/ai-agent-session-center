@@ -5,7 +5,7 @@ import { checks, rug, zellige } from '../textures';
 import { BACK, QUARTER, type OfficeStyle } from './types';
 
 export const morocco: OfficeStyle = {
-  sky: ['#fbe6cd', '#23141a'],
+  sky: ['#ecd9c0', '#1d0210'],
   ground: ['#dba06c', '#8a5a42'],
   floor: (dark) => (dark ? checks(7, '#8d5b43', '#7f503b', '#69412f') : checks(7, '#e2a878', '#d99a69', '#c4865a')),
   court: zellige,

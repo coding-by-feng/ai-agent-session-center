@@ -8,7 +8,7 @@ const BLOSSOM = { c2: '#fbdbe4', trunk: '#5a4038' };
 const RED = '#d2452f';
 
 export const japan: OfficeStyle = {
-  sky: ['#f3ecdf', '#141b20'],
+  sky: ['#e9e3d5', '#03111a'],
   ground: ['#a9b98e', '#4c6350'],
   floor: tatami,
   court: raked,

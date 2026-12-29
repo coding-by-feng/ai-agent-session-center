@@ -8,7 +8,7 @@ import { BACK, type OfficeStyle } from './types';
 const CREAM = '#fff4dc';
 
 export const mexico: OfficeStyle = {
-  sky: ['#fff0cf', '#23132a'],
+  sky: ['#efe0c0', '#1e0128'],
   ground: ['#e8b45e', '#7a4d6c'],
   floor: (dark) => (dark ? checks(7, '#8a4f45', '#7e463d', '#653630') : checks(7, '#e58f63', '#dc8257', '#c26d45')),
   court: (dark) => (dark ? checks(9, '#8d7758', '#80694d', '#6b563d') : checks(9, '#f7dfae', '#f0d398', '#dcb873')),

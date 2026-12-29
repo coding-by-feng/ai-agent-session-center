@@ -8,7 +8,7 @@ const hills = (dark: boolean) => (dark ? ['#2f6145', '#3a7050', '#285640'] : ['#
 const SNOW = '#f6fafc';
 
 export const aotearoa: OfficeStyle = {
-  sky: ['#d9eef6', '#0f1f2b'],
+  sky: ['#cde3e9', '#011c2c'],
   ground: ['#8fbf6d', '#3d6b4f'],
   floor: (dark) => (dark ? planks('#7a5f46', '#725840', '#5a4431') : planks('#e0bd8d', '#d8b381', '#c39d6b')),
   court: null,

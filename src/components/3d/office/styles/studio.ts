@@ -3,7 +3,7 @@ import { roundTable, sofa } from '../propsBuilt';
 import { BACK, paletteOf, type OfficeStyle } from './types';
 
 export const studio: OfficeStyle = {
-  sky: ['#e9eef5', '#0f1729'],
+  sky: ['#dee4eb', '#010f2a'],
   ground: ['#c6d2e2', '#3d4e6e'],
   palette: () => ({}),
   edge: (b, dark) => {

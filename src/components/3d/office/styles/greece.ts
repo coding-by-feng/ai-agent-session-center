@@ -7,7 +7,7 @@ import { BACK, QUARTER, type OfficeStyle } from './types';
 const paint = (dark: boolean) => (dark ? { white: '#c9d5e4', blue: '#2f63a6' } : { white: '#ffffff', blue: '#2b6cc4' });
 
 export const greece: OfficeStyle = {
-  sky: ['#dff1f8', '#0b2036'],
+  sky: ['#d4e5ed', '#00203c'],
   ground: ['#7cc3de', '#2a6690'],
   floor: (dark) => (dark ? checks(6, '#7f90a5', '#76879c', '#64748a') : checks(6, '#f3f1ea', '#e9e7df', '#d6d3c8')),
   palette: (dark) => (dark

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { azimuthOf, clampZoom, ease, fitView, groundAt, pickRobot, project, sideIsBack, turnBy, zoomAt, type OfficeViewState } from './view';
+import { azimuthOf, clampZoom, ease, fitView, groundAt, paddingFor, pickRobot, project, sideIsBack, turnBy, zoomAt, type OfficeViewState } from './view';
 
 const size = { width: 1440, height: 900 };
 const view: OfficeViewState = { x: 1, z: -2, zoom: 80, az: azimuthOf(0) };
@@ -89,5 +89,26 @@ describe('pickRobot', () => {
     expect(pickRobot([at('a', 2, 1)], view, size, 5, 5)).toBeNull();
     const p = project(view, size, [2, 1, 1]);
     expect(pickRobot([{ ...at('a', 2, 1), grow: 0 }], view, size, p.x, p.y)).toBeNull();
+  });
+});
+
+describe('paddingFor', () => {
+  const box = { minX: -6, maxX: 6, minZ: -6, maxZ: 6, height: 1.5 };
+  const edges = (size: { width: number; height: number }, menuOpen: boolean): [number, number] => {
+    const v = fitView(box, size, azimuthOf(0), paddingFor(size, menuOpen));
+    const xs = [-6, 6].flatMap((x) => [-6, 6].map((z) => project(v, size, [x, 0, z]).x));
+    return [Math.min(...xs), Math.max(...xs)];
+  };
+
+  it('keeps the whole office clear of the open style menu', () => {
+    const size = { width: 1440, height: 900 };
+    const [left, right] = edges(size, true);
+    expect(left).toBeGreaterThanOrEqual(75);
+    expect(right).toBeLessThanOrEqual(1440 - 420);
+    expect(edges(size, false)[1]).toBeGreaterThan(1440 - 420);
+  });
+
+  it('leaves the office where it is when the menu would take most of a narrow view', () => {
+    for (const width of [390, 800]) expect(paddingFor({ width, height: 760 }, true)).toEqual(paddingFor({ width, height: 760 }, false));
   });
 });

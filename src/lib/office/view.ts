@@ -123,3 +123,14 @@ export function robotBox(spot: RobotSpot, v: OfficeViewState, size: Size): { lef
   const p = project(v, size, [spot.x, spot.y, spot.z]);
   return { left: p.x - HIT_HALF_WIDTH * v.zoom, right: p.x + HIT_HALF_WIDTH * v.zoom, top: p.y - HIT_HIGH * v.zoom, bottom: p.y - HIT_LOW * v.zoom };
 }
+
+/** From this width on, the office moves aside for the open style menu; in a narrower view the menu lies over it. */
+const ROOM_FOR_MENU = 1000;
+/** The style menu's width, its distance from the edge and a gap (OfficeScene.module.css `.panel`). */
+const MENU = 440;
+
+/** The part of the view the buttons and the open style menu leave free. */
+export function paddingFor({ width }: Size, menuOpen: boolean): Padding {
+  if (width < 700) return { top: 76, right: 12, bottom: 24, left: 12 };
+  return { top: 48, right: menuOpen && width >= ROOM_FOR_MENU ? MENU : 76, bottom: 28, left: 76 };
+}

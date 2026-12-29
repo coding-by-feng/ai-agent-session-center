@@ -9,7 +9,7 @@ const LIGHTS = ['#ff5a4d', '#ffd24a', '#5ad0ff'];
 const green = (dark: boolean) => (dark ? '#2f6b52' : '#3f7f62');
 
 export const christmas: OfficeStyle = {
-  sky: ['#e3edf6', '#16213a'],
+  sky: ['#d9e3eb', '#01193c'],
   ground: ['#eef4fa', '#7f93b5'],
   cap: ['#ffffff', '#c3d0e4'],
   floor: (dark) => (dark ? planks('#75503d', '#6d4a38', '#553829') : planks('#d9a878', '#cf9c6b', '#b78354')),
