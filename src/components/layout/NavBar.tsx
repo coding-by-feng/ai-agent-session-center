@@ -1,6 +1,6 @@
 import { NavLink, useLocation } from 'react-router';
 import { useAgendaStore } from '@/stores/agendaStore';
-import { useSessionStore } from '@/stores/sessionStore';
+import { closeSessionPanel } from '@/hooks/useSessionPanelOpen';
 import { usePresenceStore, isLocalDevice } from '@/stores/presenceStore';
 import { getClientId } from '@/lib/deviceIdentity';
 import { openLiveSession } from '@/lib/liveSession';
@@ -46,7 +46,6 @@ const NAV_ITEMS: NavItem[] = [
 
 export default function NavBar() {
   const tasks = useAgendaStore((s) => s.tasks);
-  const deselectSession = useSessionStore((s) => s.deselectSession);
   const t = useT();
 
   const incompleteCount = Array.from(tasks.values()).filter((t) => !t.completed).length;
@@ -65,7 +64,7 @@ export default function NavBar() {
 
   const onTabClick = (to: string) => {
     if (to !== '/') {
-      deselectSession();
+      closeSessionPanel();
       return;
     }
     if (openLiveSession()) liveHint.dismiss();

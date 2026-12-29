@@ -8,6 +8,7 @@ import AgendaView from './AgendaView';
 import { useAgendaStore } from '@/stores/agendaStore';
 import { AGENDA_VIEW_KEY, readAgendaPrefs, useAgendaViewStore } from '@/stores/agendaViewStore';
 import { useQueueStore } from '@/stores/queueStore';
+import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUiStore } from '@/stores/uiStore';
 
@@ -427,6 +428,9 @@ describe('keys', () => {
     act(() => useUiStore.setState({ activeModal: 'other' })); key('x');
     act(() => useUiStore.setState({ activeModal: null }));
     act(() => useSessionStore.setState({ selectedSessionId: 's', sessions: new Map([['s', {} as never]]) })); key('x');
+    act(() => useSessionStore.setState({ selectedSessionId: null }));
+    act(() => useRemoteViewStore.setState({ shown: { computerId: 'c', computerName: 'Air', sessionId: 'x' } })); key('x');
+    act(() => useRemoteViewStore.setState({ shown: null }));
     expect(actions.toggleTask).not.toHaveBeenCalled();
   });
 });

@@ -4,7 +4,7 @@ import type { Session } from '@/types';
 import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUiStore } from '@/stores/uiStore';
-import { isSessionPanelOpen, useSessionPanelOpen } from './useSessionPanelOpen';
+import { closeSessionPanel, coversPage, isSessionPanelOpen, useSessionPanelOpen } from './useSessionPanelOpen';
 
 const s1 = { sessionId: 's1', status: 'idle' } as Session;
 const both = () => { const { result } = renderHook(() => useSessionPanelOpen()); expect(isSessionPanelOpen()).toBe(result.current); return result; };
@@ -37,5 +37,14 @@ describe('useSessionPanelOpen', () => {
     useSessionStore.setState({ selectedSessionId: 's1', sessions: new Map() });
     useRemoteViewStore.setState({ shown: { computerId: 'c', computerName: 'Air', sessionId: 'x' } });
     expect(both().current).toBe(true);
+  });
+
+  it("covers the page with another computer's session when none here is selected, until the panel is closed", () => {
+    useRemoteViewStore.setState({ shown: { computerId: 'c', computerName: 'Air', sessionId: 'x' } });
+    expect(both().current).toBe(false);
+    expect(coversPage()).toBe(true);
+    closeSessionPanel();
+    expect(useRemoteViewStore.getState().shown).toBeNull();
+    expect(coversPage()).toBe(false);
   });
 });

@@ -4,7 +4,7 @@
  * user has bound to a shortcut stays that shortcut.
  */
 import { useEffect } from 'react';
-import { isSessionPanelOpen } from '@/hooks/useSessionPanelOpen';
+import { coversPage } from '@/hooks/useSessionPanelOpen';
 import { focusAfterRemoval, moveCardFocus, type ArrowKey } from '@/lib/agendaCards';
 import { useAgendaStore } from '@/stores/agendaStore';
 import { useShortcutStore } from '@/stores/shortcutStore';
@@ -28,7 +28,7 @@ export function useAgendaKeys({ onAdd, onSearch, onEdit, onQueue }: AgendaKeyAct
     function onKeyDown(e: KeyboardEvent): void {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return;
       const ui = useUiStore.getState();
-      if (ui.activeModal || isSessionPanelOpen() || takesKeys(e.target)) return;
+      if (ui.activeModal || coversPage() || takesKeys(e.target)) return;
       if (useShortcutStore.getState().findActionForEvent(e)) return;
 
       const focusedId = document.activeElement?.closest<HTMLElement>('[data-task-id]')?.dataset.taskId;

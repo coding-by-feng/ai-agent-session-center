@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { isSessionPanelOpen } from '@/hooks/useSessionPanelOpen';
+import { closeSessionPanel, coversPage } from '@/hooks/useSessionPanelOpen';
 import { AGENDA_TOGGLE_EVENT } from '@/lib/agendaToggle';
 import { IS_LITE } from '@/lib/edition';
 import { isListedSession } from '@/lib/sessionSort';
@@ -41,10 +41,10 @@ export function useAgendaToggle(): void {
     if (!enabled) return;
 
     function open(): void {
-      const { selectedSessionId, deselectSession } = useSessionStore.getState();
+      const { selectedSessionId } = useSessionStore.getState();
       origin.current = { path: pathname + search, sessionId: selectedSessionId, minimized: useUiStore.getState().detailPanelMinimized };
       // The panel covers every route, so it has to close for AGENDA to show.
-      deselectSession();
+      closeSessionPanel();
       void navigate(AGENDA_PATH);
     }
 
@@ -63,7 +63,7 @@ export function useAgendaToggle(): void {
     }
 
     function onToggle(): void {
-      if (pathname === AGENDA_PATH && !isSessionPanelOpen()) goBack();
+      if (pathname === AGENDA_PATH && !coversPage()) goBack();
       else open();
     }
 
