@@ -49,15 +49,16 @@
   align-items: center;
   gap: 6px;
   width: max-content;
-  max-width: 190px;
+  max-width: 14.6rem;
   box-sizing: border-box;
   border: 1px solid var(--border-accent);
   border-radius: 8px;
   background: var(--office-plate);
   color: var(--text-primary);
-  font-size: 12px;
+  /* rem: names follow Settings > Font size, which sets the root size. */
+  font-size: max(11px, 0.92rem);
   font-weight: 600;
-  line-height: 16px;
+  line-height: 1.35;
 }
 .name {
   top: 14px;
