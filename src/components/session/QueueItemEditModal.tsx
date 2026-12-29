@@ -45,7 +45,7 @@ import ModelStepPicker, { ModelIcon } from './ModelStepPicker';
 import { appendSnippet } from '@/lib/promptSnippetInsert';
 import { EFFORT_TRIGGER_ATTR, effortStepText, type EffortLevel } from '@/lib/queueEffort';
 import { MODEL_TRIGGER_ATTR, modelStepText, type ModelOption } from '@/lib/queueModel';
-import { detectCli } from '@/lib/cliDetect';
+import { commandCliOf } from '@/lib/cliDetect';
 import { usePromptSnippetStore } from '@/stores/promptSnippetStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { showToast } from '@/components/ui/ToastContainer';
@@ -193,12 +193,9 @@ export default function QueueItemEditModal({
     target: 'before' | 'after';
   } | null>(null);
   /** `/effort` and `/model <name>` are Claude Code commands; Codex has no `/effort`,
-   *  and its `/model` is a different picker. A session that is
+   *  and its `/model` is a different picker; OpenCode and Antigravity have neither. A session that is
    *  not in the store yet counts as Claude, the same default the autocomplete uses. */
-  const supportsEffort = useSessionStore((s) => {
-    const session = s.sessions.get(sessionId);
-    return !session || detectCli(session) !== 'codex';
-  });
+  const supportsEffort = useSessionStore((s) => commandCliOf(s.sessions.get(sessionId)) === 'claude');
 
   /** Keep a prompt box's current text in the reusable library. */
   const handleKeepText = useCallback(

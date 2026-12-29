@@ -16,7 +16,7 @@
 import { useMemo } from 'react';
 import type { CommandKind } from '@/lib/commandIndex';
 import { parseTrigger } from '@/lib/autocompleteTrigger';
-import { detectCli } from '@/lib/cliDetect';
+import { commandCliOf } from '@/lib/cliDetect';
 import { favoriteSuggestions, insertSigil, insertSuggestion, rankSuggestions, type Suggestion } from '@/lib/phoneSuggestions';
 import { useSessionStore } from '@/stores/sessionStore';
 import { usePhoneCommandIndex } from './usePhoneCommandIndex';
@@ -47,10 +47,9 @@ export default function PhoneSuggestionBar({
   disabled = false,
   className,
 }: PhoneSuggestionBarProps) {
-  const cli = useSessionStore((s) => {
-    const session = sessionId ? s.sessions.get(sessionId) : undefined;
-    return (session && detectCli(session)) || 'claude';
-  });
+  // Null: an agent whose commands AASC doesn't list, so there is no bar.
+  const listed = useSessionStore((s) => commandCliOf(sessionId ? s.sessions.get(sessionId) : undefined));
+  const cli = listed ?? 'claude';
   // The terminal's box passes no project: the session's own (shared) one lists its project commands.
   const sessionProject = useSessionStore((s) => (sessionId ? s.sessions.get(sessionId)?.projectPath ?? null : null));
   const project = projectPath !== undefined ? projectPath : sessionProject;
@@ -61,7 +60,7 @@ export default function PhoneSuggestionBar({
   // `$` is a Codex sigil; on Claude it is ordinary text ($HOME, a price). `@` is the file menu's.
   const trigger = raw && (raw.type === 'command' || (raw.type === 'skill' && cli === 'codex')) ? raw : null;
   // Asked for only once the bar is wanted: a terminal that is never typed into fetches nothing.
-  const wanted = !disabled && (focused || !!trigger);
+  const wanted = !disabled && listed !== null && (focused || !!trigger);
   const { entries, notes } = usePhoneCommandIndex(cli, project ?? null, wanted);
 
   const suggestions = useMemo(() => {

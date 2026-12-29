@@ -15,7 +15,7 @@
  * otherwise sit past the "…" and never be seen.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { detectCli } from '@/lib/cliDetect';
+import { commandCliOf } from '@/lib/cliDetect';
 import { entryToken, fetchCommandIndex } from '@/lib/commandIndex';
 import { splitPromptTokens } from '@/lib/promptTokens';
 import { useSessionStore } from '@/stores/sessionStore';
@@ -49,12 +49,11 @@ function useKnownTokens(cli: 'claude' | 'codex', projectPath: string | null, wan
 /** The prompt cut into runs, and which token runs are really this session's commands or skills. */
 function usePromptTokens(text: string, sessionId: string | undefined) {
   const cli = useSessionStore((s) => {
-    const session = sessionId ? s.sessions.get(sessionId) : undefined;
-    return session ? detectCli(session) : null;
+    return commandCliOf(sessionId ? s.sessions.get(sessionId) : undefined);
   });
   const projectPath = useSessionStore((s) => (sessionId ? s.sessions.get(sessionId)?.projectPath ?? null : null));
   const runs = useMemo(() => splitPromptTokens(text, cli), [text, cli]);
-  const known = useKnownTokens(cli ?? 'claude', projectPath, runs.some((r) => r.token));
+  const known = useKnownTokens(cli ?? 'claude', projectPath, cli !== null && runs.some((r) => r.token));
   return { runs, known };
 }
 
