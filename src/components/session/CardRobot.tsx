@@ -14,6 +14,7 @@ import { useSessionStore } from '@/stores/sessionStore';
 import { alertKind } from '@/lib/alertNotify';
 import { detectAgentKind } from '@/lib/cliDetect';
 import { robotSpot, ROBOT_HEIGHT, ROBOT_SHOW_MS, ROBOT_WIDTH, type Box, type CardRobotState } from '@/lib/cardEffect';
+import { completionStillApplies } from '@/lib/sessionAttention';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import type { AgentKind } from '@/lib/agentKinds';
 import type { Session } from '@/types';
@@ -67,7 +68,9 @@ function RobotArt() {
 export default function CardRobot({ onOpen }: { onOpen: (sessionId: string) => void }) {
   const robot = useCardEffectStore((s) => s.robot);
   const session = useSessionStore((s) => (robot ? s.sessions.get(robot.sessionId) : undefined));
-  const over = !session || alertKind(session) === null; // answered, opened elsewhere, or gone
+  // Answered, back at work, or gone. A finish stands while the session rests: Urgent reminds of it after it went idle.
+  const over = !robot || !session
+    || (robot.tone === 'finished' ? !completionStillApplies(session.status) : alertKind(session) === null);
   useEffect(() => {
     if (robot && over) useCardEffectStore.getState().dismissRobot();
   }, [robot, over]);

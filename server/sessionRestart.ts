@@ -192,7 +192,7 @@ async function restartLiveSession(session: Session, resumeCommand: string, calle
     ...(cfg && cfg.username ? cfg : { host: 'localhost' }),
     workingDir,
     command: '',
-    ...relaunchApiKey(session, resumeCommand, kept.apiKey),
+    ...relaunchApiKey(session, resumeCommand, kept.apiKey, kept.apiKeyEnv),
     ...(central ? { central } : {}),
     // The Automation mark (sessionHookLevel.ts): a restart is how a change to it reaches the agent.
     ...hookLevelConfigOf(session),

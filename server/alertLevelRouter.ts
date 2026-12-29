@@ -71,7 +71,7 @@ export function createAlertLevelRouter(deps: AlertLevelRouterDeps): Router {
       res.status(404).json({ ok: false, error: 'Not found' });
       return;
     }
-    const config = readAlertConfigBody(req.body);
+    const config = readAlertConfigBody(req.body, getAlertConfig());
     if (!config) {
       badBody(res, 'Send the whole alert level table');
       return;

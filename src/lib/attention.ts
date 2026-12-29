@@ -274,14 +274,18 @@ export function parseAlertConfig(raw: unknown): AlertConfig {
   });
 }
 
-/** A whole table from a request, or null when any part of it is missing or wrong. Silent is kept silent. */
-export function readAlertConfigBody(raw: unknown): AlertConfig | null {
+/**
+ * A whole table from a request, or null when any part of it is missing or wrong. Silent is kept silent. A page from
+ * before card effects sends no `card`: the `current` one stays while its glow says the same.
+ */
+export function readAlertConfigBody(raw: unknown, current?: AlertConfig): AlertConfig | null {
   const parsed = strictConfigSchema.safeParse(raw);
   if (!parsed.success) return null;
   const levels = {} as Record<AlertLevel, AlertLevelOutputs>;
   for (const level of ALERT_LEVELS) {
     const { card, glow, ...rest } = parsed.data.levels[level];
-    levels[level] = withCard(rest, card ?? cardFromGlow(level, glow));
+    const kept = current?.levels[level];
+    levels[level] = withCard(rest, card ?? (kept?.glow === glow ? kept.card : cardFromGlow(level, glow)));
   }
   return withFixedSilent({ defaultLevel: parsed.data.defaultLevel, levels });
 }

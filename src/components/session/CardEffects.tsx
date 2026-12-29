@@ -11,9 +11,10 @@ import CardRobot from './CardRobot';
 
 export default function CardEffects() {
   const openId = useSessionStore((s) => s.selectedSessionId);
-  const minimized = useUiStore((s) => s.detailPanelMinimized);
+  // Folded away, or under the calls panel.
+  const hidden = useUiStore((s) => s.detailPanelMinimized || s.callFocusOpen);
   const navigate = useNavigate();
-  useCardEffects({ openId: minimized ? null : openId, enabled: true });
+  useCardEffects({ openId: hidden ? null : openId, enabled: true });
   const open = useCallback((sessionId: string) => {
     useSessionStore.getState().selectSession(sessionId);
     useUiStore.getState().restoreDetailPanel();

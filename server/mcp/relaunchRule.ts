@@ -31,6 +31,8 @@
 
 import type { Session } from '../../src/types/session.js';
 import { appendSessionName, extractSessionName, FLAG_EFFORT_LEVELS, stripClaudeSessionName } from '../config.js';
+import { withoutOpeningPrompt } from '../../src/lib/agentKinds.js';
+import { typedAsWords } from '../shellWords.js';
 import { stripCentralLaunch } from './launch.js';
 
 export const RELAUNCH_REFUSAL =
@@ -110,12 +112,13 @@ export function storedCommandsOf(s: Pick<Session, 'startupCommand' | 'sshCommand
  * The line a relaunch route types for a stored command: a bare Claude line with its `-n`/`--name` taken off (every word
  * of a `ps`-printed name with it) and put back quoted, from the card's title, else from the name the line had. The
  * reconnect route (apiRouter.ts) types exactly this; resume, fork and clone rebuild the name the same way in their own
- * builders. Any other command comes back as it is (a Codex line has no name).
+ * builders. Any other command keeps its words (a Codex line has no name). A line that lost its quotes to `ps` gets them
+ * back (shellWords.ts), and OpenCode's and Antigravity's opening prompt is dropped: a reconnect doesn't ask it again.
  */
 export function relaunchLineOf(command: string, title: string | null | undefined): string {
   const line = command.trim();
-  if (line.split(/\s+/, 1)[0] !== 'claude') return command;
-  return appendSessionName(stripClaudeSessionName(line), title || extractSessionName(line));
+  if (line.split(/\s+/, 1)[0] !== 'claude') return typedAsWords(withoutOpeningPrompt(command));
+  return appendSessionName(typedAsWords(stripClaudeSessionName(line)), title || extractSessionName(line));
 }
 
 /** The words a shell passes on for `line` (quotes taken off), or null when a quote is left open. */

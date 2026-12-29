@@ -3,10 +3,11 @@
  * device: keep awake, sleep of idle sessions, alert levels, calls, restart after an agent update. Needs Full control.
  * API keys, sharing, the password and hooks stay on the Mac.
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { EmptyState, ListRow, ListSection, Screen, Sheet } from '../kit';
 import { FullControlGate } from '../FullControlCard';
 import ChoiceRow, { type Choice } from './ChoiceRow';
+import { useAlertConfigStore } from '@/stores/alertConfigStore';
 import { usePhoneNavStore } from '@/stores/phoneNavStore';
 import { showToast } from '@/components/ui/ToastContainer';
 import {
@@ -67,6 +68,8 @@ function LevelSheet({ level, table, onSave, onClose }: {
 
 function AlertLevels({ onError }: { onError: (message: string) => void }) {
   const { value: table, save } = useMacSetting(ALERT_TABLE, onError);
+  // The Sessions list reads it too: a change here shows there at once.
+  useEffect(() => { if (table) useAlertConfigStore.setState({ config: table, loaded: true }); }, [table]);
   const [open, setOpen] = useState<AlertLevel | null>(null);
   if (!table) return null;
   const saveTable = (next: AlertConfig) => void save(next);

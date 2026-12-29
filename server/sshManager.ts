@@ -15,7 +15,7 @@ import { applyCodexLaunchFlags, CODEX_LAUNCH_FLAGS, codexLaunchFlagSupport, hasC
 import { centrals } from './mcp/centrals.js';
 import { isAgendaFolder } from './mcp/runtime.js';
 import { applyCentralLaunch, centralPtyEnv, centralWiringFor, releaseSelfSeat, restrictAgendaLaunch, selfWiringFor, selfWiringOn, stripCentralLaunch, wiredCliOf, type CentralWiring, type LaunchPlace } from './mcp/launch.js';
-import type { Terminal, TerminalConfig, TerminalInfo, TmuxSessionInfo, SshKeyInfo } from '../src/types/terminal.js';
+import type { ApiKeyEnv, Terminal, TerminalConfig, TerminalInfo, TmuxSessionInfo, SshKeyInfo } from '../src/types/terminal.js';
 import { DEFAULT_TERMINAL_REPLAY_BUFFER_BYTES, clampReplayBufferBytes } from '../src/types/terminal.js';
 import { preferAsOomVictim } from './oomPriority.js';
 import {
@@ -1273,9 +1273,11 @@ export async function closeTerminalAndWait(terminalId: string): Promise<boolean>
  * the stored SSH config, so it has to read these off the old terminal or the restarted agent silently
  * runs on the default credentials and drops its Remote Control link.
  */
-export function getTerminalRelaunchSettings(terminalId: string): { apiKey?: string; remoteControlName?: string } {
+export function getTerminalRelaunchSettings(terminalId: string): { apiKey?: string; apiKeyEnv?: ApiKeyEnv; remoteControlName?: string } {
   const config = terminals.get(terminalId)?.config;
-  return { apiKey: config?.apiKey, remoteControlName: config?.remoteControlName };
+  // The variable it was exported as: one given to Claude must not reach a Codex started later in the same terminal.
+  const apiKeyEnv = config?.apiKey ? config.apiKeyEnv ?? apiKeyEnvForCommand(config.command || '') : undefined;
+  return { apiKey: config?.apiKey, apiKeyEnv, remoteControlName: config?.remoteControlName };
 }
 
 /**

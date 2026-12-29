@@ -326,6 +326,16 @@ describe('the gate', () => {
     expect((await call('POST', '/sessions/a/restart-terminal', { permissionMode: 'bypassPermissions' })).body.code).toBe('FULL_CONTROL_OFF');
   });
 
+  it('never reopens an Antigravity conversation by its own flags (Dec 29 2026)', async () => {
+    control.setOn('p1', true);
+    await unlockOver();
+    reached.mockClear();
+    for (const flag of ['-r abc', '--resume abc', '--resume=abc', '-c', '--conversation abc']) {
+      expect((await call('POST', '/terminals', { workingDir: project, command: `agy ${flag}` })).status, flag).not.toBe(200);
+    }
+    expect(reached).not.toHaveBeenCalled();
+  });
+
   it('starts OpenCode and Antigravity in the modes that never ask only unlocked (Dec 29 2026)', async () => {
     const asks: Array<[string, string, string]> = [
       ['opencode', 'auto', 'opencode --auto'],

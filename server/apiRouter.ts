@@ -104,6 +104,7 @@ import { workers } from './mcp/workers.js';
 import { disownSession, sessionLaunchOf } from './sessionLaunch.js';
 import { isMcpEnabled } from './mcp/runtime.js';
 import { relaunchLineOf, TERMINAL_OPEN_CODE } from './mcp/relaunchRule.js';
+import { typedAsWords } from './shellWords.js';
 import { noteTerminalCloser } from './mcp/closedBy.js';
 import {
   CENTRAL_LOCAL_ONLY, bareCliCommand, centralLaunchRefusal, centralRequestSchema, inertAgendaMarker, prepareCentralLaunch,
@@ -133,7 +134,7 @@ import type { TerminalConfig } from '../src/types/terminal.js';
 import type { PromptKind, SessionSearchParams } from '../src/types/api.js';
 import type { Room } from '../src/types/room.js';
 import { opencodePluginInstalled, readAgyHookEvents } from '../hooks/install-extra-agents.js';
-import { agentKindOfCommand, extraAgentFreshLine, extraAgentResumeLine, withOpencodeStandalone } from '../src/lib/agentKinds.js';
+import { agentKindOfCommand, extraAgentFreshLine, extraAgentResumeLine, withOpencodeStandalone, withoutOpeningPrompt } from '../src/lib/agentKinds.js';
 
 const __apiDirname = dirname(fileURLToPath(import.meta.url));
 
@@ -474,7 +475,7 @@ export function buildStartupLaunchCommand(
   sessionTitle: string | undefined | null,
 ): string | null {
   if (!startupCommand) return null;
-  return appendSessionName(startupCommand, sessionTitle);
+  return appendSessionName(typedAsWords(withoutOpeningPrompt(startupCommand)), sessionTitle);
 }
 
 /**
@@ -529,7 +530,7 @@ function buildResumeLine(session: { startupCommand?: string; sshCommand?: string
   }
 
   if (commandStartsWithCli(originalCmd, 'codex')) {
-    let baseCmd = stripCodexSessionSubcommand(originalCmd || 'codex') || 'codex';
+    let baseCmd = typedAsWords(stripCodexSessionSubcommand(originalCmd || 'codex') || 'codex');
     // The session's latest model + effort replace the ones baked into its launch command.
     baseCmd = applyClaudeLaunchFlags(baseCmd, session.model, session.effortLevel, { replace: true });
     // Same rationale as the Claude branch below: fall back to a FRESH codex, NOT
@@ -542,7 +543,7 @@ function buildResumeLine(session: { startupCommand?: string; sshCommand?: string
 
   if (commandStartsWithCli(originalCmd, 'claude')) {
     let baseCmd = stripClaudeSessionFlags(originalCmd || 'claude') || 'claude';
-    baseCmd = stripClaudeSessionName(baseCmd);
+    baseCmd = typedAsWords(stripClaudeSessionName(baseCmd));
     baseCmd = reconstructPermissionFlags(baseCmd, session.permissionMode);
     // Relaunch on the session's LATEST model + effort (`/model` / `/effort` write them
     // back via sessionRuntime): they replace the launch-time flags baked into the
@@ -576,7 +577,7 @@ export function buildForkCommand(session: { startupCommand?: string; sshCommand?
   const canUseSessionId = !sessionId.startsWith('term-') && /^[a-zA-Z0-9_-]+$/.test(sessionId);
 
   if (commandStartsWithCli(originalCmd, 'codex')) {
-    let baseCmd = stripCodexSessionSubcommand(originalCmd || 'codex') || 'codex';
+    let baseCmd = typedAsWords(stripCodexSessionSubcommand(originalCmd || 'codex') || 'codex');
     baseCmd = applyClaudeLaunchFlags(baseCmd, session.model, session.effortLevel, { replace: true });
     return canUseSessionId
       ? `${baseCmd} fork '${safeId}'`
@@ -2106,8 +2107,8 @@ router.post('/sessions/:id/clone', async (req: Request, res: Response) => {
       cloneCmd = freshExtraAgentLine(cloneKind, baseCmd);
     } else {
       cloneCmd = isCodex
-        ? stripCodexSessionSubcommand(baseCmd) || 'codex'
-        : reconstructPermissionFlags(stripClaudeSessionName(stripClaudeSessionFlags(baseCmd)), session.permissionMode);
+        ? typedAsWords(stripCodexSessionSubcommand(baseCmd) || 'codex')
+        : reconstructPermissionFlags(typedAsWords(stripClaudeSessionName(stripClaudeSessionFlags(baseCmd))), session.permissionMode);
       // The clone starts on the session's latest model + effort, not its launch flags.
       cloneCmd = applyClaudeLaunchFlags(cloneCmd, session.model, session.effortLevel, { replace: true });
     }

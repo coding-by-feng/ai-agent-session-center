@@ -13,16 +13,20 @@ export function apiKeyEnvForCommand(command: string): ApiKeyEnv {
 /**
  * The key for a card's next PTY, whose agent `line` starts. A restart opens the shell with no command, so the
  * variable has to come from the line typed into it. Switched to another agent, the card leaves the key behind: it
- * was given for the first one, and may be another company's.
+ * was given for the first one, and may be another company's. `givenAs` is the variable the old terminal held it in: the
+ * card's agent can have changed since (Claude quit, `codex` typed in the same terminal), but not whose key it is.
  */
 export function relaunchApiKey(
   session: Pick<Session, 'cliSource' | 'startupCommand' | 'sshCommand'>,
   line: string,
   apiKey: string | undefined,
+  givenAs?: ApiKeyEnv,
 ): { apiKey?: string; apiKeyEnv?: ApiKeyEnv } {
   if (!apiKey) return {};
   const from = isAgentKind(session.cliSource) ? session.cliSource : agentKindOfCommand(session.startupCommand || session.sshCommand);
   const to = agentKindOfCommand(line);
   if (from && to && from !== to) return {};
-  return { apiKey, apiKeyEnv: apiKeyEnvForCommand(line) };
+  const apiKeyEnv = apiKeyEnvForCommand(line);
+  if (givenAs && givenAs !== apiKeyEnv) return {};
+  return { apiKey, apiKeyEnv };
 }

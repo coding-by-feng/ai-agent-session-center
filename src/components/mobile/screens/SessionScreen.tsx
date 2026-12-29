@@ -201,8 +201,10 @@ export default function SessionScreen({ sessionId, segment }: { sessionId: strin
   useWakeAsleepSession(session?.status === 'ended' ? undefined : session?.sessionId, session?.asleepAt);
   const pop = usePhoneNavStore((s) => s.pop);
   useSelectWhileShown(sessionId);
-  // On this phone's screen is seen: its finish leaves the Finished list on every device (Dec 29 2026).
-  useFinishedSeen(sessionId, null, pageVisible);
+  // On this phone's screen is seen: its finish leaves the Finished list on every device (Dec 29 2026). A screen kept
+  // mounted under another isn't on it.
+  const { isTop } = useScreenSlot();
+  useFinishedSeen(isTop ? sessionId : null, null, pageVisible);
   if (!session) return <MissingSession onBack={pop} />;
   return <SessionFrame session={session} segment={segment} />;
 }

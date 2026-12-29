@@ -61,6 +61,26 @@ describe('CardEffects', () => {
     expect(screen.queryByTestId('card-robot')).toBeNull();
   });
 
+  it('the session under the calls panel isn’t looked at, so its card shakes', () => {
+    show(mk('a', { status: 'working' }));
+    useSessionStore.setState({ selectedSessionId: 'a' });
+    useUiStore.setState({ callFocusOpen: true });
+    mount();
+    show(mk('a', { status: 'waiting' }));
+    pass(ALERT_NOTIFY_SETTLE_MS);
+    expect(shaking()).toEqual(['a']);
+    useUiStore.setState({ callFocusOpen: false });
+  });
+
+  it('a finish’s robot stays when the session has gone idle, and goes when it works again', () => {
+    show(mk('a', { alertLevel: 'loud', status: 'idle' }));
+    mount();
+    act(() => useCardEffectStore.setState({ robot: { sessionId: 'a', tone: 'finished', more: 0, shownAt: 1 } }));
+    expect(screen.getByTestId('card-robot')).toBeInTheDocument();
+    show(mk('a', { alertLevel: 'loud', status: 'working' }));
+    expect(screen.queryByTestId('card-robot')).toBeNull();
+  });
+
   it('the robot leaves by itself, waits while pointed at, and goes once answered', () => {
     const loud = (status: Session['status']) => mk('a', { alertLevel: 'loud', status });
     show(loud('working'));

@@ -97,7 +97,7 @@ const REOPENS: Readonly<Record<string, RegExp>> = {
   claude: /^(?:-[a-z]*[cr]|--(?:continue|resume|from-pr|teleport|session-id)(?:=.*)?)$/,
   codex: /^(?:resume|fork)$/,
   opencode: /^(?:-[cs]|--(?:continue|session|fork)(?:=.*)?)$/,
-  agy: /^(?:-c|--(?:continue|conversation)(?:=.*)?)$/,
+  agy: /^(?:-[cr](?:=.*)?|--(?:continue|conversation|resume)(?:=.*)?)$/,
 };
 
 /** Would this line reopen a conversation? It may be an unshared session's, and the new card would be shared. */

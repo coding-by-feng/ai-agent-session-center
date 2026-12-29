@@ -153,6 +153,17 @@ describe('the level table', () => {
     expect(readAlertConfigBody({ ...DEFAULT_ALERT_CONFIG, levels: { ...DEFAULT_ALERT_CONFIG.levels, urgent: bare } })?.levels.urgent.card).toBe('robot');
   });
 
+  it('a page from before card effects keeps the effect chosen since, while its glow says the same', () => {
+    const levels = DEFAULT_ALERT_CONFIG.levels;
+    const chosen = {
+      ...DEFAULT_ALERT_CONFIG,
+      levels: { ...levels, normal: { ...levels.normal, card: 'off' as const, glow: false }, loud: { ...levels.loud, card: 'shake' as const, glow: true } },
+    };
+    const old: unknown = JSON.parse(JSON.stringify(chosen, (key, value: unknown) => (key === 'card' ? undefined : value)));
+    const saved = readAlertConfigBody(old, chosen)?.levels;
+    expect([saved?.normal.card, saved?.loud.card]).toEqual(['off', 'shake']);
+  });
+
   it('writes glow in step with the card effect, for builds that only know glow', () => {
     const body = { ...DEFAULT_ALERT_CONFIG, levels: { ...DEFAULT_ALERT_CONFIG.levels, loud: { ...DEFAULT_ALERT_CONFIG.levels.loud, card: 'off', glow: true } } };
     expect(readAlertConfigBody(body)?.levels.loud).toMatchObject({ card: 'off', glow: false });

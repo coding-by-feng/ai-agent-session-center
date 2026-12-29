@@ -64,6 +64,7 @@ import { putDownToday } from '@/lib/recentPutDown';
 import { isActiveNow } from '@/lib/activeNow';
 import { isAlerting } from '@/lib/alertNotify';
 import { cardEffectOf } from '@/lib/cardEffect';
+import { useAlertConfigSync } from '@/hooks/useAlertConfigSync';
 import { useCardEffects } from '@/hooks/useCardEffects';
 import { useFinishedCleared } from '@/hooks/useFinishedSeen';
 import { useCardEffectStore } from '@/stores/cardEffectStore';
@@ -382,6 +383,8 @@ export default function SessionsScreen() {
       },
     ];
   }, []);
+  // What each level does is the Mac's table, not this phone's defaults.
+  useAlertConfigSync();
   // Dec 29 2026: a row shakes and its robot jumps out, as on the Mac (a phone paired to a Lite Mac too).
   const effectsOn = useCardEffectStore((s) => s.on);
   useCardEffects({ openId: useOpenSessionBeside() || null, enabled: true });

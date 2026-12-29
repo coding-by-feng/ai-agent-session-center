@@ -583,8 +583,9 @@ export default function DetailPanel() {
   // Another computer's session shown here instead of this one's (remoteViewStore). This computer's tabs stay mounted
   // underneath, hidden, so coming back finds its terminal, scroll and project tree as they were.
   const remote = useRemoteViewStore((s) => s.shown);
-  // On screen is seen: its finish leaves the Finished list on every device (Dec 29 2026).
-  useFinishedSeen(detailPanelMinimized ? null : remote?.sessionId ?? selectedSessionId, remote?.computerId ?? null, windowFocused);
+  // On screen is seen: its finish leaves the Finished list on every device (Dec 29 2026). Under the calls panel it isn't.
+  const underCalls = useUiStore((s) => s.callFocusOpen);
+  useFinishedSeen(detailPanelMinimized || underCalls ? null : remote?.sessionId ?? selectedSessionId, remote?.computerId ?? null, windowFocused);
   const visitedRemote = useRemoteViewStore((s) => s.recent.length > 0);
 
   // Recently-visited sessions whose ProjectTabContainers stay mounted, ordered
