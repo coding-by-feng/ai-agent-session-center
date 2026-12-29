@@ -28,5 +28,7 @@ describe('SettingsPanel in the Lite build', () => {
     render(<SettingsPanel />);
     expect(screen.getByRole('tab', { name: 'DEVICES' })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'ACCOUNT' })).not.toBeInTheDocument();
+    // Going on after a restart acts on its own, so Lite has its off switch too.
+    expect(screen.getByRole('heading', { name: 'After a restart' })).toBeInTheDocument();
   });
 });

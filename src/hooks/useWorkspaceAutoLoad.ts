@@ -24,14 +24,13 @@ import { useWsStore } from '@/stores/wsStore';
 import { useUiStore } from '@/stores/uiStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { loadFromConfig, importSnapshot, setRestorePending, type SessionSnapshot } from '@/lib/workspaceSnapshot';
-import { offerInterrupted, pickInterrupted } from '@/lib/interruptedRestore';
+import { canGoOn, continueInterrupted, offerInterrupted, pickInterrupted } from '@/lib/interruptedRestore';
+import { holdForContinue, releaseContinue } from '@/lib/continuingSessions';
+import { getAutoResumeAll, getContinueWorking, noteContinued, savedAtQuit } from '@/lib/restoreChoices';
 import { reportWorkspaceLoadErrors } from '@/components/ui/WorkspaceLoadingOverlay';
 import { claimWorkspaceRestore, releaseWorkspaceRestore } from '@/lib/presenceClient';
 import { hasServerRooms } from '@/lib/roomSync';
-import {
-  requestRestoreSelection,
-  getAutoResumeAll,
-} from '@/components/modals/RestorePickerModal';
+import { requestRestoreSelection } from '@/components/modals/RestorePickerModal';
 
 export function useWorkspaceAutoLoad(): void {
   const connected = useWsStore((s) => s.connected);
@@ -53,6 +52,7 @@ export function useWorkspaceAutoLoad(): void {
     const timer = setTimeout(async () => {
       if (loaded.current) return;
       loaded.current = true;
+      const restored: Array<{ terminalId: string; snap: SessionSnapshot }> = [];
 
       // Claim BEFORE touching the snapshot. A denied client must not reach the
       // restore picker: showing it would let the user "resume" and trigger the
@@ -120,7 +120,13 @@ export function useWorkspaceAutoLoad(): void {
         //   - selectedIds: Set    → resume only those originalSessionIds
         //   - cancelled: true     → resume nothing this restart
         let sessionFilter: Set<string> | null = null;
-        if (!getAutoResumeAll()) {
+        // May the sessions that were working go on by themselves? True and false are the user's own answer in the
+        // picker; undefined asks once they are open. Never by itself after a crash, whose saved statuses can be old.
+        let goOn: boolean | undefined;
+        let picked: Set<string> | null = null;
+        if (getAutoResumeAll()) {
+          goOn = (savedAtQuit(snapshot) && getContinueWorking()) || undefined;
+        } else {
           const nonPinned = snapshot.sessions.filter((s) => !s.pinned);
           if (nonPinned.length === 0) {
             // Nothing to ask about — every snapshot session is pinned. Skip the
@@ -129,6 +135,8 @@ export function useWorkspaceAutoLoad(): void {
             sessionFilter = pinnedIds;
           } else {
             const result = await requestRestoreSelection(snapshot);
+            goOn = result.cancelled ? undefined : result.continueWorking;
+            picked = result.selectedIds;
             if (result.cancelled) {
               // Even on cancel, pinned sessions still come back.
               if (pinnedIds.size === 0) { void releaseWorkspaceRestore(); return; }
@@ -153,7 +161,9 @@ export function useWorkspaceAutoLoad(): void {
         // For the "continue interrupted sessions" reminder: which saved session became
         // which terminal, and when the restore began (lib/interruptedRestore.ts).
         const restoreStartedAt = Date.now();
-        const restored: Array<{ terminalId: string; snap: SessionSnapshot }> = [];
+        // A pinned session comes back even when it was left unticked; that one is asked about.
+        const goesOn = (s: SessionSnapshot): boolean => goOn === true && canGoOn(s) && (picked === null || picked.has(s.originalSessionId));
+        if (goOn) noteContinued(snapshot);
         // Clear any stale failed-titles from a previous load before we start.
         reportWorkspaceLoadErrors([]);
         startWorkspaceLoad(willLaunch);
@@ -171,6 +181,8 @@ export function useWorkspaceAutoLoad(): void {
             onSessionCreated: (terminalId, snap) => {
               // Sessions will appear via WebSocket broadcast — no manual select needed.
               restored.push({ terminalId, snap });
+              // Its queue waits until it has been told to go on.
+              if (goesOn(snap)) holdForContinue(terminalId);
             },
             onComplete: () => {
               // Aggregate counts and titles come from the resolved promise; nothing
@@ -186,9 +198,12 @@ export function useWorkspaceAutoLoad(): void {
           console.info(`[workspace] Auto-loaded ${created} session(s)${failed > 0 ? `, ${failed} failed` : ''}`);
         }
 
-        // Sessions the quit cut off mid-turn: offer to continue them (nothing is sent
-        // until the user says so).
-        offerInterrupted({ items: pickInterrupted(restored), restoreStartedAt });
+        // Sessions the quit cut off mid-turn go on by themselves where the user said so; the others are offered in one
+        // dialog, unless they have just said no.
+        const going = pickInterrupted(restored.filter(({ snap }) => goesOn(snap)));
+        const asked = restored.filter(({ snap }) => (goOn ? canGoOn(snap) && !goesOn(snap) : goOn === undefined));
+        if (going.length > 0) void continueInterrupted(going, restoreStartedAt);
+        offerInterrupted({ items: pickInterrupted(asked), restoreStartedAt });
 
         // Room loading + reconciliation is handled inside importSnapshot.
         // If any sessions failed, surface the titles in the overlay so the user
@@ -206,6 +221,7 @@ export function useWorkspaceAutoLoad(): void {
         // reload can retry: a claim held by a client whose restore died would
         // otherwise make the workspace permanently un-restorable for this
         // server lifetime.
+        for (const { terminalId } of restored) releaseContinue(terminalId);
         void releaseWorkspaceRestore();
         useUiStore.getState().finishWorkspaceLoad();
       } finally {

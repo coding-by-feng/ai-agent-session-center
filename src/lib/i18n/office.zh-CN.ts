@@ -32,6 +32,8 @@ export const officeZhCN = {
   'office.counts': '各状态会话数',
   'office.more': '还有 {count} 个未显示',
   'office.noRoom': '未分房间',
+  'office.area.central': '中控区',
+  'office.area.working': '工作区',
   'office.loading': '正在打开办公室…',
   'office.map.zoomIn': '放大',
   'office.map.zoomOut': '缩小',

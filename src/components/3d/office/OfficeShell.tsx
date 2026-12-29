@@ -1,4 +1,4 @@
-/** Draws the still part of the office: the shell, the decoration behind it and in the court, shading and names. */
+/** Draws the still part of the office: the shell, the decoration behind it and in the garden, shading and names. */
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -61,7 +61,7 @@ export default function OfficeShell({ layout, style, dark, turns, stage }: Offic
     <>
       <BakedThings baked={shell} />
       <group ref={edgeRef}><BakedThings baked={edge} /></group>
-      <group position={[layout.court.x, 0, layout.court.z]}><BakedThings baked={yard} /></group>
+      <group position={[layout.garden.x, 0, layout.garden.z]}><BakedThings baked={yard} /></group>
       <mesh geometry={shade} material={shadeMaterial} renderOrder={1} />
       {names && (
         <mesh geometry={names.geometry} renderOrder={2}>

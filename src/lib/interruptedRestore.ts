@@ -5,14 +5,17 @@
  * `flushSave`), so each saved session carries the status it had at that moment. On
  * the next launch `useWorkspaceAutoLoad` restores them (`claude --resume …`), but a
  * resumed agent just sits at its prompt: the turn it was in the middle of is gone.
- * This module picks the ones that were mid-turn, holds the offer for the reminder
- * modal, and — only after the user clicks Continue — asks the Mac to send each a
- * continuation prompt once its CLI has actually started again.
+ * This module picks the ones that were mid-turn and asks the Mac to send each a
+ * continuation prompt once its CLI has actually started again: by itself when the user
+ * left "Continue the N that were working" on in the resume picker, else only after they
+ * click Continue in the reminder modal, whose offer it holds.
  *
  * Kept free of React and of Three.js-touching imports so App.tsx can read the offer
  * without pulling anything heavy into the eager chunk; the modal itself is lazy.
  */
 import { showToast } from '@/components/ui/ToastContainer';
+import { detectCli } from '@/lib/cliDetect';
+import { holdForContinue, releaseContinue } from '@/lib/continuingSessions';
 import { promptOutcome, sendPrompt, waitForPrompt, type PromptErrorCode } from '@/lib/promptApi';
 import { isSendableStatus, latestSessionStartAt } from '@/lib/queueScheduler';
 import { useSessionStore } from '@/stores/sessionStore';
@@ -34,6 +37,8 @@ export const READY_SETTLE_MS = 3_000;
 /** A resume that hasn't started by now is left for the user to continue by hand. */
 export const READY_TIMEOUT_MS = 3 * 60_000;
 const POLL_MS = 1_000;
+/** The queue stays held this long past the answer, until this window has seen the turn begin. */
+const QUEUE_HOLD_AFTER_MS = 3_000;
 
 export interface InterruptedItem {
   /** The restored terminal. Stable across the session's re-key (`term-*` → the CLI's id). */
@@ -49,6 +54,14 @@ export interface InterruptedOffer {
   restoreStartedAt: number;
 }
 
+type SavedTurn = Pick<SessionSnapshot, 'originalSessionId' | 'status'>;
+/** Was its turn still running when AASC quit? */
+export const wasWorking = (s: SavedTurn): boolean => s.status !== undefined && INTERRUPTED_STATUSES.has(s.status);
+/** A saved id that names a conversation, not only a terminal: without one the session starts afresh. */
+export const hasConversation = (id: string | undefined): boolean => !!id && !id.startsWith('term-') && /^[a-zA-Z0-9_-]+$/.test(id);
+/** Can it be told to go on? Not one that starts afresh: it has nothing to go on with. */
+export const canGoOn = (s: SavedTurn): boolean => wasWorking(s) && hasConversation(s.originalSessionId);
+
 function folderName(dir: string | undefined): string {
   if (!dir) return '';
   const parts = dir.split('/').filter(Boolean);
@@ -60,7 +73,7 @@ export function pickInterrupted(
   created: ReadonlyArray<{ terminalId: string; snap: SessionSnapshot }>,
 ): InterruptedItem[] {
   return created
-    .filter(({ snap }) => snap.status !== undefined && INTERRUPTED_STATUSES.has(snap.status))
+    .filter(({ snap }) => wasWorking(snap))
     .map(({ terminalId, snap }) => ({
       terminalId,
       title: snap.title?.trim() || folderName(snap.sshConfig?.workingDir) || 'Untitled session',
@@ -71,17 +84,27 @@ export function pickInterrupted(
 interface ReadinessView {
   status: string;
   events?: ReadonlyArray<{ type: string; timestamp?: number }>;
+  startHeard?: boolean;
+  /** Codex sends its first hook only at its first prompt. */
+  codex?: boolean;
 }
+
+/** Someone, or something else, has already given it work since the restore. */
+const promptedSince = (s: ReadinessView, at: number): boolean =>
+  s.events?.some((e) => e.type === 'UserPromptSubmit' && (e.timestamp ?? 0) >= at) ?? false;
 
 /**
  * Has the resumed CLI started (a SessionStart since the restore began, still its latest
  * meaningful event), settled for READY_SETTLE_MS, and is it waiting for a prompt? A
  * restored card can read `idle` before `claude --resume` has drawn anything; typing
- * then would land in the shell.
+ * then would land in the shell. Codex reports no start, so the server's word counts: it
+ * leaves `connecting` once its input row is drawn (server/codexReadyWatch.ts), and one it
+ * could not confirm carries `startHeard: false`.
  */
 export function isReadyToContinue(session: ReadinessView | undefined, restoreStartedAt: number, now: number): boolean {
   if (!session) return false;
   if (!isSendableStatus(session.status)) return false;
+  if (session.codex) return session.startHeard !== false && !promptedSince(session, restoreStartedAt);
   const startedAt = latestSessionStartAt(session.events);
   if (startedAt === null || startedAt < restoreStartedAt) return false;
   return now - startedAt >= READY_SETTLE_MS;
@@ -167,20 +190,33 @@ export async function continueInterrupted(
 ): Promise<{ sent: string[]; left: string[] }> {
   const deadline = Date.now() + READY_TIMEOUT_MS;
   const waiting = new Map(items.map((i) => [i.terminalId, i]));
+  for (const { terminalId } of items) holdForContinue(terminalId);
   const sent: string[] = [];
   const left: string[] = [];
 
   const start = async (item: InterruptedItem, sessionId: string): Promise<void> => {
-    const end = await sendContinue(sessionId);
-    if (end === 'later') waiting.set(item.terminalId, item);
-    else (end === 'sent' ? sent : left).push(item.title);
+    const end = await sendContinue(sessionId).catch((): 'not-sent' => 'not-sent');
+    if (end === 'later') {
+      waiting.set(item.terminalId, item);
+      return;
+    }
+    (end === 'sent' ? sent : left).push(item.title);
+    setTimeout(() => releaseContinue(item.terminalId), QUEUE_HOLD_AFTER_MS);
   };
   const running = new Set<Promise<void>>();
 
   while ((waiting.size > 0 || running.size > 0) && Date.now() <= deadline) {
     for (const item of [...waiting.values()]) {
       const session = sessionOnTerminal(item.terminalId);
-      if (!session || !isReadyToContinue(session, restoreStartedAt, Date.now())) continue;
+      if (!session) continue;
+      if (promptedSince(session, restoreStartedAt)) {
+        // The person was quicker: it is working on what they typed.
+        waiting.delete(item.terminalId);
+        releaseContinue(item.terminalId);
+        continue;
+      }
+      const view = { ...session, codex: detectCli(session) === 'codex' };
+      if (!isReadyToContinue(view, restoreStartedAt, Date.now())) continue;
       waiting.delete(item.terminalId);
       const run = start(item, session.sessionId).finally(() => running.delete(run));
       running.add(run);
@@ -188,8 +224,11 @@ export async function continueInterrupted(
     await new Promise((r) => setTimeout(r, POLL_MS));
   }
   await Promise.all(running);
-  left.push(...[...waiting.values()].map((i) => i.title));
+  for (const item of waiting.values()) {
+    left.push(item.title);
+    releaseContinue(item.terminalId);
+  }
 
-  sayWhatHappened(sent, left);
+  if (sent.length + left.length > 0) sayWhatHappened(sent, left);
   return { sent, left };
 }

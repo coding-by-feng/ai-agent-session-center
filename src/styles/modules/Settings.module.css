@@ -111,6 +111,8 @@
 /* Keyboard-reachable: the hidden checkbox still takes focus, and the switch shows it. */
 .toggleLabel input:focus-visible + .toggleSwitch { outline: 2px solid var(--accent-cyan); outline-offset: 2px; }
 
+.toggleList { display: flex; flex-direction: column; gap: 8px; }
+
 .toggleSwitch { position: relative; width: 36px; height: 20px; background: var(--bg-subtle-strong); border-radius: 10px; transition: background 0.3s; flex-shrink: 0; }
 .toggleSwitch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; background: var(--text-dim); border-radius: 50%; transition: transform 0.3s, background 0.3s; }
 .toggleLabel input:checked + .toggleSwitch { background: var(--border-accent-strong); }

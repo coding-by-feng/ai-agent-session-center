@@ -11,6 +11,7 @@ import { childRoomsOf, topLevelRooms } from '@/lib/roomTree';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { isListedSession } from '@/lib/sessionSort';
 import { BACKGROUND, COMPACTING, PROCEED, displayStatus } from '@/lib/sessionStatusStyle';
+import type { Block } from './areas';
 import type { RoomInput } from './layout';
 
 /** What a robot is doing: `allow` waits for a permission, `question` for an answer, `done` has finished its turn. */
@@ -28,7 +29,12 @@ export interface OfficePerson {
   model: RobotModelType;
   tool: ToolKind;
   bubble: Bubble | null;
+  /** Working or waiting for an answer: it belongs in the Working area. One that is only starting up does not. */
+  busy: boolean;
+  /** Steers other sessions: it stands in Central. */
   isCentral: boolean;
+  /** Reaches every session, so it can be the main one. */
+  isGlobal: boolean;
   startedAt: number;
   /** The id it had until now: the same session, so it keeps its desk. */
   replaces?: string;
@@ -82,44 +88,66 @@ const isModel = (value: unknown): value is RobotModelType => (ROBOT_MODEL_TYPES 
 
 /** A robot for every session on the Sessions list, wherever it was started. */
 export function officePeople(sessions: ReadonlyMap<string, Session>, sharedModel: string, only?: ReadonlySet<string>): OfficePerson[] {
-  return [...sessions.values()].filter((s) => isListedSession(s) && (!only || only.has(s.sessionId))).map((s) => ({
+  return [...sessions.values()].filter((s) => isListedSession(s) && (!only || only.has(s.sessionId))).map((s) => ({ s, kind: officeKind(s) })).map(({ s, kind }) => ({
     id: s.sessionId,
     title: sessionDisplayTitle(s),
-    kind: officeKind(s),
+    kind,
+    busy: (kind === 'working' && s.status !== 'connecting') || kind === 'allow' || kind === 'question',
     thinking: s.status === 'prompting',
     agent: detectAgentKind(s) ?? 'unknown',
     model: [s.characterModel, sharedModel].find(isModel) ?? 'robot',
     tool: toolKind(s),
     bubble: bubbleFor(s),
-    isCentral: s.central?.kind === 'global',
+    isCentral: s.central !== undefined && s.central !== null && s.central.kind !== 'self',
+    isGlobal: s.central?.kind === 'global',
     startedAt: s.startedAt,
     ...(s.replacesId ? { replaces: s.replacesId } : {}),
   }));
 }
 
-/** The central on the podium: the one that has run longest. Any other sits at a desk like everyone else. */
-export function centralOf(people: readonly OfficePerson[]): OfficePerson | undefined {
-  return people.filter((p) => p.isCentral).sort((a, b) => a.startedAt - b.startedAt)[0];
+/** The centrals, as the Sessions list's CENTRAL group has them: the global one that has run longest is the main one. */
+export function centralsOf(people: readonly OfficePerson[]): OfficePerson[] {
+  return people.filter((p) => p.isCentral).sort((a, b) => Number(b.isGlobal) - Number(a.isGlobal) || a.startedAt - b.startedAt);
 }
+
+/** Where a session sits: at work in the middle, or at home, near the front of its room when its turn has just ended. */
+export interface Seating { working: ReadonlySet<string>; front: ReadonlySet<string> }
+
+export const workingGroupId = (roomId: string): string => `working:${roomId}`;
+const answerFirst = (p: OfficePerson): number => (p.kind === 'allow' || p.kind === 'question' ? 0 : 1);
 
 /**
  * The rooms in the order the Sessions list shows them, a sub-room as a group inside its top-level room, and "No room" last
- * when someone is in none. `keepEmpty` false (a call, which shows a few sessions) leaves out rooms nobody shown is in.
+ * when someone is in none; and who of each project is at work, whoever waits for an answer first. Every room has a block,
+ * also with nobody in it. `keepEmpty` false (a call, which shows a few sessions) leaves out rooms nobody shown is in.
  */
-export function officeRooms(rooms: readonly Room[], people: readonly OfficePerson[], noRoomName: string, keepEmpty = true): RoomInput[] {
-  const podium = centralOf(people)?.id;
-  const waiting = new Set(people.filter((p) => p.id !== podium).map((p) => p.id));
-  const take = (room: Room) => ({
-    id: room.id,
-    name: room.name,
-    ids: room.sessionIds.filter((id) => waiting.delete(id)),
+export function officeRooms(
+  rooms: readonly Room[], people: readonly OfficePerson[], noRoomName: string, seating: Seating, keepEmpty = true,
+): { rooms: RoomInput[]; working: Block[] } {
+  const waiting = new Map(people.filter((p) => !p.isCentral).map((p) => [p.id, p]));
+  const at = (ids: readonly string[]) => ids.flatMap((id) => {
+    const person = waiting.get(id);
+    return person && waiting.delete(id) ? [person] : [];
   });
+  const group = (id: string, name: string, members: readonly OfficePerson[]) => {
+    const home = members.filter((p) => !seating.working.has(p.id)).map((p) => p.id);
+    return { id, name, seats: members.length, ids: [...home.filter((x) => seating.front.has(x)), ...home.filter((x) => !seating.front.has(x))] };
+  };
+  const block = (id: string, name: string, members: readonly OfficePerson[]): Block =>
+    ({ id: workingGroupId(id), name, ids: members.filter((p) => seating.working.has(p.id)).sort((a, b) => answerFirst(a) - answerFirst(b)).map((p) => p.id) });
   const ordered = roomsInListOrder(rooms);
   const below = (id: string): Room[] => childRoomsOf(ordered, id).flatMap((r) => [r, ...below(r.id)]);
-  const list = topLevelRooms(ordered).map((room) => ({ id: room.id, name: room.name, groups: [take(room), ...below(room.id).map(take)] }));
-  const shown = keepEmpty ? list : list.map((r) => ({ ...r, groups: r.groups.filter((g, i) => i === 0 || g.ids.length > 0) })).filter((r) => r.groups.some((g) => g.ids.length > 0));
-  const loose = people.filter((p) => waiting.has(p.id)).map((p) => p.id);
-  return loose.length === 0 ? shown : [...shown, { id: NO_ROOM_ID, name: noRoomName, groups: [{ id: NO_ROOM_ID, name: noRoomName, ids: loose }] }];
+  const all = topLevelRooms(ordered).map((room) => {
+    const parts = [room, ...below(room.id)].map((r) => ({ room: r, members: at(r.sessionIds) }));
+    return { room: { id: room.id, name: room.name, groups: parts.map((g) => group(g.room.id, g.room.name, g.members)) }, block: block(room.id, room.name, parts.flatMap((g) => g.members)) };
+  });
+  const loose = [...waiting.values()];
+  const list = all.map((a) => a.room);
+  const shown = keepEmpty ? list : list.map((r) => ({ ...r, groups: r.groups.filter((g, i) => i === 0 || g.seats > 0) })).filter((r) => r.groups.some((g) => g.seats > 0));
+  return {
+    rooms: loose.length === 0 ? shown : [...shown, { id: NO_ROOM_ID, name: noRoomName, groups: [group(NO_ROOM_ID, noRoomName, loose)] }],
+    working: [...all.map((a) => a.block), block(NO_ROOM_ID, noRoomName, loose)],
+  };
 }
 
 export function countKinds(people: readonly OfficePerson[]): Record<OfficeKind, number> {

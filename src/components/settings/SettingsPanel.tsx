@@ -15,6 +15,7 @@ import SettingsFileSection from './SettingsFileSection';
 import AboutSection from './AboutSection';
 import CentralSessionsSetting from './CentralSessionsSetting';
 import VoiceCallSetting from './VoiceCallSetting';
+import AfterRestartSetting from './AfterRestartSetting';
 import CliUpdateRestartSetting from './CliUpdateRestartSetting';
 import { isNativeMobileApp } from '@/lib/platform';
 import { IS_LITE, LITE_SETTINGS_TABS } from '@/lib/edition';
@@ -60,6 +61,8 @@ export default function SettingsPanel() {
   const t = useT();
   const autosaveVisible = useSettingsStore((s) => s.autosaveVisible);
   const isHost = useIsHostDevice();
+  // Only a window on this computer reopens its sessions.
+  const reopensHere = isHost && !isNativeMobileApp();
   const accountOffered = useAccountOffered();
   const centerOffered = useUserCenterOffered();
   const tabLabel = (tab: { id: SettingsTab; label: MessageKey }) => t(tab.id === 'account' && !accountOffered ? 'uc.tab' : tab.label);
@@ -94,6 +97,8 @@ export default function SettingsPanel() {
       {tab === 'appearance' && IS_LITE && <KeepAwakeControl />}
       {/* The CLI-update restart acts on its own too (Dec 2 2026): Lite's off switch is here as well. */}
       {tab === 'appearance' && IS_LITE && <CliUpdateRestartSetting />}
+      {/* So does going on after a restart (Dec 29 2026). */}
+      {tab === 'appearance' && IS_LITE && reopensHere && <AfterRestartSetting />}
       {tab === 'sound' && <SoundSettings />}
       {tab === 'hooks' && <HookSettings />}
       {tab === 'central' && <CentralSessionsSetting />}
@@ -104,6 +109,7 @@ export default function SettingsPanel() {
         <>
           <AgentsSection />
           <PowerMemorySection />
+          {reopensHere && <AfterRestartSetting />}
           <TerminalHistorySection />
           <SettingsFileSection />
           <AboutSection />

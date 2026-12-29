@@ -17,6 +17,7 @@ import {
   importSnapshot,
   isFloatingSnapshot,
   scheduleAutoSave,
+  flushSave,
   scheduleAutomationSave,
   cancelAutoSave,
   setRestorePending,
@@ -888,6 +889,17 @@ describe('scheduleAutoSave restore-pending guard', () => {
       String(c[0]).includes('/api/workspace/save'),
     );
     expect(saveCalls).toHaveLength(0);
+  });
+
+  it('marks only the save a normal quit makes: its statuses are how the sessions really ended', async () => {
+    setRestorePending(false);
+    const sessions = new Map<string, Session>([['s1', { ...sessionWithSsh('s1'), status: 'working' }]]);
+    const saved = () => fetchMock.mock.calls.filter((c) => String(c[0]).includes('/api/workspace/save')).map((c) => JSON.parse(String((c[1] as RequestInit).body)) as WorkspaceSnapshot);
+    scheduleAutoSave(() => sessions, () => []);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(saved().map((s) => 'closedCleanly' in s)).toEqual([false]);
+    await flushSave(() => sessions, () => []);
+    expect(saved()[1]).toMatchObject({ closedCleanly: true, sessions: [{ status: 'working' }] });
   });
 
   // The LIVE page also waits for the restore decision before it says "No agent

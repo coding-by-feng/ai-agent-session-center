@@ -3,6 +3,7 @@
  * `sync` says who sits where; `update` poses them for this frame. Holds no React and reads no store.
  */
 import * as THREE from 'three';
+import { MAX_PODIUMS } from '@/lib/office/areas';
 import { MAX_DESKS } from '@/lib/office/layout';
 import { poseFor, type Pose, type PoseKind } from '@/lib/office/pose';
 import type { OfficeAgent, OfficePerson } from '@/lib/office/people';
@@ -16,20 +17,20 @@ import { MODEL_SCALE, robotParts, type RobotParts } from './robotParts';
 import type { Palette } from './styles/types';
 import { WordTags, type TagWord } from './wordTags';
 
-/** One robot and the spot it belongs to; `podium` is the central one in the court. */
-export interface CrewMember { person: OfficePerson; x: number; z: number; side: 1 | -1; groupId: string; podium: boolean; /** When it started to leave (performance clock), or null. */ leftAt: number | null }
+/** One robot and the spot it belongs to; `podium` says which plinth a central has. */
+export interface CrewMember { person: OfficePerson; x: number; z: number; side: 1 | -1; groupId: string; podium: 'main' | 'side' | null; /** When it started to leave (performance clock), or null. */ leftAt: number | null }
 export interface CrewFrame { /** Seconds. */ t: number; dt: number; now: number; az: number; zoom: number; width: number; height: number; /** Animation settings; 0 with reduced motion. */ motion: number; speed: number; instant: boolean; selected: string | null; hovered: string | null }
 
-/** Desks, the podium and those saying goodbye. */
-const CAPACITY = MAX_DESKS + 28;
+/** Desks, plinths and those saying goodbye. */
+const CAPACITY = MAX_DESKS + MAX_PODIUMS + 27;
 export const AGENT_COLORS: Readonly<Record<OfficeAgent, string>> = { claude: '#1fc8ee', codex: '#27cf94', opencode: '#b79bff', antigravity: '#ff8fab', unknown: '#b6c2d4' };
 const MOODS: Readonly<Record<PoseKind, string>> = { working: '#ffffff', allow: '#ffd23e', question: '#cdb0ff', done: '#7ff0bd', leaving: '#7ff0bd', idle: '#8fa3c4' };
 const SCREENS: Readonly<Record<PoseKind, string>> = { working: '#ff9f43', allow: '#f4c542', question: '#b38cff', done: '#56cfe1', leaving: '#3c4a63', idle: '#3c4a63' };
 const DESK_Y = 0.03;
 const SEAT = { y: 0.32, z: -0.6, turn: 0.3 };
 const STAND = { y: 0.02, z: -0.55 };
-const PODIUM_SCALE = 1.4 / 1.12;
-const PODIUM_Y = 0.2;
+/** A central on its plinth: how big it is and how high it stands. */
+const PODIUMS = { main: { scale: 1.4 / 1.12, y: 0.2, ring: 0.62 }, side: { scale: 1, y: 0.13, ring: 0.46 } } as const;
 const TAG_Y = 1.5;
 
 interface Actor { x: number; z: number; grow: number; stand: number; turn: number; groupId: string; pose: Pose; from: Pose; kind: PoseKind; mix: number; phase: number }
@@ -144,7 +145,7 @@ export class Crew {
     const fresh = !kept || kept.groupId !== groupId;
     const k = frame.instant ? 1 : 1 - Math.exp(-frame.dt * 7);
     const shrinking = member.leftAt !== null && frame.now - member.leftAt > LEAVE_MS - SHRINK_MS;
-    const facing = pose.stand > 0.5 || member.podium ? frame.az : SEAT.turn;
+    const facing = pose.stand > 0.5 || member.podium !== null ? frame.az : SEAT.turn;
     const actor: Actor = fresh
       ? { x, z, grow: first || frame.instant ? 1 : 0.02, stand: pose.stand, turn: facing, groupId, pose, from: pose, kind, mix: 1, phase: phaseOf(person.id) }
       : kept;
@@ -191,8 +192,8 @@ export class Crew {
       const ring = person.id === frame.selected ? this.rings.selected : person.id === frame.hovered ? this.rings.hovered : null;
       if (ring) {
         ring.visible = true;
-        ring.position.set(actor.x, podium ? PODIUM_Y + 0.02 : 0.055, podium ? actor.z : actor.z - 0.22);
-        ring.scale.setScalar(actor.grow * (podium ? 0.62 : 0.95));
+        ring.position.set(actor.x, podium ? PODIUMS[podium].y + 0.02 : 0.055, podium ? actor.z : actor.z - 0.22);
+        ring.scale.setScalar(actor.grow * (podium ? PODIUMS[podium].ring : 0.95));
       }
     }
     this.tags.end();
@@ -200,19 +201,19 @@ export class Crew {
     this.lines.update(this.spots, frame.t, frame.motion);
   }
 
-  private tag(word: TagWord, actor: Actor, feet: number, podium: boolean): void {
-    this.tags.put(word, actor.x, feet + TAG_Y * actor.grow * (podium ? 1.2 : 1), actor.z + (podium ? 0 : SEAT.z), Math.min(1, actor.grow * 1.1));
+  private tag(word: TagWord, actor: Actor, feet: number, podium: CrewMember['podium']): void {
+    this.tags.put(word, actor.x, feet + TAG_Y * actor.grow * (podium === 'main' ? 1.2 : 1), actor.z + (podium ? 0 : SEAT.z), Math.min(1, actor.grow * 1.1));
   }
 
   /** Writes one robot's parts and returns the height of its feet over the desk's floor. */
-  private robot(root: THREE.Matrix4, actor: Actor, person: OfficePerson, podium: boolean, kind: PoseKind, frame: CrewFrame): number {
+  private robot(root: THREE.Matrix4, actor: Actor, person: OfficePerson, podium: CrewMember['podium'], kind: PoseKind, frame: CrewFrame): number {
     const model = this.models.get(person.model)!;
     const { parts, meshes } = model;
     const { pose } = actor;
     const i = model.count;
     model.count += 1;
-    const size = MODEL_SCALE[person.model] * (podium ? PODIUM_SCALE : 1);
-    const y = podium ? PODIUM_Y - DESK_Y : between(SEAT.y, STAND.y, pose.stand);
+    const size = MODEL_SCALE[person.model] * (podium ? PODIUMS[podium].scale : 1);
+    const y = podium ? PODIUMS[podium].y - DESK_Y : between(SEAT.y, STAND.y, pose.stand);
     const z = podium ? 0 : between(SEAT.z, STAND.z, pose.stand);
     const base = this.place(root, 0, y + pose.bob, z, 0, actor.turn, 0, size).clone();
     const paint = this.color(AGENT_COLORS[person.agent]);

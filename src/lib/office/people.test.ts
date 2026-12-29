@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Room, Session } from '@/types';
-import { bubbleFor, centralOf, countKinds, nextOfKind, officeKind, officePeople, officeRooms, NO_ROOM_ID } from './people';
+import { bubbleFor, centralsOf, countKinds, nextOfKind, officeKind, officePeople, officeRooms, NO_ROOM_ID, type Seating } from './people';
 
 const session = (id: string, over: Partial<Session> = {}): Session =>
   ({ sessionId: id, title: id, status: 'working', source: 'ssh', cliSource: 'claude', toolLog: [], startedAt: 1, ...over }) as unknown as Session;
@@ -38,25 +38,42 @@ describe('officeKind', () => {
 });
 
 describe('officeRooms', () => {
-  const people = officePeople(map(session('a'), session('b'), session('c'), session('hq', { central: { centralId: 'c1', kind: 'global', scopeRef: null } })), 'robot');
-  it('puts each session in its room, sub-rooms inside the parent, the rest in No room', () => {
-    const list = officeRooms([room('r1', ['a'], { listOrder: 1 }), room('r2', [], { listOrder: 0 }), room('sub', ['b'], { parentId: 'r1' })], people, 'No room');
+  const central = (kind: string) => ({ central: { centralId: `c-${kind}`, kind, scopeRef: null } }) as Partial<Session>;
+  const people = officePeople(map(session('a'), session('b', { status: 'approval' }), session('c'), session('hq', central('global'))), 'robot');
+  const home: Seating = { working: new Set(), front: new Set() };
+  const rooms = [room('r1', ['a', 'hq'], { listOrder: 1 }), room('r2', [], { listOrder: 0 }), room('sub', ['b'], { parentId: 'r1' })];
+
+  it('puts each session in its room, sub-rooms inside the parent, the rest in No room, and no central at a desk', () => {
+    const list = officeRooms(rooms, people, 'No room', home).rooms;
     expect(list.map((r) => r.id)).toEqual(['r2', 'r1', NO_ROOM_ID]);
     expect(list[1].groups.map((g) => [g.id, g.ids])).toEqual([['r1', ['a']], ['sub', ['b']]]);
     expect(list[2].groups[0].ids).toEqual(['c']);
   });
+  it('moves whoever is at work to its project in Working and keeps its seat at home', () => {
+    const { rooms: list, working } = officeRooms(rooms, people, 'No room', { ...home, working: new Set(['a', 'b', 'c']) });
+    expect(list[1].groups.map((g) => [g.ids.length, g.seats])).toEqual([[0, 1], [0, 1]]);
+    // One block per project, a sub-room's sessions with their project; whoever waits for an answer first.
+    expect(working.map((w) => [w.name, w.ids])).toEqual([['r2', []], ['r1', ['b', 'a']], ['No room', ['c']]]);
+  });
+  it('seats a session that has just finished at the front of its room', () => {
+    expect(officeRooms([room('r1', ['a', 'b', 'c'])], people, 'No room', { ...home, front: new Set(['c']) }).rooms[0].groups[0].ids).toEqual(['c', 'a', 'b']);
+  });
   it('leaves No room out when every session has one', () => {
-    expect(officeRooms([room('r1', ['a', 'b', 'c'])], people, 'No room').map((r) => r.id)).toEqual(['r1']);
+    expect(officeRooms([room('r1', ['a', 'b', 'c'])], people, 'No room', home).rooms.map((r) => r.id)).toEqual(['r1']);
   });
   it('leaves empty rooms out when only some sessions are shown', () => {
-    expect(officeRooms([room('r1', ['a']), room('r2', [])], people.filter((p) => p.id === 'a'), 'No room', false).map((r) => r.id)).toEqual(['r1']);
+    expect(officeRooms([room('r1', ['a']), room('r2', [])], people.filter((p) => p.id === 'a'), 'No room', home, false).rooms.map((r) => r.id)).toEqual(['r1']);
   });
-  it('puts the central on the podium, not at a desk', () => {
-    expect(centralOf(people)?.id).toBe('hq');
-    expect(officeRooms([room('r1', ['a', 'hq'])], people, 'No room').flatMap((r) => r.groups.flatMap((g) => g.ids))).not.toContain('hq');
+  it('has every central in Central, the global one that has run longest first', () => {
+    const list = officePeople(map(session('x', { ...central('project'), startedAt: 1 }), session('y', { ...central('global'), startedAt: 9 }), session('z', { ...central('global'), startedAt: 5 }), session('w', central('agenda'))), 'robot');
+    expect(centralsOf(list).map((p) => p.id)).toEqual(['z', 'y', 'x', 'w']);
   });
   it("does not take a plain session's own seat for a central", () => {
-    expect(centralOf(officePeople(map(session('a', { central: { centralId: 'x', kind: 'self', scopeRef: null } })), 'robot'))).toBeUndefined();
+    expect(centralsOf(officePeople(map(session('a', central('self'))), 'robot'))).toEqual([]);
+  });
+  it('counts a session that waits for an answer as busy, and one that is only starting up as not', () => {
+    const busy = (status: string) => officePeople(map(session('a', { status } as Partial<Session>)), 'robot')[0].busy;
+    expect(['working', 'prompting', 'approval', 'input', 'connecting', 'waiting', 'idle'].map(busy)).toEqual([true, true, true, true, false, false, false]);
   });
 });
 

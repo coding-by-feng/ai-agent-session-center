@@ -74,7 +74,8 @@ export default function OfficeScene({ onlySessionIds, frameOn }: OfficeSceneProp
   const style = OFFICE_STYLES[styleId];
   const dark = resolveDaylight(officeTime, themeName) === 'evening';
   const palette = useMemo(() => paletteOf(style, dark), [style, dark]);
-  const crew = useOfficeCrew(onlySessionIds, t('office.noRoom'), reducedMotion);
+  const names = useMemo(() => ({ noRoom: t('office.noRoom'), central: t('office.area.central'), working: t('office.area.working') }), [t]);
+  const crew = useOfficeCrew(onlySessionIds, names, reducedMotion);
   const layout = crew?.layout ?? null;
 
   const [stage] = useState(createStage);

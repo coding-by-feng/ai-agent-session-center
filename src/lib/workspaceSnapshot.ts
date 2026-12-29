@@ -119,6 +119,11 @@ export interface WorkspaceSnapshot {
   exportedAt: number;
   sessions: SessionSnapshot[];
   rooms: Room[];
+  /**
+   * Saved by a normal quit of the desktop app, so each session's `status` is the one it really had at the end. Any
+   * other save leaves it out: after a crash the last one can be long out of date.
+   */
+  closedCleanly?: boolean;
 }
 
 /**
@@ -1425,5 +1430,5 @@ export async function flushSave(
   // prevents a pointless request — but the two save paths must agree, or the
   // rule looks conditional on which one happened to run.
   if (!canWriteWorkspace()) return;
-  await saveToConfig(snapshot);
+  await saveToConfig({ ...snapshot, closedCleanly: true });
 }

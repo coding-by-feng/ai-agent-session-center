@@ -9,11 +9,13 @@
  *   - The modal subscribes to a module-level listener set (same pattern as
  *     reportWorkspaceLoadErrors in WorkspaceLoadingOverlay) so we don't have to
  *     stash a Promise resolver inside Zustand state.
- *   - Auto-resume preference + remembered selection live in localStorage.
+ *   - The choices it remembers live in lib/restoreChoices.ts; Settings has them too.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { WorkspaceSnapshot, SessionSnapshot } from '@/lib/workspaceSnapshot';
 import { detectCli } from '@/lib/cliDetect';
+import { canGoOn, hasConversation, wasWorking } from '@/lib/interruptedRestore';
+import { getContinueWorking, loadLastSelection, saveLastSelection, savedAtQuit, setAutoResumeAll, setContinueWorking } from '@/lib/restoreChoices';
 import { PinIcon } from '@/components/ui/icons';
 import type { Room } from '@/stores/roomStore';
 import styles from '@/styles/modules/RestorePickerModal.module.css';
@@ -23,28 +25,8 @@ export interface PickerResult {
   selectedIds: Set<string> | null;
   /** Cancel — restore nothing this session, keep snapshot intact. */
   cancelled: boolean;
-}
-
-const LS_AUTO_RESUME_ALL = 'restore-picker:auto-resume-all';
-const LS_LAST_SELECTION = 'restore-picker:last-selection';
-
-export function getAutoResumeAll(): boolean {
-  try { return localStorage.getItem(LS_AUTO_RESUME_ALL) === '1'; } catch { return false; }
-}
-function setAutoResumeAll(v: boolean): void {
-  try { localStorage.setItem(LS_AUTO_RESUME_ALL, v ? '1' : '0'); } catch { /* ignore */ }
-}
-function loadLastSelection(): Set<string> | null {
-  try {
-    const raw = localStorage.getItem(LS_LAST_SELECTION);
-    if (!raw) return null;
-    const arr = JSON.parse(raw);
-    if (Array.isArray(arr)) return new Set(arr.filter((x) => typeof x === 'string'));
-  } catch { /* ignore */ }
-  return null;
-}
-function saveLastSelection(ids: Set<string>): void {
-  try { localStorage.setItem(LS_LAST_SELECTION, JSON.stringify([...ids])); } catch { /* ignore */ }
+  /** The sessions that were working may be told to go on. Undefined: not asked here, so ask once they are open. */
+  continueWorking?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -70,12 +52,8 @@ function resolveAndClose(result: PickerResult): void {
 // ---------------------------------------------------------------------------
 // Helpers — derive per-session warnings, no server calls needed.
 // ---------------------------------------------------------------------------
-function looksLikeRealSessionId(id: string | undefined): boolean {
-  if (!id) return false;
-  return !id.startsWith('term-') && /^[a-zA-Z0-9_-]+$/.test(id);
-}
 function startsFreshConversation(session: SessionSnapshot): boolean {
-  return !!detectCli({ ...session, events: [] }) && !looksLikeRealSessionId(session.originalSessionId);
+  return !!detectCli({ ...session, events: [] }) && !hasConversation(session.originalSessionId);
 }
 function isForkCommand(cmd: string | undefined): boolean {
   return !!cmd && (/--fork-session\b/.test(cmd) || /(?:^|\s|\/)codex(?:\s|$).*?\bfork\b/.test(cmd));
@@ -151,6 +129,7 @@ export default function RestorePickerModal() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
   const [dontAsk, setDontAsk] = useState(false);
+  const [goOn, setGoOn] = useState(true);
 
   useEffect(() => {
     const handler: OpenListener = (snap) => {
@@ -169,6 +148,7 @@ export default function RestorePickerModal() {
       }
       setSearch('');
       setDontAsk(false);
+      setGoOn(getContinueWorking());
     };
     listeners.add(handler);
     return () => { listeners.delete(handler); };
@@ -211,6 +191,10 @@ export default function RestorePickerModal() {
     };
   }, [snapshot, selected]);
 
+  // Offered only for a save made by a normal quit: after a crash the saved statuses can be old, and the reminder asks.
+  const offersGoOn = !!snapshot && savedAtQuit(snapshot) && snapshot.sessions.some(canGoOn);
+  const goOnCount = snapshot?.sessions.filter((s) => canGoOn(s) && selected.has(s.originalSessionId)).length ?? 0;
+
   const toggle = useCallback((id: string) => {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -238,22 +222,24 @@ export default function RestorePickerModal() {
     (action: 'all' | 'selected' | 'none') => {
       if (!snapshot) return;
       let result: PickerResult;
+      const continueWorking = offersGoOn ? goOn : undefined;
       if (action === 'all') {
         const all = new Set(snapshot.sessions.map((s) => s.originalSessionId));
         saveLastSelection(all);
-        result = { selectedIds: null, cancelled: false };
+        result = { selectedIds: null, cancelled: false, continueWorking };
       } else if (action === 'selected') {
         saveLastSelection(selected);
-        result = { selectedIds: new Set(selected), cancelled: false };
+        result = { selectedIds: new Set(selected), cancelled: false, continueWorking };
       } else {
         // Cancel — don't overwrite remembered selection.
         result = { selectedIds: null, cancelled: true };
       }
       if (dontAsk && action !== 'none') setAutoResumeAll(true);
+      if (offersGoOn && action !== 'none') setContinueWorking(goOn);
       setSnapshot(null);
       resolveAndClose(result);
     },
-    [snapshot, selected, dontAsk],
+    [snapshot, selected, dontAsk, goOn, offersGoOn],
   );
 
   // Escape = cancel; Enter = resume selected.
@@ -347,6 +333,11 @@ export default function RestorePickerModal() {
                             <span className={styles.rowDir} title={s.sshConfig?.workingDir || ''}>
                               {shortPath(s.sshConfig?.workingDir)}
                             </span>
+                            {wasWorking(s) && (
+                              <span className={`${styles.badge} ${styles.badgeWorking}`} title="It was in the middle of its work when AASC last saved it">
+                                was working
+                              </span>
+                            )}
                             {fresh && (
                               <span className={`${styles.badge} ${styles.badgeWarn}`} title="Will start a fresh conversation">
                                 ⚠ new
@@ -386,6 +377,13 @@ export default function RestorePickerModal() {
           )}
 
         </div>
+
+        {offersGoOn && (
+          <label className={styles.rememberRow}>
+            <input type="checkbox" checked={goOn} onChange={(e) => setGoOn(e.target.checked)} />
+            <span>{goOnCount === 1 ? 'Continue the one that was working' : `Continue the ${goOnCount} that were working`}</span>
+          </label>
+        )}
 
         <label className={styles.rememberRow}>
           <input

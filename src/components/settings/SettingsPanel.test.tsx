@@ -101,12 +101,12 @@ describe('SettingsPanel', () => {
     }
   });
 
-  it('ADVANCED: agents, terminal history, settings file, then About', () => {
+  it('ADVANCED: agents, after a restart, terminal history, settings file, then About', () => {
     useUiStore.setState({ activeModal: 'settings' });
     render(<SettingsPanel />);
     fireEvent.click(screen.getByText('ADVANCED'));
     // Power & memory comes only from this computer's server, which doesn't answer here.
-    expect(screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual(['Agents', 'Terminal history', 'Settings file', 'About']);
+    expect(screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual(['Agents', 'After a restart', 'Terminal history', 'Settings file', 'About']);
     expect(screen.queryByTestId('central-settings')).toBeNull();
   });
 

@@ -18,6 +18,7 @@ vi.mock('@/stores/presenceStore', async (importOriginal) => ({
 }));
 vi.mock('@/components/ui/ToastContainer', () => ({ showToast: vi.fn() }));
 
+import { holdForContinue, releaseContinue } from '@/lib/continuingSessions';
 import { useGlobalQueueScheduler } from './useGlobalQueueScheduler';
 import { AGENT_TAKES_MS, createFakeMac, type FakeMac } from './fakeMac.fixtures';
 import { showToast } from '@/components/ui/ToastContainer';
@@ -149,6 +150,22 @@ describe('useGlobalQueueScheduler — what counts as "turn finished"', () => {
     hook({ subagentCount: 0 });
     await advance(3000);
     expect(mac.typed()).toEqual(['next prompt']);
+  });
+
+  it('waits for a session that is about to go on after a restart, unless ⚡ is pressed', async () => {
+    holdForContinue('term-1');
+    try {
+      setSession({});
+      queue(mk(1, 'next prompt'));
+      render(<Harness />);
+      await advance(4000);
+      expect(mac.typed()).toEqual([]);
+      act(() => useQueueStore.getState().updateItem(S, 1, { forceStart: true }));
+      await advance(3000);
+      expect(mac.typed()).toEqual(['next prompt']);
+    } finally {
+      releaseContinue('term-1');
+    }
   });
 
   it('while held, ⚡ NOW sends the item you forced — not the stopped chain\'s next step', async () => {

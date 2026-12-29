@@ -30,6 +30,8 @@ export const officeEn = {
   'office.counts': 'Sessions by state',
   'office.more': '{count} more not shown',
   'office.noRoom': 'No room',
+  'office.area.central': 'Central',
+  'office.area.working': 'Working',
   'office.loading': 'Opening the office…',
   'office.map.zoomIn': 'Zoom in',
   'office.map.zoomOut': 'Zoom out',

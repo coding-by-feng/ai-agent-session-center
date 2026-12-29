@@ -18,13 +18,13 @@ export interface OfficeStyle {
   palette: (dark: boolean) => Partial<Palette>;
   /** The drawn floor of the rooms; none is the plain palette colour. */
   floor?: (dark: boolean) => THREE.Texture;
-  /** The court's floor when it differs from the rooms'; null leaves it plain. */
+  /** The floor of Central and the garden when it differs from the rooms'; null leaves it plain. */
   court?: ((dark: boolean) => THREE.Texture) | null;
   /** A line on top of the walls. */
   cap?: Pair;
   /** What stands behind the rooms, placed round an office reaching 4.42 each way; `edgePlacement` moves it out. */
   edge: (b: Builder, dark: boolean) => void;
-  /** What stands in the front court, placed from the court's middle. */
+  /** What stands in the garden at the front, placed from its middle. */
   yard: (b: Builder, dark: boolean) => void;
 }
 

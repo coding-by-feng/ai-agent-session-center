@@ -4,8 +4,9 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { parentSessionId } from '@/lib/office/links';
-import { officeLayout, type OfficeLayout, type RoomInput } from '@/lib/office/layout';
-import { centralOf, officePeople, officeRooms, type OfficePerson } from '@/lib/office/people';
+import { nextBusy, type BusyState } from '@/lib/office/busy';
+import { officeLayout, type OfficeInput, type OfficeLayout } from '@/lib/office/layout';
+import { centralsOf, officePeople, officeRooms, type OfficePerson, type Seating } from '@/lib/office/people';
 import { LEAVE_MS, nextRoster, rosterPeople, type Roster, type Seat } from '@/lib/office/roster';
 import { PALETTE } from '@/lib/robotPalette';
 import { useSessionStore } from '@/stores/sessionStore';
@@ -13,9 +14,9 @@ import { useRoomStore } from '@/stores/roomStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import type { CrewMember } from './crew';
 import type { CrewLink } from './helperLines';
-import { PODIUM } from './shell';
 
 const PODIUM_ID = '__podium__';
+const NOBODY: Seating = { working: new Set(), front: new Set() };
 
 /** The same list object for as long as what it says is the same. */
 function useSteady<T>(value: T): T {
@@ -24,13 +25,35 @@ function useSteady<T>(value: T): T {
   return useMemo(() => value, [key]);
 }
 
-function useRoster(people: readonly OfficePerson[], rooms: readonly RoomInput[], still: boolean): Roster<OfficePerson> | null {
+/** Who is at work in the middle. In a call's small view everybody stays home. */
+function useSeating(people: readonly OfficePerson[], off: boolean): Seating {
+  const [state, setState] = useState<BusyState | null>(null);
+  const sessions = useSteady(useMemo(() => people.filter((p) => !p.isCentral).map(({ id, replaces, busy, kind }) => ({ id, replaces, busy, done: kind === 'done' })), [people]));
+  useEffect(() => {
+    if (off) return undefined;
+    const step = () => setState((prev) => nextBusy(prev, sessions, performance.now()));
+    step();
+    return undefined;
+  }, [sessions, off]);
+  // The next one's wait is over.
+  useEffect(() => {
+    if (off || state === null || state.nextAt === null) return undefined;
+    const timer = setTimeout(() => setState((prev) => nextBusy(prev, sessions, performance.now())), Math.max(0, state.nextAt - performance.now()) + 20);
+    return () => clearTimeout(timer);
+  }, [state, sessions, off]);
+  return useMemo(() => {
+    if (off || !state) return NOBODY;
+    const those = (pick: (e: { working: boolean; front: boolean }) => boolean) => new Set([...state.entries].filter(([, e]) => pick(e)).map(([id]) => id));
+    return { working: those((e) => e.working), front: those((e) => e.front) };
+  }, [state, off]);
+}
+
+function useRoster(people: readonly OfficePerson[], input: OfficeInput, still: boolean): Roster<OfficePerson> | null {
   const [roster, setRoster] = useState<Roster<OfficePerson> | null>(null);
   const seats = useMemo(() => {
-    const all = new Map<string, Seat>(rooms.flatMap((r) => r.groups.flatMap((g) => g.ids.map((id, index) => [id, { roomId: g.id, index }] as const))));
-    const central = centralOf(people);
-    return central ? all.set(central.id, { roomId: PODIUM_ID, index: 0 }) : all;
-  }, [rooms, people]);
+    const groups = [...input.rooms.flatMap((r) => r.groups), ...(input.working?.blocks ?? []), { id: PODIUM_ID, ids: input.central?.ids ?? [] }];
+    return new Map<string, Seat>(groups.flatMap((g) => g.ids.map((id, index) => [id, { roomId: g.id, index }] as const)));
+  }, [input]);
   useEffect(() => {
     const step = () => setRoster((prev) => nextRoster(prev, people, seats, performance.now(), still));
     step();
@@ -49,13 +72,19 @@ export interface OfficeCrew {
   people: readonly OfficePerson[];
 }
 
-export function useOfficeCrew(only: ReadonlySet<string> | undefined, noRoomName: string, reducedMotion: boolean): OfficeCrew | null {
+export interface OfficeNames { noRoom: string; central: string; working: string }
+
+export function useOfficeCrew(only: ReadonlySet<string> | undefined, names: OfficeNames, reducedMotion: boolean): OfficeCrew | null {
   const sessions = useSessionStore((s) => s.sessions);
   const storeRooms = useRoomStore((s) => s.rooms);
   const model = useSettingsStore((s) => s.characterModel);
   const people = useSteady(useMemo(() => officePeople(sessions, model, only), [sessions, model, only]));
-  const rooms = useSteady(useMemo(() => officeRooms(storeRooms, people, noRoomName, !only), [storeRooms, people, noRoomName, only]));
-  const roster = useRoster(people, rooms, reducedMotion);
+  const seating = useSeating(people, only !== undefined);
+  const input = useSteady(useMemo((): OfficeInput => {
+    const { rooms, working } = officeRooms(storeRooms, people, names.noRoom, seating, !only);
+    return { rooms, central: { name: names.central, ids: centralsOf(people).map((p) => p.id) }, ...(only ? {} : { working: { name: names.working, blocks: working } }) };
+  }, [storeRooms, people, names, seating, only]));
+  const roster = useRoster(people, input, reducedMotion);
   const links = useSteady(useMemo(() => [...sessions.values()].flatMap((s): CrewLink[] => {
     const from = parentSessionId(s, sessions);
     if (!from || (only && !(only.has(s.sessionId) && only.has(from)))) return [];
@@ -64,19 +93,29 @@ export function useOfficeCrew(only: ReadonlySet<string> | undefined, noRoomName:
   }), [sessions, only]));
 
   const seated = useMemo(() => (roster ? rosterPeople(roster) : null), [roster]);
-  const plan = useSteady(useMemo(() => (seated ? rooms.map((r) => ({ ...r, groups: r.groups.map((g) => ({ ...g, ids: seated.get(g.id) ?? [] })) })) : null), [rooms, seated]));
+  const plan = useSteady(useMemo((): OfficeInput | null => {
+    if (!seated) return null;
+    const sit = <G extends { id: string }>(g: G): G & { ids: string[] } => ({ ...g, ids: seated.get(g.id) ?? [] });
+    return {
+      rooms: input.rooms.map((r) => ({ ...r, groups: r.groups.map(sit) })),
+      central: input.central && { ...input.central, ids: seated.get(PODIUM_ID) ?? [] },
+      working: input.working && { ...input.working, blocks: input.working.blocks.map(sit) },
+    };
+  }, [input, seated]));
   const layout = useMemo(() => (plan ? officeLayout(plan) : null), [plan]);
 
   return useMemo(() => {
-    if (!roster || !layout || !seated) return null;
+    if (!roster || !layout) return null;
     const known = new Map(roster.people.map((p) => [p.id, { person: p, leftAt: null as number | null }]));
     for (const { person, leftAt } of roster.leaving) if (!known.has(person.id)) known.set(person.id, { person, leftAt });
     const desks = layout.desks.flatMap((d): CrewMember[] => {
       const who = known.get(d.id);
-      return who ? [{ ...who, x: d.x, z: d.z, side: d.side, groupId: d.groupId, podium: false }] : [];
+      return who ? [{ ...who, x: d.x, z: d.z, side: d.side, groupId: d.groupId, podium: null }] : [];
     });
-    const podium = (seated.get(PODIUM_ID) ?? []).flatMap((id) => known.get(id) ?? []).sort((a, b) => Number(a.leftAt !== null) - Number(b.leftAt !== null))[0];
-    const central: CrewMember[] = podium ? [{ ...podium, x: layout.court.x + PODIUM, z: layout.court.z + PODIUM, side: 1, groupId: PODIUM_ID, podium: true }] : [];
-    return { layout, members: [...central, ...desks], links, people: roster.people };
-  }, [roster, layout, seated, links]);
+    const centrals = layout.podiums.flatMap((p): CrewMember[] => {
+      const who = known.get(p.id);
+      return who ? [{ ...who, x: p.x, z: p.z, side: 1, groupId: PODIUM_ID, podium: p.main ? 'main' : 'side' }] : [];
+    });
+    return { layout, members: [...centrals, ...desks], links, people: roster.people };
+  }, [roster, layout, links]);
 }

@@ -16,6 +16,7 @@ function namesOf(layout: OfficeLayout): FloorName[] {
   return [
     ...layout.rooms.map((r) => ({ text: r.name, height: ROOM_NAME, x: r.x - r.w / 2 + MARGIN, z: r.z + r.d / 2 - 0.33, room: r.w - MARGIN * 2 })),
     ...layout.dividers.map((d) => ({ text: d.name, height: SUB_NAME, x: d.x - d.w / 2 + MARGIN, z: d.z + 0.24, room: d.w - MARGIN * 2 })),
+    ...layout.signs.map((s) => ({ text: s.name, height: SUB_NAME, x: s.x - s.w / 2 + 0.12, z: s.z, room: s.w - 0.24 })),
   ];
 }
 

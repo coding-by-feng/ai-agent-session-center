@@ -256,6 +256,11 @@
   background: rgba(255, 145, 0, 0.1);
   border: 1px solid rgba(255, 145, 0, 0.3);
 }
+.badgeWorking {
+  color: var(--accent-cyan, #00e5ff);
+  background: rgba(0, 229, 255, 0.1);
+  border: 1px solid rgba(0, 229, 255, 0.3);
+}
 .badgeFork {
   color: var(--accent-purple, #aa66ff);
   background: rgba(170, 102, 255, 0.1);
@@ -295,6 +300,10 @@
   font-size: 11px;
   color: var(--text-secondary, #888);
   cursor: pointer;
+}
+.rememberRow + .rememberRow {
+  padding-top: 0;
+  border-top: none;
 }
 .rememberRow input[type='checkbox'] {
   width: 13px;

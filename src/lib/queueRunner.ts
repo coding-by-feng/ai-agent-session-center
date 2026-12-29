@@ -11,6 +11,7 @@
  *
  * Used by `useGlobalQueueScheduler`, one per window.
  */
+import { isContinuing } from '@/lib/continuingSessions';
 import { showToast } from '@/components/ui/ToastContainer';
 import { sendPrompt } from '@/lib/promptApi';
 import { askMacToSend, refusalWords, sendWords, type SendRefusal } from '@/lib/queueSend';
@@ -373,6 +374,8 @@ export function createQueueRunner(): QueueRunner {
     // Before the pause: a send already under way still ends, and its gate must stand once the queue goes on.
     if (followSends(sessionId, session, lane, now)) return;
     if (config.paused || !terminalId || now < lane.coolDownUntil) return;
+    // Reopened after a restart and about to be told to go on: its queue follows that work. ⚡ still goes.
+    if (isContinuing(terminalId) && !queueOf(sessionId).some((it) => !it.disabled && it.forceStart)) return;
 
     // A session an API error cut off needs rescuing whether or not it has a queue.
     if (!hold && (await autoResume(sessionId, session, lane, config, now))) return;

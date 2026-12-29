@@ -22,6 +22,7 @@ import {
   CONTINUE_AFTER_RESTART_PROMPT,
   READY_SETTLE_MS,
   READY_TIMEOUT_MS,
+  canGoOn,
   continueInterrupted,
   getInterruptedOffer,
   isReadyToContinue,
@@ -30,6 +31,8 @@ import {
   dismissInterrupted,
   subscribeInterrupted,
 } from './interruptedRestore';
+
+import { isContinuing } from './continuingSessions';
 
 const snap = (status: string | undefined, title = 'T') =>
   ({ originalSessionId: `o-${title}`, title, status, sshConfig: { command: 'claude' } }) as never;
@@ -182,5 +185,46 @@ describe('continueInterrupted', () => {
     expect(await run).toEqual({ sent: ['C'], left: ['A', 'B', 'D', 'E'] });
     expect(send).toHaveBeenCalledTimes(3);
     expect(toast.mock.calls).toEqual([['Sent "continue" to 1 session. Continue by hand: A, B, D…', 'warning', 10_000]]);
+  });
+});
+
+describe('going on by itself after a restart', () => {
+  const at = 1_000_000;
+  it('counts a session that was working and has a conversation to go on with', () => {
+    expect(canGoOn({ originalSessionId: 'abc', status: 'approval' })).toBe(true);
+    expect(canGoOn({ originalSessionId: 'term-1', status: 'working' })).toBe(false);
+    expect(canGoOn({ originalSessionId: 'abc', status: 'input' })).toBe(false);
+  });
+  it('takes the server at its word for a Codex, which reports no start', () => {
+    const codex = { status: 'idle', codex: true, events: [{ type: 'Stop', timestamp: at - 5 }] };
+    expect(isReadyToContinue(codex, at, at + 1)).toBe(true);
+    expect(isReadyToContinue({ ...codex, status: 'connecting' }, at, at + 1)).toBe(false);
+    expect(isReadyToContinue({ ...codex, startHeard: false }, at, at + 1)).toBe(false);
+    expect(isReadyToContinue({ ...codex, events: [{ type: 'UserPromptSubmit', timestamp: at + 1 }] }, at, at + 2)).toBe(false);
+  });
+  it('never types into a Claude that has not reported its start', () => {
+    expect(isReadyToContinue({ status: 'idle', events: [] }, at, at + 60_000)).toBe(false);
+  });
+  it('holds the queue until the answer, and leaves a session the person already prompted alone', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(at);
+      send.mockReset(); toast.mockReset();
+      send.mockResolvedValue({ ok: true, key: 'k' } as Posted);
+      wait.mockResolvedValue({ state: 'done' } as unknown as Ended);
+      sessions.map = new Map([
+        ['a', { sessionId: 'a', terminalId: 'ta', status: 'connecting', events: [] }],
+        ['b', { sessionId: 'b', terminalId: 'tb', status: 'working', events: [{ type: 'SessionStart', timestamp: at }, { type: 'UserPromptSubmit', timestamp: at + 1 }] }],
+      ]);
+      const items = [{ terminalId: 'ta', title: 'A', status: 'working' }, { terminalId: 'tb', title: 'B', status: 'working' }];
+      const run = continueInterrupted(items, at);
+      expect([isContinuing('ta'), isContinuing('tb')]).toEqual([true, false]);
+      await vi.advanceTimersByTimeAsync(READY_TIMEOUT_MS + 2_000);
+      await expect(run).resolves.toEqual({ sent: [], left: ['A'] });
+      expect(send).not.toHaveBeenCalled();
+      expect(isContinuing('ta')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
