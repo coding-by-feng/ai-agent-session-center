@@ -71,7 +71,7 @@ Start the dashboard (it registers its hooks), then run `claude` or `codex` in an
 - **Subagents and usage** — the **AGENTS** tab shows a session's subagents as they work; the header shows model, effort, context used and your 5-hour and weekly plan limits.
 - **Project browser & transcript** — file tree, fuzzy find, Markdown/TeX/PDF/image viewers, full conversation search, history.
 - **Ask about a selection** — explain or translate highlighted text in a floating AI session; **REVIEW** keeps every answer.
-- **Agenda** — a personal to-do list with priorities, tags and due dates.
+- **Agenda** — a to-do board with Pending, Working, Reviewing and Shipped columns, priorities, tags and due dates. Sessions move their own task along it.
 - **Resources** — catalogue of your skills, commands, rules, agents, MCP servers and memory (secrets masked; host only), with usage counts and uninstall. **Project Sync** keeps a project folder in step with an SSH server.
 - **Central sessions** (off by default) — one Claude or Codex session watches and steers the others over MCP; anything that's yours to decide asks you first.
 - **Themes & 3D** — ten themes, tunable sounds, rebindable shortcuts, optional 3D office in 13 styles.
