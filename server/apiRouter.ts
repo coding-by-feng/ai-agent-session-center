@@ -502,6 +502,11 @@ export function reconnectResumeLine(session: Session, healed: boolean): string |
   return resumeId === session.sessionId ? null : buildResumeCommand(session, resumeId);
 }
 
+/** An OpenCode or Antigravity line that starts a new conversation with the stored line's own flags. */
+function freshExtraAgentLine(kind: 'opencode' | 'antigravity', storedLine: string): string {
+  return withOpencodeStandalone(extraAgentFreshLine(kind, storedLine));
+}
+
 function buildResumeLine(session: { startupCommand?: string; sshCommand?: string; sshConfig?: { command?: string; host?: string }; permissionMode?: string | null; title?: string | null; model?: string; effortLevel?: string; projectPath?: string; transcriptPath?: string | null }, sessionId: string): string {
   // Cleaned before it is read, too: the rewrites below can cut a central's flag from its value (one drops
   // `--fork-session` with the word after it), and a bare value is past what the strip on the way out finds.
@@ -517,10 +522,9 @@ function buildResumeLine(session: { startupCommand?: string; sshCommand?: string
   // OpenCode's `--standalone` (its hooks need it: agentKinds.ts) is added here too.
   const extraKind = agentKindOfCommand(originalCmd);
   if (extraKind === 'opencode' || extraKind === 'antigravity') {
-    const finish = (line: string) => (extraKind === 'opencode' ? withOpencodeStandalone(line) : line);
-    const fresh = finish(extraAgentFreshLine(extraKind, originalCmd));
+    const fresh = freshExtraAgentLine(extraKind, originalCmd);
     const resume = extraAgentResumeLine(extraKind, sessionId, originalCmd);
-    return resume ? `${finish(resume)} || ${fresh}` : fresh;
+    return resume ? `${withOpencodeStandalone(resume)} || ${fresh}` : fresh;
   }
 
   if (commandStartsWithCli(originalCmd, 'codex')) {
@@ -1608,9 +1612,9 @@ router.post('/sessions/:id/resume', async (req: Request, res: Response) => {
     writeToTerminal(result.terminalId, CLEAR_INPUT_LINE);
     // A central (server/mcp) resumed in its still-open shell is typed through the launch hooks, which put
     // its MCP flags on the line: its token is still valid and still in that shell's environment, so nothing
-    // is minted. Every other card's line is typed raw, as before: writeWhenReady would also add the
-    // status-line tap and Codex's --no-daemon, which this branch has never typed.
-    if (session.central || isAgendaFolder(session.projectPath)) writeWhenReady(result.terminalId, `${resumeCmd}\r`);
+    // is minted. So is a Codex's, whose --no-daemon and --no-alt-screen buildResumeCommand took off: without them its
+    // hooks reach no card and its output keeps no scrollback. Every other card's line is typed raw, as before.
+    if (session.central || isAgendaFolder(session.projectPath) || commandStartsWithCli(resumeCmd, 'codex')) writeWhenReady(result.terminalId, `${resumeCmd}\r`);
     else writeToTerminal(result.terminalId, `${resumeCmd}\r`);
     maybeInjectUltracode(result.terminalId, session.effortLevel, resumeCmd);
 
@@ -2095,11 +2099,19 @@ router.post('/sessions/:id/clone', async (req: Request, res: Response) => {
     // name so the clone gets its own title. A Codex line keeps its own approval flags: the permission
     // rebuild below writes Claude's.
     const isCodex = commandStartsWithCli(baseCmd, 'codex');
-    let cloneCmd = isCodex
-      ? stripCodexSessionSubcommand(baseCmd) || 'codex'
-      : reconstructPermissionFlags(stripClaudeSessionName(stripClaudeSessionFlags(baseCmd)), session.permissionMode);
-    // The clone starts on the session's latest model + effort, not its launch flags.
-    cloneCmd = applyClaudeLaunchFlags(cloneCmd, session.model, session.effortLevel, { replace: true });
+    const cloneKind = agentKindOfCommand(baseCmd);
+    let cloneCmd: string;
+    if (cloneKind === 'opencode' || cloneKind === 'antigravity') {
+      // Their resume flags are their own (`-s <id>`, `--conversation <id>`): left on, the clone took over the
+      // original's conversation, and its hooks went to the original's card. No Claude flag is theirs.
+      cloneCmd = freshExtraAgentLine(cloneKind, baseCmd);
+    } else {
+      cloneCmd = isCodex
+        ? stripCodexSessionSubcommand(baseCmd) || 'codex'
+        : reconstructPermissionFlags(stripClaudeSessionName(stripClaudeSessionFlags(baseCmd)), session.permissionMode);
+      // The clone starts on the session's latest model + effort, not its launch flags.
+      cloneCmd = applyClaudeLaunchFlags(cloneCmd, session.model, session.effortLevel, { replace: true });
+    }
     cloneCmd = appendSessionName(cloneCmd, newTitle);
 
     if (cfg && cfg.username) {
