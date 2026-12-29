@@ -16,6 +16,8 @@ import { SESSION_SEARCH_FOCUS_EVENT, stripSessionOrder } from '@/lib/sessionStri
 import SearchInput from '@/components/ui/SearchInput';
 import { useCompletionAttention, useSessionStrip } from '@/hooks/useSessionStrip';
 import { useFinishedCleared } from '@/hooks/useFinishedSeen';
+import { unseenFinishIds } from '@/lib/attentionInbox';
+import { useAttentionStore } from '@/stores/attentionStore';
 import { IS_LITE } from '@/lib/edition';
 import RailAttentionBell from './RailAttentionBell';
 import RailCallsButton from '@/components/voice/RailCallsButton';
@@ -89,7 +91,15 @@ export default function SessionSwitcher({
 }: Props) {
   // Sessions that finished work (transitioned to "waiting") but haven't been viewed
   const t = useT();
-  const [attentionIds, acknowledgeAttention] = useCompletionAttention(sessions, currentSession.sessionId);
+  const [finishedHere, acknowledgeAttention] = useCompletionAttention(sessions, currentSession.sessionId);
+  // And those the Mac's record says nobody has looked at (Dec 29 2026): the bell's Finished list and the cards agree,
+  // also after a reload, when this window saw none of them finish.
+  const records = useAttentionStore((s) => s.records);
+  const attentionIds = useMemo(() => {
+    const ids = new Set([...finishedHere, ...unseenFinishIds(records)]);
+    ids.delete(currentSession.sessionId);
+    return ids;
+  }, [finishedHere, records, currentSession.sessionId]);
 
   // Seen or cleared on another device, or from the bell: its ✓ goes here too.
   useFinishedCleared(null, acknowledgeAttention);
