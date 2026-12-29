@@ -77,7 +77,7 @@ export function SessionAlertLevelSheet({ session, open, onClose }: { session: Se
           />
         ))}
       </ListSection>
-      <ListSection label="Card effect">
+      <ListSection>
         <ListRow
           title="Card effect"
           subtitle="Its card shakes and glows as its level says"
