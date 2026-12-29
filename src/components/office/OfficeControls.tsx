@@ -67,8 +67,10 @@ export function OfficeMapButtons({ styleOpen, onStyle }: { styleOpen: boolean; o
   );
 }
 
-export function useStyleMenu(): readonly [boolean, () => void, () => void] {
+/** `covered`: an open session lies over the office, so the menu goes, without taking focus from that session. */
+export function useStyleMenu(covered: boolean): readonly [boolean, () => void, () => void] {
   const [open, setOpen] = useState(false);
+  if (covered && open) setOpen(false);
   const toggle = useCallback(() => setOpen((o) => !o), []);
   /** Closed from inside the menu: focus goes back to the button that opened it. */
   const close = useCallback(() => {

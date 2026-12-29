@@ -31,7 +31,7 @@ const DRIFT_PX = 24;
 const AWAY: TooltipPos = { left: -9999, top: -9999, placement: 'right' };
 const keep = (e: SyntheticEvent) => e.stopPropagation();
 
-interface RobotCardProps { stage: OfficeStage; surface: RefObject<HTMLElement | null>; hovered: string | null; /** Whose card is open now. */ onShown: (id: string | null) => void; /** What that robot is busy with. */ doing: Bubble | null }
+interface RobotCardProps { stage: OfficeStage; surface: RefObject<HTMLElement | null>; hovered: string | null; /** An open session lies over the office. */ covered?: boolean; /** Whose card is open now. */ onShown: (id: string | null) => void; /** What that robot is busy with. */ doing: Bubble | null }
 
 interface Opened { id: string; box: TriggerBox; /** Where the robot was then. */ spot: RobotSpot }
 const drifted = (a: TriggerBox, b: TriggerBox): boolean => Math.abs(a.left - b.left) > DRIFT_PX || Math.abs(a.top - b.top) > DRIFT_PX;
@@ -47,7 +47,7 @@ function placeOf(stage: OfficeStage, surface: HTMLElement | null, id: string): O
   return spot && surface ? { id, spot, box: boxOf(stage, surface, spot) } : null;
 }
 
-export default function RobotCard({ stage, surface, hovered, onShown, doing }: RobotCardProps) {
+export default function RobotCard({ stage, surface, hovered, covered = false, onShown, doing }: RobotCardProps) {
   const [open, setOpen] = useState<Opened | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /** The pointer is on the card. The scene says "left the robot" a moment after that, which must not close it. */
@@ -104,6 +104,12 @@ export default function RobotCard({ stage, surface, hovered, onShown, doing }: R
 
   const close = useCallback(() => { stop(); setOpen(null); }, [stop]);
   useOwnEscape(open !== null, close);
+  // The office stands still behind it, so the frames that would close the card don't come.
+  const [wasCovered, setWasCovered] = useState(covered);
+  if (wasCovered !== covered) {
+    setWasCovered(covered);
+    if (covered) setOpen(null);
+  }
 
   const shown = open?.id ?? null;
   useEffect(() => onShown(shown), [onShown, shown]);

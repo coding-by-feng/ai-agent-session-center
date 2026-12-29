@@ -9,7 +9,7 @@ import { createStage, type OfficeStage } from './stage';
 const surface = { current: null as HTMLElement | null };
 let stage: OfficeStage;
 const onShown = vi.fn();
-const show = (hovered: string | null, doing: Bubble | null = null) => <RobotCard stage={stage} surface={surface} hovered={hovered} onShown={onShown} doing={doing} />;
+const show = (hovered: string | null, doing: Bubble | null = null, covered = false) => <RobotCard stage={stage} surface={surface} hovered={hovered} covered={covered} onShown={onShown} doing={doing} />;
 const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 const card = () => screen.queryByTestId('robot-card');
 
@@ -94,6 +94,13 @@ describe('RobotCard', () => {
     happen();
     expect(card()).toBeNull();
     wait(1000);
+    expect(card()).toBeNull();
+  });
+
+  it('closes when a session opens over the office, whose frames then stop', () => {
+    const view = render(show('s1'));
+    wait(350);
+    view.rerender(show(null, null, true));
     expect(card()).toBeNull();
   });
 

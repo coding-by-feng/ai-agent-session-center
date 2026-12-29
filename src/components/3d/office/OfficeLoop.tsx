@@ -71,7 +71,8 @@ export default function OfficeLoop(props: OfficeLoopProps) {
     if (fill.current) turned(FILL, from, fill.current.position);
     const t = clock.elapsedTime;
     crew.update({ t, dt, now: performance.now(), az, zoom, width: size.width, height: size.height, motion: props.motion, speed: props.speed, instant: props.reducedMotion, selected: props.selected, hovered: props.hovered });
-    if (angle !== az || shadowAt.current < 0 || t - shadowAt.current >= SHADOW_EVERY) {
+    // The clock starts again at 0 whenever the loop stops or slows down, so an earlier time counts as due.
+    if (angle !== az || shadowAt.current < 0 || t < shadowAt.current || t - shadowAt.current >= SHADOW_EVERY) {
       redrawShadows(gl);
       shadowAt.current = t;
     }

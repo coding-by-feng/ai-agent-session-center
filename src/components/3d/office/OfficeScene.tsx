@@ -18,6 +18,7 @@ import { azimuthOf, clampZoom, fitView, paddingFor, turnBy, type OfficeViewState
 import { resolveFrameloop } from '@/lib/sceneFrameloop';
 import { useT } from '@/stores/languageStore';
 import { useOfficeViewStore, type OfficeViewCommand } from '@/stores/officeViewStore';
+import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useUiStore } from '@/stores/uiStore';
@@ -62,9 +63,12 @@ export default function OfficeScene({ onlySessionIds, frameOn }: OfficeSceneProp
   const speed = useSettingsStore((s) => s.animationSpeed);
   const selected = useSessionStore((s) => s.selectedSessionId);
   const selectSession = useSessionStore((s) => s.selectSession);
-  // An open session covers the whole LIVE page; a call's panel lies over that session, so its own office goes on.
+  // An open session, this computer's or another's, covers the whole LIVE page; a call's panel lies over that session, so
+  // its own office goes on. A selected session that is gone shows no panel.
   const minimized = useUiStore((s) => s.detailPanelMinimized);
-  const covered = !onlySessionIds && !minimized && selected !== null;
+  const sessionOpen = useSessionStore((s) => s.selectedSessionId !== null && s.sessions.has(s.selectedSessionId));
+  const remoteOpen = useRemoteViewStore((s) => s.shown !== null);
+  const covered = !onlySessionIds && !minimized && (sessionOpen || remoteOpen);
   const frameloop = resolveFrameloop(visible, focused, covered);
   const styleId = useOfficeStyle();
   const style = OFFICE_STYLES[styleId];
@@ -77,7 +81,7 @@ export default function OfficeScene({ onlySessionIds, frameOn }: OfficeSceneProp
   const [turns, setTurns] = useState(0);
   const [hover, setHover] = useState<OfficeHover>(NOBODY);
   const [carded, setCarded] = useState<string | null>(null);
-  const [styleOpen, toggleStyle, closeStyle] = useStyleMenu();
+  const [styleOpen, toggleStyle, closeStyle] = useStyleMenu(covered);
   const surface = useRef<HTMLDivElement>(null);
   /** Whole office in view: it is fitted again whenever a room grows or the window changes, until the person moves. */
   const atHome = useRef(true);
@@ -100,7 +104,10 @@ export default function OfficeScene({ onlySessionIds, frameOn }: OfficeSceneProp
     const away = (target: OfficeViewState) => { atHome.current = false; aim(stage, target); };
     switch (command.type) {
       case 'home': return goHome(false);
-      case 'zoom': return away({ ...stage.target, zoom: clampZoom(stage.target.zoom * command.factor) });
+      case 'zoom':
+        // A room's own zoom would undo this one at the next change; a session keeps whatever zoom there is.
+        if (followed.current?.type === 'room') followed.current = null;
+        return away({ ...stage.target, zoom: clampZoom(stage.target.zoom * command.factor) });
       case 'turn': {
         turnsRef.current = turnBy(turnsRef.current, command.by);
         setTurns(turnsRef.current);
@@ -216,7 +223,7 @@ export default function OfficeScene({ onlySessionIds, frameOn }: OfficeSceneProp
         </Canvas>
       </div>
       {crew && layout && <OfficeLabels members={crew.members} layout={layout} stage={stage} hover={hover} selected={selected} carded={carded} />}
-      <RobotCard stage={stage} surface={surface} hovered={hover.sessionId} onShown={setCarded} doing={crew?.members.find((m) => m.person.id === carded)?.person.bubble ?? null} />
+      <RobotCard stage={stage} surface={surface} hovered={covered ? null : hover.sessionId} covered={covered} onShown={setCarded} doing={crew?.members.find((m) => m.person.id === carded)?.person.bubble ?? null} />
       {crew && <OfficeCounts people={crew.people} hidden={crew.layout.hidden} />}
       <OfficeMapButtons styleOpen={styleOpen} onStyle={toggleStyle} />
       {styleOpen ? <OfficeStylePanel onClose={closeStyle} /> : <SceneOverlay sessionCount={crew?.people.length ?? 0} />}

@@ -40,8 +40,8 @@ describe('OfficeMapButtons', () => {
 });
 
 describe('the style menu', () => {
-  function Menu() {
-    const [open, toggle, close] = useStyleMenu();
+  function Menu({ covered = false }: { covered?: boolean }) {
+    const [open, toggle, close] = useStyleMenu(covered);
     return <><OfficeMapButtons styleOpen={open} onStyle={toggle} />{open && <OfficeStylePanel onClose={close} />}</>;
   }
   it.each([
@@ -58,6 +58,19 @@ describe('the style menu', () => {
     expect(screen.queryByRole('region', { name: 'Office style' })).toBeNull();
     expect(button).toHaveFocus();
     expect(behind).not.toHaveBeenCalled();
+    window.removeEventListener('keydown', behind);
+  });
+
+  it('goes when a session opens over it, and leaves focus and Escape to that session', () => {
+    const behind = vi.fn();
+    window.addEventListener('keydown', behind);
+    const view = render(<Menu />);
+    fireEvent.click(screen.getByRole('button', { name: 'Office style' }));
+    view.rerender(<Menu covered />);
+    expect(screen.queryByRole('region', { name: 'Office style' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Office style' })).not.toHaveFocus();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(behind).toHaveBeenCalledOnce();
     window.removeEventListener('keydown', behind);
   });
 });
