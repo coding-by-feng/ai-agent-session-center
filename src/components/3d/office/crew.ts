@@ -11,13 +11,13 @@ import type { RobotSpot } from '@/lib/office/view';
 import type { RobotModelType } from '@/lib/robotModelMeta';
 import { blobGeometry, deskGeometry, monitorAt, screenGeometry } from './deskParts';
 import { moodMaterial, shadeMaterial, solidMaterial, tintMaterial } from './materials';
+import { HelperLines } from './helperLines';
 import { MODEL_SCALE, robotParts, type RobotParts } from './robotParts';
 import type { Palette } from './styles/types';
 import { WordTags, type TagWord } from './wordTags';
 
 /** One robot and the spot it belongs to; `podium` is the central one in the court. */
 export interface CrewMember { person: OfficePerson; x: number; z: number; side: 1 | -1; groupId: string; podium: boolean; /** When it started to leave (performance clock), or null. */ leftAt: number | null }
-export interface CrewLink { from: string; to: string; color: string }
 export interface CrewFrame { /** Seconds. */ t: number; dt: number; now: number; az: number; zoom: number; width: number; height: number; /** Animation settings; 0 with reduced motion. */ motion: number; speed: number; instant: boolean; selected: string | null }
 
 /** Desks, the podium and those saying goodbye. */
@@ -36,7 +36,8 @@ interface Actor { x: number; z: number; grow: number; stand: number; turn: numbe
 type PartName = 'body' | 'head' | 'armL' | 'armR' | 'eyes' | 'shut' | 'mouth';
 interface ModelMeshes { parts: RobotParts; meshes: Partial<Record<PartName, THREE.InstancedMesh>>; count: number }
 
-const phaseOf = (id: string): number => [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 6283, 7) / 1000;
+/** Its own spot in the cycle, spread out even for ids that differ in one letter, so nobody blinks in step. */
+const phaseOf = (id: string): number => (([...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1_000_003, 7) * 0.61803) % 1) * Math.PI * 2;
 const approach = (from: number, to: number, k: number): number => (Math.abs(to - from) < 0.002 ? to : from + (to - from) * k);
 const between = (a: number, b: number, k: number): number => a + (b - a) * k;
 const blend3 = (a: Pose['head'], b: Pose['head'], k: number): Pose['head'] => [between(a[0], b[0], k), between(a[1], b[1], k), between(a[2], b[2], k)];
@@ -57,15 +58,14 @@ function instanced(geometry: THREE.BufferGeometry, material: THREE.Material, col
 export class Crew {
   readonly group = new THREE.Group();
   readonly tags = new WordTags(CAPACITY);
+  readonly lines = new HelperLines();
   private members: readonly CrewMember[] = [];
-  private links: readonly CrewLink[] = [];
   private readonly actors = new Map<string, Actor>();
   private readonly models = new Map<RobotModelType, ModelMeshes>();
   private readonly desks: Record<1 | -1, THREE.InstancedMesh>;
   private readonly screens = instanced(screenGeometry(), moodMaterial, true, false);
   private readonly blobs = instanced(blobGeometry(), shadeMaterial, false, false);
   private readonly ring: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-  private readonly wires: THREE.LineSegments<THREE.BufferGeometry, THREE.LineDashedMaterial>;
   private readonly colors = new Map<string, THREE.Color>();
   private readonly m = { root: new THREE.Matrix4(), local: new THREE.Matrix4(), out: new THREE.Matrix4(), position: new THREE.Vector3(), scale: new THREE.Vector3(), euler: new THREE.Euler(), turn: new THREE.Quaternion() };
 
@@ -75,10 +75,7 @@ export class Crew {
     this.blobs.renderOrder = 1;
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.98, 1.08, 56).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -6 }));
     this.ring.renderOrder = 4;
-    this.wires = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ vertexColors: true, dashSize: 0.16, gapSize: 0.1, transparent: true, opacity: 0.9, toneMapped: false }));
-    this.wires.frustumCulled = false;
-    this.wires.visible = false;
-    this.group.add(this.desks[1], this.desks[-1], this.screens, this.blobs, this.ring, this.wires, this.tags.mesh);
+    this.group.add(this.desks[1], this.desks[-1], this.screens, this.blobs, this.ring, this.lines.mesh, this.tags.mesh);
   }
 
   setPalette(palette: Palette, highlight: string): void {
@@ -95,17 +92,6 @@ export class Crew {
     for (const id of [...this.actors.keys()]) if (!here.has(id)) { this.actors.delete(id); this.spots.delete(id); }
     const used = new Set(this.members.map((m) => m.person.model));
     for (const type of used) if (!this.models.has(type)) this.addModel(type);
-  }
-
-  setLinks(links: readonly CrewLink[]): void {
-    if (links === this.links) return;
-    this.links = links;
-    this.wires.geometry.dispose();
-    this.wires.geometry = new THREE.BufferGeometry();
-    this.wires.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(links.length * 6), 3));
-    this.wires.geometry.setAttribute('lineDistance', new THREE.BufferAttribute(new Float32Array(links.length * 2), 1));
-    this.wires.geometry.setAttribute('color', new THREE.Float32BufferAttribute(links.flatMap((l) => { const c = this.color(l.color).toArray(); return [...c, ...c]; }), 3));
-    this.wires.visible = links.length > 0;
   }
 
   private addModel(type: RobotModelType): void {
@@ -190,7 +176,7 @@ export class Crew {
     }
     this.tags.end();
     this.finish(deskCount, screens);
-    this.updateWires(frame);
+    this.lines.update(this.spots, frame.t, frame.motion);
   }
 
   private tag(word: TagWord, actor: Actor, feet: number, podium: boolean): void {
@@ -243,32 +229,13 @@ export class Crew {
     for (const { meshes, count } of this.models.values()) for (const mesh of Object.values(meshes)) if (mesh) done(mesh, count);
   }
 
-  /** The lines from a session to the helpers it started, with dashes running towards the helper. */
-  private updateWires(frame: CrewFrame): void {
-    if (this.links.length === 0) return;
-    const { position, lineDistance } = this.wires.geometry.attributes;
-    this.links.forEach(({ from, to }, i) => {
-      const a = this.spots.get(from);
-      const b = this.spots.get(to);
-      const shown = a && b;
-      position.setXYZ(i * 2, shown ? a.x : 0, shown ? a.y + 0.75 : -9, shown ? a.z : 0);
-      position.setXYZ(i * 2 + 1, shown ? b.x : 0, shown ? b.y + 0.75 : -9, shown ? b.z : 0);
-      const run = -((frame.t * frame.motion * 0.5) % 0.26);
-      lineDistance.setX(i * 2, run + 26);
-      lineDistance.setX(i * 2 + 1, run + 26 + (shown ? Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) : 0));
-    });
-    position.needsUpdate = true;
-    lineDistance.needsUpdate = true;
-  }
-
   dispose(): void {
     // The robots' shapes are kept for the next time (robotParts); everything else here belongs to this office.
     for (const mesh of [this.desks[1], this.desks[-1], this.screens, this.blobs]) { mesh.geometry.dispose(); mesh.dispose(); }
     for (const { meshes } of this.models.values()) for (const mesh of Object.values(meshes)) mesh?.dispose();
     this.ring.geometry.dispose();
     this.ring.material.dispose();
-    this.wires.geometry.dispose();
-    this.wires.material.dispose();
+    this.lines.dispose();
     this.tags.dispose();
   }
 }

@@ -11,7 +11,8 @@ import { PALETTE } from '@/lib/robotPalette';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { useSettingsStore } from '@/stores/settingsStore';
-import type { CrewLink, CrewMember } from './crew';
+import type { CrewMember } from './crew';
+import type { CrewLink } from './helperLines';
 import { PODIUM } from './shell';
 
 const PODIUM_ID = '__podium__';

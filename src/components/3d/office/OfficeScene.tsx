@@ -25,7 +25,7 @@ import styles from '@/styles/modules/OfficeScene.module.css';
 import OfficeLabels from './OfficeLabels';
 import OfficeLoop from './OfficeLoop';
 import OfficeShell from './OfficeShell';
-import { aim, createStage } from './stage';
+import { aim, createStage, resize } from './stage';
 import { OFFICE_STYLES } from './styles';
 import { paletteOf } from './styles/types';
 import { useOfficeCrew } from './useOfficeCrew';
@@ -80,7 +80,7 @@ export default function OfficeScene({ onlySessionIds, frameOn }: OfficeSceneProp
   const goHome = useCallback((atOnce: boolean) => {
     const el = surface.current;
     if (!layout || !el) return;
-    stage.size = { width: Math.max(1, el.clientWidth), height: Math.max(1, el.clientHeight) };
+    resize(stage, { width: el.clientWidth, height: el.clientHeight });
     atHome.current = true;
     aim(stage, homeView(layout, stage.size, azimuthOf(turnsRef.current)), atOnce);
   }, [layout, stage]);

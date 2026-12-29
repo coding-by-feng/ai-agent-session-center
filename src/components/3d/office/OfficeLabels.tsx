@@ -10,7 +10,7 @@ import { BUBBLES_ZOOM, NAMES_ZOOM, project } from '@/lib/office/view';
 import { useT } from '@/stores/languageStore';
 import styles from '@/styles/modules/OfficeScene.module.css';
 import type { CrewMember } from './crew';
-import type { OfficeStage } from './stage';
+import { onEveryFrame, type OfficeStage } from './stage';
 import type { OfficeHover } from './useOfficePointer';
 
 const HEAD_Y = 1.5;
@@ -48,8 +48,7 @@ export default function OfficeLabels({ members, layout, stage, hover, selected }
         if (visible) el.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px)`;
       }
     };
-    stage.onFrame = place;
-    return () => { if (stage.onFrame === place) stage.onFrame = null; };
+    return onEveryFrame(stage, place);
   }, [stage]);
 
   return (

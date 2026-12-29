@@ -49,12 +49,12 @@ export function bakeShell(layout: OfficeLayout, style: OfficeStyle, palette: Pal
   const floor = style.floor?.(dark);
   const courtFloor = style.court === undefined ? style.floor?.(dark) : style.court?.(dark);
   layout.rooms.forEach((room, i) => {
-    b.box([room.w, 0.06, room.d], [room.x, 0, room.z], palette.rooms[i % palette.rooms.length]);
+    b.box([room.w, 0.06, room.d], [room.x, 0, room.z], floor ? palette.slab : palette.rooms[i % palette.rooms.length]);
     if (floor) b.plane(floor, room.w - 0.08, room.d - 0.08, [room.x, 0.034, room.z], { repeat: [room.w / FLOOR_REPEAT, room.d / FLOOR_REPEAT] });
     for (const side of SIDES) wall(b, room, side, isTall(room, side, half, turns) ? TALL : LOW, palette.wall, cap);
   });
   for (const d of layout.dividers) b.box([d.w - 0.3, 0.2, 0.08], [d.x, 0.1, d.z], palette.wall);
-  b.box([court.w, 0.05, court.d], [court.x, 0, court.z], palette.court);
+  b.box([court.w, 0.05, court.d], [court.x, 0, court.z], courtFloor ? palette.slab : palette.court);
   if (courtFloor) b.plane(courtFloor, court.w - 0.06, court.d - 0.06, [court.x, 0.03, court.z]);
   b.cyl(0.95, 1, 0.14, [court.x + PODIUM, 0.08, court.z + PODIUM], palette.wall, { seg: 56 });
   b.cyl(0.74, 0.74, 0.05, [court.x + PODIUM, 0.17, court.z + PODIUM], palette.soft, { seg: 56 });

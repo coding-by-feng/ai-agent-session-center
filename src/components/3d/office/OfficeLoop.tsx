@@ -2,14 +2,14 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { ELEVATION } from '@/lib/office/view';
 import { UNFOCUSED_FRAME_MS } from '@/lib/sceneFrameloop';
-import { Crew, type CrewLink, type CrewMember } from './crew';
-import { advanceStage, type OfficeStage } from './stage';
+import { placeCamera, redrawShadows } from './camera';
+import { Crew, type CrewMember } from './crew';
+import type { CrewLink } from './helperLines';
+import { advanceStage, aim, resize, type OfficeStage } from './stage';
 import type { Palette } from './styles/types';
 import type { TagWord } from './wordTags';
 
-const DISTANCE = 90;
 /** Shadows are redrawn this often while only the robots move; at once while the camera turns. */
 const SHADOW_EVERY = 0.05;
 const SUN: readonly [number, number, number] = [-6, 17, 9];
@@ -43,7 +43,7 @@ export default function OfficeLoop(props: OfficeLoopProps) {
   useEffect(() => () => crew.dispose(), [crew]);
   useEffect(() => crew.setPalette(palette, highlight), [crew, palette, highlight]);
   useEffect(() => crew.tags.setWords(words), [crew, words]);
-  useEffect(() => { crew.sync(members); crew.setLinks(links); }, [crew, members, links]);
+  useEffect(() => { crew.sync(members); crew.lines.set(links); }, [crew, members, links]);
   useEffect(() => { shadowAt.current = -1; }, [members, palette, reach]);
   useEffect(() => {
     if (!pumped) return undefined;
@@ -53,26 +53,19 @@ export default function OfficeLoop(props: OfficeLoopProps) {
 
   useFrame(({ size, clock }, delta) => {
     const dt = Math.min(delta, 0.12);
-    stage.size = size;
+    resize(stage, size);
     const angle = stage.view.az;
-    if (props.reducedMotion) stage.view = stage.target;
+    if (props.reducedMotion) aim(stage, stage.target, true);
     else advanceStage(stage, dt);
-    const { x, z, zoom, az } = stage.view;
-    const out = Math.cos(ELEVATION) * DISTANCE;
-    camera.position.set(x + Math.sin(az) * out, Math.sin(ELEVATION) * DISTANCE, z + Math.cos(az) * out);
-    camera.lookAt(x, 0, z);
-    if ((camera as THREE.OrthographicCamera).zoom !== zoom) {
-      (camera as THREE.OrthographicCamera).zoom = zoom;
-      camera.updateProjectionMatrix();
-    }
-    camera.updateMatrixWorld();
+    const { zoom, az } = stage.view;
+    placeCamera(camera, stage.view);
     const from = az - Math.PI / 4;
     if (sun.current) turned(SUN, from, sun.current.position);
     if (fill.current) turned(FILL, from, fill.current.position);
     const t = clock.elapsedTime;
     crew.update({ t, dt, now: performance.now(), az, zoom, width: size.width, height: size.height, motion: props.motion, speed: props.speed, instant: props.reducedMotion, selected: props.selected });
     if (angle !== az || shadowAt.current < 0 || t - shadowAt.current >= SHADOW_EVERY) {
-      gl.shadowMap.needsUpdate = true;
+      redrawShadows(gl);
       shadowAt.current = t;
     }
     stage.onFrame?.();

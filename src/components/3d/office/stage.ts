@@ -33,3 +33,13 @@ export function advanceStage(stage: OfficeStage, dt: number): boolean {
   stage.view = arrived ? target : next;
   return view !== stage.view;
 }
+
+export function resize(stage: OfficeStage, { width, height }: Size): void {
+  stage.size = { width: Math.max(1, width), height: Math.max(1, height) };
+}
+
+/** `listener` runs after every frame; returns how to stop it. */
+export function onEveryFrame(stage: OfficeStage, listener: () => void): () => void {
+  stage.onFrame = listener;
+  return () => { if (stage.onFrame === listener) stage.onFrame = null; };
+}
