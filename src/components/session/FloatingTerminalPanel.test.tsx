@@ -32,8 +32,6 @@ vi.mock('@/components/ui/Tooltip', () => ({
 }));
 
 // Avoid pulling the 3D geometry module (PALETTE is only used for the pill accent).
-vi.mock('@/lib/robot3DGeometry', () => ({ PALETTE: ['#ffffff'] }));
-
 describe('FloatingTerminalPanel', () => {
   beforeEach(() => {
     localStorage.clear();

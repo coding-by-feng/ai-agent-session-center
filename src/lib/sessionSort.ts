@@ -36,16 +36,6 @@ export function isListedSession(s: Session): boolean {
 }
 
 /**
- * Does the 3D scene draw a robot for this session? Only for a listed session
- * the dashboard launched (its own PTY, `source: 'ssh'`): a claude started in
- * iTerm or found by the process scan is listed, but gets no robot. The scene
- * and the LIVE page's 3D empty card decide from this one rule.
- */
-export function isSceneRobotSession(s: Session): boolean {
-  return isListedSession(s) && s.source === 'ssh';
-}
-
-/**
  * The session numbers on the rail's cards (`#1`, `#2`, …): live sessions only,
  * pinned first (in the order dragged in PINNED, `pinOrder`), then by status, then by title. The badges (SessionSwitcher),
  * Alt+⌘+1…9 and the "go to session #" jump (lib/sessionJump.ts) all read this

@@ -1,11 +1,9 @@
 /**
- * Render-loop policy for the 3D cyberdrome.
+ * Render-loop policy for the 3D office.
  *
  * The Canvas used to run react-three-fiber's default `frameloop="always"`: a
  * 60 fps rAF loop with shadows, PCF soft shadow maps, antialiasing and ACES tone
- * mapping, driven by eight `useFrame` sites (robots, models, labels, dialogue,
- * particles, subagent links, environment, camera) multiplied by the session
- * count. That ran whether or not anything on screen had changed — and Electron
+ * mapping, driven by a `useFrame` per robot and more. That ran whether or not anything on screen had changed — and Electron
  * ships with `MacWebContentsOcclusion` disabled, so burying the window behind
  * another app does NOT pause rAF the way it would in a browser tab. A dashboard
  * left open in the background therefore rendered a full 3D scene forever.

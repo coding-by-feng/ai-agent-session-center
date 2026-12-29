@@ -33,7 +33,7 @@ describe('SceneOverlay — the LIVE HUD', () => {
     expect(screen.getByRole('button', { name: '3D scene' })).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('offers no 3D-look switch: the diorama is the only look', () => {
+  it('offers no switch between 3D looks: the styles have their own menu', () => {
     useSettingsStore.setState({ scene3dEnabled: true } as never);
     render(<SceneOverlay sessionCount={1} />);
     expect(screen.queryByRole('button', { name: /3D look/i })).not.toBeInTheDocument();

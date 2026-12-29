@@ -80,7 +80,7 @@ export default defineConfig({
     // What actually splits the bundle is the lazy() boundaries — see main.tsx
     // (popout views), DetailPanel (PROJECT tab, AI POPUPS) and App.tsx (routes)
     // — plus keeping Three-free metadata out of Three-importing modules
-    // (robotPalette.ts, robotModelMeta.ts, roomGrid.ts). Rollup then derives the
+    // (robotPalette.ts, robotModelMeta.ts, lib/office/*). Rollup then derives the
     // chunks from real reachability. Verify with:
     //   node -e "…" on dist/client/assets/index-*.js to list its static imports.
   },

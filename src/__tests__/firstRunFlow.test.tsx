@@ -32,7 +32,7 @@ vi.mock('@/hooks/useSettingsInit', () => ({
   useSettingsInit: vi.fn(),
 }))
 
-// ── Mock react-three/fiber and drei to avoid WebGL errors ────────────────
+// ── Mock react-three/fiber to avoid WebGL errors ────────────────
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   useFrame: vi.fn(),
@@ -40,13 +40,6 @@ vi.mock('@react-three/fiber', () => ({
     camera: { position: { set: vi.fn() } },
     gl: { domElement: document.createElement('canvas') },
   })),
-}))
-
-vi.mock('@react-three/drei', () => ({
-  OrbitControls: () => null,
-  PerspectiveCamera: () => null,
-  Environment: () => null,
-  useHelper: vi.fn(),
 }))
 
 // ── Setup ────────────────────────────────────────────────────────────────

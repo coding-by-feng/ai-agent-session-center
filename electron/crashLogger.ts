@@ -105,7 +105,7 @@ export function initCrashLogger(): void {
 
   app.on('child-process-gone', (_event, details) => {
     // Covers the GPU process -- the most likely single crash source for a
-    // WebGL-heavy (Three.js cyberdrome scene) renderer on flaky GPU drivers.
+    // WebGL-heavy (the Three.js 3D office) renderer on flaky GPU drivers.
     writeLine('ERROR', `Child process gone: type=${details.type} reason=${details.reason} exitCode=${details.exitCode}`)
   })
 

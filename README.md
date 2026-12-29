@@ -74,7 +74,7 @@ Start the dashboard (it registers its hooks), then run `claude` or `codex` in an
 - **Agenda** — a personal to-do list with priorities, tags and due dates.
 - **Resources** — catalogue of your skills, commands, rules, agents, MCP servers and memory (secrets masked; host only), with usage counts and uninstall. **Project Sync** keeps a project folder in step with an SSH server.
 - **Central sessions** (off by default) — one Claude or Codex session watches and steers the others over MCP; anything that's yours to decide asks you first.
-- **Themes & 3D** — ten themes, tunable sounds, rebindable shortcuts, optional 3D cyberdrome.
+- **Themes & 3D** — ten themes, tunable sounds, rebindable shortcuts, optional 3D office in 13 styles.
 
 📺 [58-second intro](https://github.com/coding-by-feng/ai-agent-session-center/releases/download/v2.10.40/aasc-product-introduction.mp4) · [12-minute walkthrough](https://github.com/coding-by-feng/ai-agent-session-center/releases/download/v2.10.40/aasc-full-product-walkthrough.mp4) (recorded at v2.10.40)
 

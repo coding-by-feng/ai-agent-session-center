@@ -10,15 +10,10 @@ export interface Room {
   sessionIds: string[];
   collapsed: boolean;
   createdAt: number;
-  /** Mapped room index: 0=NW, 1=NE, 2=SW, 3=SE. Undefined = corridor.
-   *
-   *  This is a 3D WORLD-SPACE position, not a display-order hint — it drives
-   *  `computeRoomCenter` (the room's actual walls/floor/doors in the
-   *  cyberdrome), the camera-focus target in `SceneOverlay`, and the room's
-   *  color in `SessionSwitcher` (`roomIndex % PALETTE.length`).
-   *  Reordering a room in a 2D list must NEVER write this field — see
-   *  `listOrder` below, which exists specifically so list views have
-   *  somewhere to put "order" without moving the room in the 3D scene. */
+  /** The room's slot, given once when it is created. It picks the room's
+   *  colour (lib/roomColor.ts) and is the fallback order where `listOrder` is
+   *  unset. Reordering a room in a list must NEVER write this field: that
+   *  would change its colour. See `listOrder` below. */
   roomIndex?: number;
   /** Display order for LIST views only (`SessionSwitcher`'s room-grouped
    *  strip) — independent of `roomIndex`. Undefined means "no explicit

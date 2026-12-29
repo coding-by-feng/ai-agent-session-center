@@ -15,9 +15,7 @@ vi.mock('@/components/terminal/TerminalContainer', () => ({
   default: ({ onFork }: { onFork?: () => void }) => (onFork ? <button aria-label="Fork" onClick={onFork}>fork</button> : null),
 }));
 vi.mock('@/components/ui/ResizablePanel', () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
-vi.mock('@/lib/robot3DGeometry', () => ({ PALETTE: ['#00f0ff'] }));
 vi.mock('@/lib/robot3DModels', () => ({ getModelLabel: (t: string) => t }));
-vi.mock('@/lib/robotStateMap', () => ({ sessionStatusToRobotState: (s: string) => s }));
 vi.mock('./DetailTabs', () => ({ default: ({ terminalContent }: Record<string, React.ReactNode>) => <div>{terminalContent}</div> }));
 vi.mock('./ConversationView', () => ({ default: () => null }));
 vi.mock('./AiPopupHistory', () => ({ default: () => null }));

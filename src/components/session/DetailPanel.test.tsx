@@ -13,16 +13,8 @@ vi.mock('@/components/ui/ResizablePanel', () => ({
   ),
 }));
 
-vi.mock('@/lib/robot3DGeometry', () => ({
-  PALETTE: ['#00f0ff', '#ff00aa', '#a855f7', '#00ff88'],
-}));
-
 vi.mock('@/lib/robot3DModels', () => ({
   getModelLabel: (type: string) => type.charAt(0).toUpperCase() + type.slice(1),
-}));
-
-vi.mock('@/lib/robotStateMap', () => ({
-  sessionStatusToRobotState: (status: string) => status === 'ended' ? 'offline' : status,
 }));
 
 vi.mock('./DetailTabs', () => ({
@@ -191,8 +183,8 @@ describe('DetailPanel', () => {
 
   // The header's 2D character-model badge (#55) was removed — the panel header is
   // now the SessionSwitcher bar, which shows the title, label and remark instead.
-  // `characterModel` is still session state, but it is only rendered by the 3D
-  // scene now, so coverage belongs with SessionRobot rather than here.
+  // `characterModel` is still session state, but only the 3D office draws it
+  // (lib/office/people.test.ts).
 
   // The header's close affordance became MINIMIZE. It sets detailPanelMinimized
   // and deliberately KEEPS the session selected so scroll position and tab state

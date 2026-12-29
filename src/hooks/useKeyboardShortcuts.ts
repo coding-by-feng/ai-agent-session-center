@@ -40,7 +40,7 @@ export function useKeyboardShortcuts(): void {
 
   // IMPORTANT: Do NOT subscribe to selectedSessionId via useSessionStore((s) => s.selectedSessionId).
   // That subscription forces AppLayout to re-render on every selection change, which cascades
-  // through Canvas → SceneContent → all SessionRobots → drei <Html> portals, triggering
+  // through the 3D scene's Canvas and everything drawn in it, triggering
   // React Error #185 (maximum update depth exceeded). Instead, read from getState() at
   // event-handler time so the keyboard handler always gets the latest value without
   // causing re-renders.

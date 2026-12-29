@@ -3,7 +3,7 @@
  * Determines which AI CLI (Claude, Codex) a session belongs to
  * based on the model name and event types.
  *
- * Shared by SessionRobot (badge rendering) and AlarmEngine (per-CLI sound profiles).
+ * Shared by the session cards and AlarmEngine (per-CLI sound profiles).
  */
 import type { Session } from '@/types';
 import { agentKindOfCommand, agentLabel, isAgentKind, type AgentKind } from './agentKinds';

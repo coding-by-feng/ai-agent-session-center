@@ -54,7 +54,7 @@ describe('settingsStore', () => {
     });
   });
 
-  it('has no scene-look setting: the diorama is the only look', () => {
+  it('has no setting left from the looks of the old 3D view', () => {
     expect('sceneStyle' in useSettingsStore.getInitialState()).toBe(false);
     expect('setSceneStyle' in useSettingsStore.getState()).toBe(false);
   });
