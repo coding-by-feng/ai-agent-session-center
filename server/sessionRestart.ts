@@ -240,7 +240,7 @@ async function restartLiveSession(session: Session, resumeCommand: string, calle
 
   // Restarted as a plain session: the card is no central any more, from the moment the new terminal is its own.
   if (plan.dropped !== undefined) clearSessionCentral(session.sessionId);
-  const linked = reconnectSessionTerminal(session.sessionId, newTerminalId, { archivePrevious: false });
+  const linked = reconnectSessionTerminal(session.sessionId, newTerminalId, { archivePrevious: false, launchLine: resumeCommand });
   if ('error' in linked) {
     return abandon(session.sessionId, oldTerminalId, newTerminalId, `Failed to restart the session: ${linked.error}`);
   }

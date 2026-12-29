@@ -83,6 +83,8 @@ import { initialRemoteVisible, isShareNewSessionsOn } from './shareDefault.js';
 import { scrollbackStore } from './scrollbackStore.js';
 import { releaseRestoreLaunch } from './launchQueue.js';
 import { hookCliOf, inferCliSource } from './agentCli.js';
+import { agentKindOfCommand } from '../src/lib/agentKinds.js';
+import { watchAgentDrawn } from './agentDrawnWatch.js';
 import { nextPinOrder, placeVisiblePins, planPinnedOrder } from '../src/lib/pinOrder.js';
 import { legacyFlags, ownAlertLevel, type AlertLevel } from '../src/lib/attention.js';
 import { installSessionFamilySink, type OpenerRef } from './mcp/sessionFamily.js';
@@ -2137,48 +2139,54 @@ function launchCommandOf(session: Session): string {
 }
 
 /**
- * A restarted or reconnected Codex card (Dec 15 2026): Codex reports only at its first prompt, so the card sat in
- * `connecting` until the 2-minute resume timeout, past a held prompt's 90 s wait, and the prompt failed. The same
- * live-output watch a new card gets (`watchCodexReady`: this launch's own output, settled on the input row, codex
- * in front) ends `connecting` early, heard. The pending resume stays, so its first hook still re-keys this card
- * (Priority 0). Watched up to `CODEX_WATCH_MAX_MS`; a card the resume timeout left unconfirmed is heard later.
+ * A resumed, restarted, reconnected or switched card whose agent reports only at its first prompt: Codex (Dec 15
+ * 2026), OpenCode and Antigravity (Dec 29 2026). Such a card sat in `connecting` until the 2-minute resume timeout,
+ * past a held prompt's 90 s wait, and the prompt failed; OpenCode's and agy's were then refused for good. A watch of
+ * this launch's own output ends `connecting` early: Codex's settled on its input row, with codex in front
+ * (`watchCodexReady`, as for a new card); the other two, whose screens AASC can't read, drawn and settled with the
+ * agent in front (agentDrawnWatch.ts). The pending resume stays, so the first hook still re-keys this card
+ * (Priority 0). Watched up to `CODEX_WATCH_MAX_MS`; a card the resume timeout left unconfirmed is confirmed later.
+ * Only Codex's terminal then counts as heard: an unread screen may show a question, where a central types nothing.
  */
-function watchReconnectedCodex(cardId: string, terminalId: string, command: string): void {
-  const openedAt = Date.now();
+function watchReconnectedAgent(cardId: string, terminalId: string, command: string): void {
+  const kind = agentKindOfCommand(command);
   const older = codexReadyWatches.get(terminalId);
   if (older) stopCodexReadyWatch(terminalId, older);
   codexLiveReady.delete(terminalId);
+  if (kind !== 'codex' && kind !== 'opencode' && kind !== 'antigravity') return;
+  const openedAt = Date.now();
   const card = (): Session | undefined => {
     const s = sessions.get(cardId);
     return s && s.terminalId === terminalId ? s : undefined;
   };
-  const cancel = watchCodexReady({
-    stillConnecting: () => {
-      const s = card();
-      const waiting = Date.now() - openedAt < CODEX_WATCH_MAX_MS
-        && !!s && (s.status === (SESSION_STATUS.CONNECTING as string) || s.startHeard === false);
-      if (!waiting) stopCodexReadyWatch(terminalId, cancel);
-      return waiting;
-    },
-    atInput: () => CODEX_COMMAND_RE.test(command) && isAgentProcessName(getForegroundProcess(terminalId)),
-    tapOutput: (listener) => tapTerminalOutput(terminalId, listener),
-    onReady: () => {
-      stopCodexReadyWatch(terminalId, cancel);
-      codexLiveReady.add(terminalId);
-      const s = card();
-      if (!s) return;
-      noteTerminalHeard(terminalId);
-      if (s.status === (SESSION_STATUS.CONNECTING as string)) {
-        s.status = SESSION_STATUS.IDLE;
-        s.animationState = ANIMATION_STATE.IDLE;
-        s.emote = null;
-      }
-      delete s.startHeard;
-      invalidateSessionsCache();
-      log.info('session', `RECONNECT: Codex ${cardId.slice(0, 8)} settled at its input; startup confirmed`);
-      broadcastAsync({ type: WS_TYPES.SESSION_UPDATE, session: { ...s } }).catch(() => { /* the next update carries it */ });
-    },
-  });
+  const stillWaiting = (): boolean => {
+    const s = card();
+    const waiting = Date.now() - openedAt < CODEX_WATCH_MAX_MS
+      && !!s && (s.status === (SESSION_STATUS.CONNECTING as string) || s.startHeard === false);
+    if (!waiting) stopCodexReadyWatch(terminalId, cancel);
+    return waiting;
+  };
+  const inFront = (): boolean => isAgentProcessName(getForegroundProcess(terminalId));
+  const tapOutput = (listener: (chunk: string) => void): (() => void) => tapTerminalOutput(terminalId, listener);
+  const onReady = (): void => {
+    stopCodexReadyWatch(terminalId, cancel);
+    if (kind === 'codex') codexLiveReady.add(terminalId);
+    const s = card();
+    if (!s) return;
+    if (kind === 'codex') noteTerminalHeard(terminalId);
+    if (s.status === (SESSION_STATUS.CONNECTING as string)) {
+      s.status = SESSION_STATUS.IDLE;
+      s.animationState = ANIMATION_STATE.IDLE;
+      s.emote = null;
+    }
+    delete s.startHeard;
+    invalidateSessionsCache();
+    log.info('session', `RECONNECT: ${kind} ${cardId.slice(0, 8)} settled ${kind === 'codex' ? 'at its input' : 'on its screen'}; startup confirmed`);
+    broadcastAsync({ type: WS_TYPES.SESSION_UPDATE, session: { ...s } }).catch(() => { /* the next update carries it */ });
+  };
+  const cancel: () => void = kind === 'codex'
+    ? watchCodexReady({ stillConnecting: stillWaiting, atInput: inFront, tapOutput, onReady })
+    : watchAgentDrawn({ stillWaiting, inFront, tapOutput, onReady });
   codexReadyWatches.set(terminalId, cancel);
 }
 
@@ -2187,7 +2195,7 @@ const LOCAL_TERMINAL_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0
 /** How long a Codex that has not reported in is watched for its input row. */
 const CODEX_WATCH_MAX_MS = 10 * 60_000;
 const CODEX_COMMAND_RE = /^(?:\S*\/)?codex(?:\s|$)/;
-/** The early-leave watch of each new Codex card still connecting, by terminal id. */
+/** The early-leave watch of each new Codex, or relaunched card (`watchReconnectedAgent`) still connecting, by terminal id. */
 const codexReadyWatches = new Map<string, () => void>();
 
 /** Stop one watch (stopping twice is harmless), and forget it unless a newer card's watch took the id. */
@@ -2703,6 +2711,7 @@ export function resumeSession(sessionId: string): { error: string } | { ok: true
   });
 
   log.info('session', `RESUME: session ${sessionId?.slice(0,8)} → connecting (terminal=${session.lastTerminalId?.slice(0,8)})`);
+  watchReconnectedAgent(sessionId, session.lastTerminalId, launchCommandOf(session));
 
   return { ok: true, terminalId: session.lastTerminalId, session: { ...session } };
 }
@@ -2756,7 +2765,11 @@ export function healSplitCard(sessionId: string): string {
 export function reconnectSessionTerminal(
   sessionId: string,
   newTerminalId: string,
-  options: { archivePrevious?: boolean } = {},
+  options: {
+    archivePrevious?: boolean;
+    /** The line about to be typed, when it may not start the card's stored agent (Switch agent). */
+    launchLine?: string;
+  } = {},
 ): { error: string } | { ok: true; session: Session } {
   const session = sessions.get(sessionId);
   if (!session) return { error: 'Session not found' };
@@ -2772,7 +2785,7 @@ export function reconnectSessionTerminal(
 
   // Plain shells never emit agent hooks. Registering them as pending resumes
   // makes the two-minute hook deadline detach a perfectly healthy terminal.
-  const command = launchCommandOf(session);
+  const command = options.launchLine || launchCommandOf(session);
   const awaitsHooks = !!session.cliSource || !!inferCliSource(command);
   if (awaitsHooks) {
     pendingResume.set(newTerminalId, {
@@ -2801,7 +2814,7 @@ export function reconnectSessionTerminal(
   noteSessionLaunch(session);
   invalidateSessionsCache();
   log.info('session', `RECONNECT: session ${sessionId?.slice(0, 8)} → new terminal ${newTerminalId?.slice(0, 8)}`);
-  if (awaitsHooks && CODEX_COMMAND_RE.test(command)) watchReconnectedCodex(sessionId, newTerminalId, command);
+  if (awaitsHooks) watchReconnectedAgent(sessionId, newTerminalId, command);
 
   // Immediately save snapshot — terminal reconnect is a critical state change
   // that shouldn't wait for the 10s periodic save.
