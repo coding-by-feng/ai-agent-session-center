@@ -50,6 +50,12 @@ describe('sleepRefusal', () => {
     expect(sleepRefusal(idle({ status: 'idle', startupCommand: 'FOO=1 codex' }), ctx())).toBeNull();
   });
 
+  // Dec 29 2026: a wake is a Resume, which reopens these by id too (buildResumeCommand).
+  it('lets a long-idle OpenCode or Antigravity session sleep, by the id its own CLI resumes', () => {
+    expect(sleepRefusal(idle({ sessionId: 'ses_df83e11abffetyKHwFK5Q4KwCR', startupCommand: 'opencode --standalone' }), ctx())).toBeNull();
+    expect(sleepRefusal(idle({ startupCommand: '/usr/local/bin/agy --mode auto' }), ctx())).toBeNull();
+  });
+
   it.each([
     ['off', idle(), { idleMinutes: 0 }],
     ['asleep', idle({ asleepAt: 1 }), {}],
@@ -66,6 +72,10 @@ describe('sleepRefusal', () => {
     ['asking', idle({ pendingRequest: { kind: 'question' } }), {}],
     ['not-resumable', idle({ sessionId: 'term-abc' }), {}],
     ['not-resumable', idle({ startupCommand: 'zsh' }), {}],
+    ['not-resumable', idle({ startupCommand: 'opencode' }), {}], // a Claude-shaped id is not OpenCode's
+    ['not-resumable', idle({ sessionId: 'term-abc', startupCommand: 'agy' }), {}],
+    // Its dialog may still be open: an unanswered one decays to idle, and these report none AASC can read back.
+    ['asking', idle({ startupCommand: 'agy', status: 'idle', events: [{ type: 'UserPromptSubmit' }, { type: 'PreToolUse' }] }), {}],
     ['remote', idle({ sshConfig: { host: 'build-box', command: 'claude' } }), {}],
     ['recent', idle({ lastActivityAt: NOW - 30 * MIN }), {}],
     ['recent', idle(), { lastOutputAt: () => NOW - 5 * MIN }],

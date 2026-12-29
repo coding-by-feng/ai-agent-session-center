@@ -51,6 +51,32 @@ describe('createTerminal — AASC_HOOK_LEVEL', () => {
   });
 });
 
+describe('createTerminal — a session’s own API key', () => {
+  beforeEach(() => {
+    spawned.env = [];
+    spawned.typed = [];
+    // The PTY inherits this process's environment: a real key must never reach a failure message.
+    vi.stubEnv('OPENAI_API_KEY', undefined);
+    vi.stubEnv('ANTHROPIC_API_KEY', undefined);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+  const envOf = async (over: Record<string, unknown>) => {
+    const { createTerminal } = await import('../server/sshManager.js');
+    await createTerminal({ ...base, apiKey: 'test-own-key', ...over } as never, null);
+    return spawned.env[0];
+  };
+
+  it('goes in the variable the caller names when the shell opens with no command (a restart)', async () => {
+    const env = await envOf({ apiKeyEnv: 'OPENAI_API_KEY' });
+    expect(env?.OPENAI_API_KEY).toBe('test-own-key');
+    expect(env?.ANTHROPIC_API_KEY).toBeUndefined();
+  });
+
+  it('else follows the launch command', async () => {
+    expect((await envOf({}))?.ANTHROPIC_API_KEY).toBe('test-own-key');
+  });
+});
+
 describe.skipIf(process.platform === 'win32')('createTerminal — AASC_HOOK_LEVEL in a local tmux launch', () => {
   // A tmux server keeps the environment of the PTY that started it and hands it to every later pane, AASC's or the
   // user's own: lite must never enter that PTY, and each pane sets or clears it for itself.

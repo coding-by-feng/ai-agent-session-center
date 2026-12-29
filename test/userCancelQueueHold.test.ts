@@ -106,6 +106,25 @@ describe('user cancel → queue hold (server)', () => {
     await held('uc-3');
   });
 
+  // OpenCode and Antigravity write no transcript marker AASC reads; their relays say it in the Stop itself.
+  it.each(['opencode', 'antigravity'])('a %s Stop that says the user cancelled holds the queue at once', (cli) => {
+    const id = `uc-extra-${cli}`;
+    runningTurn(id, 'px', { cli_source: cli });
+    handleEvent({ session_id: id, hook_event_name: EVENT_TYPES.STOP, cli_source: cli, stop_reason: 'USER_CANCELED' });
+    expect(getSession(id)?.status).toBe('waiting');
+    expect(getSession(id)?.userCancelledAt).toBeTypeOf('number');
+  });
+
+  it('any other Stop of theirs does not, nor does Claude’s for a word that is not its own', async () => {
+    runningTurn('uc-extra-end', 'px', { cli_source: 'antigravity' });
+    handleEvent({ session_id: 'uc-extra-end', hook_event_name: EVENT_TYPES.STOP, cli_source: 'antigravity', stop_reason: 'NO_TOOL_CALL' });
+    runningTurn('uc-extra-claude', 'px');
+    handleEvent({ session_id: 'uc-extra-claude', hook_event_name: EVENT_TYPES.STOP, stop_reason: 'USER_CANCELED' });
+    await afterChecks();
+    expect(getSession('uc-extra-end')?.userCancelledAt ?? null).toBeNull();
+    expect(getSession('uc-extra-claude')?.userCancelledAt ?? null).toBeNull();
+  });
+
   it('the user\'s next prompt clears the hold', async () => {
     runningTurn('uc-4', 'p4');
     stop('uc-4', transcript('uc-4', 'p4', true), 'p4');

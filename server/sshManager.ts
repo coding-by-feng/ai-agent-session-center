@@ -37,6 +37,7 @@ import { scanUpdateBanner, forgetUpdateBanner } from './updateBannerDetector.js'
 import { noteTerminalOutput, forgetTerminalOutput } from './terminalActivity.js';
 import type { FaultMatch } from './interruptionDetector.js';
 import { noteBtwChunk, clearBtwState, type BtwCaptureDeps } from './btwCapture.js';
+import { apiKeyEnvForCommand } from './apiKeyEnv.js';
 import { renderScreenCells, type ScreenCell } from './headlessScreen.js';
 import { armSuggestionWatch, clearSuggestionState, disarmSuggestion, isTypingInput, noteSuggestionChunk, type SuggestionCaptureDeps } from './promptSuggestionCapture.js';
 import type { BtwAnswer, PromptSuggestion } from '../src/types/session.js';
@@ -259,12 +260,6 @@ function validatePid(pid: unknown): number | null {
 // Escape a string for safe use inside single quotes in shell commands
 function shellEscapeSingleQuote(str: string): string {
   return str.replace(/'/g, "'\\''");
-}
-
-function apiKeyEnvForCommand(command: string): 'OPENAI_API_KEY' | 'ANTHROPIC_API_KEY' {
-  const trimmed = command.trim();
-  if (/^(?:\S*\/)?codex\b/i.test(trimmed)) return 'OPENAI_API_KEY';
-  return 'ANTHROPIC_API_KEY';
 }
 
 // ---- Reading PTY output ----
@@ -677,7 +672,7 @@ export function createTerminal(config: TerminalConfig, wsClient: WebSocket | nul
       const env = centralPtyEnv(baseEnv, mcpWiring, mcpWiring ? wiredCliOf(config.central, terminalId) : null);
 
       if (config.apiKey) {
-        env[apiKeyEnvForCommand(command)] = config.apiKey;
+        env[config.apiKeyEnv ?? apiKeyEnvForCommand(command)] = config.apiKey;
       }
 
       if (local) {
@@ -882,7 +877,7 @@ export function createTerminal(config: TerminalConfig, wsClient: WebSocket | nul
               // SSH). ${VAR:-1} keeps a remote pre-set value authoritative.
               innerCmd += `export CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN="\${CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN:-1}" && `;
               if (config.apiKey) {
-                const envVar = apiKeyEnvForCommand(command);
+                const envVar = config.apiKeyEnv ?? apiKeyEnvForCommand(command);
                 innerCmd += `export ${envVar}='${shellEscapeSingleQuote(config.apiKey)}' && `;
               }
             }
@@ -901,7 +896,7 @@ export function createTerminal(config: TerminalConfig, wsClient: WebSocket | nul
               // SSH). ${VAR:-1} keeps a remote pre-set value authoritative.
               launchCmd += ` && export CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN="\${CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN:-1}"`;
               if (config.apiKey) {
-                const envVar = apiKeyEnvForCommand(command);
+                const envVar = config.apiKeyEnv ?? apiKeyEnvForCommand(command);
                 launchCmd += ` && export ${envVar}='${shellEscapeSingleQuote(config.apiKey)}'`;
               }
             }

@@ -11,6 +11,7 @@ import { SESSION_STATUS, ANIMATION_STATE } from './constants.js';
 import { stripAnsi } from '../src/lib/ansi.js';
 import log from './logger.js';
 import { guessPendingRequest, requestCliOf } from './pendingRequests.js';
+import { agyDialogOnScreen, dialogIsOnlyOnScreen, reportsItsOwnDialogs, type ReadScreenRows } from './extraAgentApproval.js';
 import { nudgeQuestionWatch } from './terminalQuestionNudge.js';
 import type { Session } from '../src/types/session.js';
 
@@ -130,7 +131,9 @@ export async function hasChildProcesses(pid: number): Promise<boolean> {
  * If PostToolUse doesn't arrive within the timeout, transitions session to approval/input.
  * `permissionMode` is the one the PreToolUse event itself carries (the session's
  * recorded mode — from its launch config or first hook — is stale after a Shift+Tab
- * switch); where `mayAwaitApproval` says no, no approval timer is armed at all.
+ * switch); where `mayAwaitApproval` says no, no approval timer is armed at all. An agent that
+ * reports its own dialogs (OpenCode) arms none either, and agy's guess must be on its screen
+ * (`readScreenRows`, extraAgentApproval.ts).
  */
 export function startApprovalTimer(
   sessionId: string,
@@ -141,6 +144,7 @@ export function startApprovalTimer(
   sessionLookupFn: (id: string) => Session | undefined,
   getTerminalOutput?: (session: Session) => string | null,
   permissionMode?: string | null,
+  readScreenRows?: ReadScreenRows,
 ): void {
   clearTimeout(pendingToolTimers.get(sessionId));
   pendingToolTimers.delete(sessionId);
@@ -151,6 +155,8 @@ export function startApprovalTimer(
     session.pendingTool = toolName;
     session.pendingToolDetail = toolInputSummary;
     if (!mayAwaitApproval(toolName, permissionMode)) return;
+    const wouldBeApproval = getWaitingStatus(toolName) === SESSION_STATUS.APPROVAL;
+    if (wouldBeApproval && reportsItsOwnDialogs(session.cliSource)) return;
     const timer = setTimeout(async () => {
       pendingToolTimers.delete(sessionId);
       // Look up the current session state instead of using stale closure reference
@@ -164,14 +170,19 @@ export function startApprovalTimer(
         if (getTerminalOutput && isAgentBusyOutput(getTerminalOutput(currentSession))) {
           return;
         }
+        const rows = wouldBeApproval && readScreenRows && dialogIsOnlyOnScreen(currentSession.cliSource)
+          ? await readScreenRows(currentSession).catch(() => null)
+          : null;
+        if (rows && !agyDialogOnScreen(rows)) return;
         const category = getToolCategory(currentSession.pendingTool);
-        if (category === 'slow' && currentSession.cachedPid) {
+        // A dialog seen on the screen settles it: agy's own helper processes prove nothing.
+        if (!rows && category === 'slow' && currentSession.cachedPid) {
           if (await hasChildProcesses(currentSession.cachedPid)) {
             return; // Command is running, not waiting for approval
           }
         }
-        // hasChildProcesses awaits, which yields the event loop — PostToolUse may
-        // have landed (or the session ended) while pgrep ran. Re-read the session
+        // Both checks await, which yields the event loop — PostToolUse may
+        // have landed (or the session ended) meanwhile. Re-read the session
         // and bail unless it is STILL parked on a pending tool, so a session that
         // finished during the check is never flipped to `approval` on stale state.
         const target = sessionLookupFn(sessionId);

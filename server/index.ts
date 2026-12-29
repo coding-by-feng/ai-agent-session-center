@@ -27,7 +27,7 @@ import { createSleepHolder } from './keepAwakeHolder.js';
 import { parseKeepAwakeMode } from './keepAwake.js';
 import { getPushSink } from './push/pushSink.js';
 import { canSeeSession, filterVisibleSessions } from './sessionVisibility.js';
-import { getAllSessions, getSession, getSessionIdByTerminalId, clearPendingRequest, loadSnapshot, saveSnapshot, startPeriodicSave, stopPeriodicSave, startPlanUsage, stopPlanUsage, startSessionRuntime, stopSessionRuntime, getSessionsForRespawn, reconnectSessionTerminal, clearSessionCentral, setSessionCentralName, setSessionHandsOff, setSessionAsleep, healSplitCard, setCodexStartupRetry, markSessionStartupFailed, setSessionGroupPrivate } from './sessionStore.js';
+import { getAllSessions, getSession, getSessionIdByTerminalId, clearPendingRequest, loadSnapshot, saveSnapshot, startPeriodicSave, stopPeriodicSave, startPlanUsage, stopPlanUsage, startSessionRuntime, stopSessionRuntime, getSessionsForRespawn, reconnectSessionTerminal, clearSessionCentral, setSessionCentralName, setSessionHandsOff, setSessionAsleep, healSplitCard, resumableIdOf, setCodexStartupRetry, markSessionStartupFailed, setSessionGroupPrivate } from './sessionStore.js';
 import { createTerminal, consumePendingLink, writeWhenReady, isOpsTerminal, getForegroundProcess, getTerminalSessionId, getTerminals, getTerminalOutputTail, getTerminalOutputBuffer, writeToTerminal, onTerminalExit, closeTerminal, closeTerminalAndWait, isTmuxBackedTerminal, getTerminalShellPids, getTerminalGeometry, isLocalSshHost, localTmuxHolders } from './sshManager.js';
 import { WS_TYPES } from './constants.js';
 import type { Session } from '../src/types/session.js';
@@ -48,7 +48,7 @@ import { createSessionSleepRouter, startSessionSleep } from './sessionSleep.js';
 import { createCliUpdateRestartRouter, startCliUpdateRestart } from './cliUpdateRestart.js';
 import { createCloseSuggestionsRouter } from './closeSuggestions.js';
 import { terminalLastOutputAt } from './terminalActivity.js';
-import apiRouter, { hookRateLimitMiddleware, requireVisibleSession, clientIdFromRequest, currentRooms, restartForCliUpdate, restartForCodexStartup, shareStartedCentral } from './apiRouter.js';
+import apiRouter, { buildResumeCommand, hookRateLimitMiddleware, requireVisibleSession, clientIdFromRequest, currentRooms, restartForCliUpdate, restartForCodexStartup, shareStartedCentral } from './apiRouter.js';
 import { createCodexStartupRetry } from './codexStartupRetry.js';
 import { isSessionRestarting } from './sessionRestart.js';
 import { hasTypedSinceEnter, isSendPending } from './inputBoxCapture.js';
@@ -75,7 +75,7 @@ import { config, CONFIG_DIR, CONFIG_PATH } from './serverConfig.js';
 import { guardStartup, StartupError, EXIT_CODES } from './startupGuard.js';
 import { hookQueueDir } from './hookQueueDir.js';
 import { serverEdition, setPasswordCommand } from './edition.js';
-import { respawnClaudeBase } from './respawnLine.js';
+import { respawnAgentLine, respawnClaudeBase } from './respawnLine.js';
 import { ensureHooksInstalled } from './hookInstaller.js';
 import { resolvePort, killPortProcess, describePortHolder } from './portManager.js';
 import { getLocalIP, getPairingLanIP, getPublicInterfaceIP } from './networkInfo.js';
@@ -180,7 +180,7 @@ import { workers } from './mcp/workers.js';
 import { watchPersonInput } from './mcp/personInput.js';
 import { watchCentralLifecycle } from './mcp/lifecycle.js';
 import { isMcpEnabled, recordMcpPort } from './mcp/runtime.js';
-import { bareCliCommand, discardCentralTerminal } from './mcp/centralLaunch.js';
+import { discardCentralTerminal } from './mcp/centralLaunch.js';
 import { spawnRespawnTerminal } from './mcp/respawn.js';
 import { mountClientStatic } from './clientStatic.js';
 import { httpCompression } from './httpCompression.js';
@@ -1568,16 +1568,18 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
           const isClaude = !originalCmd || /(?:^|\/)claude(?:\s|$)/.test(originalCmd);
           const isClaudeSessionId = !sessionId.startsWith('term-');
           const safeId = sessionId.replace(/'/g, "'\\''");
+          const agentLine = respawnAgentLine(session, resumableIdOf(session), buildResumeCommand);
           let resumeCmd: string;
-          if (isClaude) {
+          if (agentLine !== null) {
+            resumeCmd = agentLine;
+          } else if (isClaude) {
             // Session flags off, permission flags back, and the name rebuilt quoted from the title (Ruling P3-39).
             const baseCmd = respawnClaudeBase(originalCmd, session);
             resumeCmd = isClaudeSessionId
               ? `${baseCmd} --resume '${safeId}' || ${baseCmd} --continue`
               : `${baseCmd} --continue`;
           } else {
-            // A central's line starts with a bare `codex`, so its MCP flags can be put on it (server/mcp).
-            resumeCmd = session.central ? bareCliCommand(originalCmd) : originalCmd;
+            resumeCmd = originalCmd;
           }
 
           // A central's card gets its central back in the new PTY with a new token, or comes back as a
