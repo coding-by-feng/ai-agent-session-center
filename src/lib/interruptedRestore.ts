@@ -34,8 +34,14 @@ export const CONTINUE_AFTER_RESTART_PROMPT =
 
 /** How long after the resumed CLI's SessionStart before typing (its screen is still drawing). */
 export const READY_SETTLE_MS = 3_000;
-/** A resume that hasn't started by now is left for the user to continue by hand. */
+/** Each session's own CLI starts at once. A resume that hasn't started by now is left for the user to continue by hand. */
 export const READY_TIMEOUT_MS = 3 * 60_000;
+/** The Mac starts restored CLIs a few at a time (server/launchQueue.ts), so a large workspace gets longer. */
+const LAUNCHES_AT_ONCE = 4;
+const LAUNCH_SLOT_MS = 20_000;
+export const readyTimeout = (restored: number): number => READY_TIMEOUT_MS + Math.floor(restored / LAUNCHES_AT_ONCE) * LAUNCH_SLOT_MS;
+/** `/effort ultracode` is typed 2.5 s after Claude's banner (server/sshManager.ts): let it finish first. */
+const ULTRACODE_SETTLE_MS = 10_000;
 const POLL_MS = 1_000;
 /** The queue stays held this long past the answer, until this window has seen the turn begin. */
 const QUEUE_HOLD_AFTER_MS = 3_000;
@@ -52,6 +58,8 @@ export interface InterruptedOffer {
   items: InterruptedItem[];
   /** When the restore began: a SessionStart before this belongs to the old process. */
   restoreStartedAt: number;
+  /** How many sessions were reopened with them. */
+  restored?: number;
 }
 
 type SavedTurn = Pick<SessionSnapshot, 'originalSessionId' | 'status'>;
@@ -83,11 +91,19 @@ export function pickInterrupted(
 
 interface ReadinessView {
   status: string;
-  events?: ReadonlyArray<{ type: string; timestamp?: number }>;
+  events?: ReadonlyArray<{ type: string; timestamp?: number; detail?: string }>;
+  effortLevel?: string;
   startHeard?: boolean;
   /** Codex sends its first hook only at its first prompt. */
   codex?: boolean;
 }
+
+/**
+ * Its resume failed and the shell started an empty conversation instead (`claude --resume … || claude`): there is nothing
+ * to go on with. Claude's SessionStart says which it was; OpenCode's always says startup.
+ */
+const startedAfresh = (s: ReadinessView, at: number): boolean =>
+  s.events?.some((e) => e.type === 'SessionStart' && (e.timestamp ?? 0) >= at && e.detail === 'Session started (startup)') ?? false;
 
 /** Someone, or something else, has already given it work since the restore. */
 const promptedSince = (s: ReadinessView, at: number): boolean =>
@@ -107,7 +123,7 @@ export function isReadyToContinue(session: ReadinessView | undefined, restoreSta
   if (session.codex) return session.startHeard !== false && !promptedSince(session, restoreStartedAt);
   const startedAt = latestSessionStartAt(session.events);
   if (startedAt === null || startedAt < restoreStartedAt) return false;
-  return now - startedAt >= READY_SETTLE_MS;
+  return now - startedAt >= (session.effortLevel === 'ultracode' ? ULTRACODE_SETTLE_MS : READY_SETTLE_MS);
 }
 
 // ---------------------------------------------------------------------------
@@ -182,13 +198,14 @@ function sayWhatHappened(sent: readonly string[], left: readonly string[]): void
 
 /**
  * Send the continuation prompt to each session once it is ready, side by side; one that isn't ready within
- * READY_TIMEOUT_MS, or whose agent didn't take the prompt, is left for the person.
+ * `readyTimeout`, or whose agent didn't take the prompt, is left for the person.
  */
 export async function continueInterrupted(
   items: readonly InterruptedItem[],
   restoreStartedAt: number,
+  restored = items.length,
 ): Promise<{ sent: string[]; left: string[] }> {
-  const deadline = Date.now() + READY_TIMEOUT_MS;
+  const deadline = Date.now() + readyTimeout(restored);
   const waiting = new Map(items.map((i) => [i.terminalId, i]));
   for (const { terminalId } of items) holdForContinue(terminalId);
   const sent: string[] = [];
@@ -215,7 +232,14 @@ export async function continueInterrupted(
         releaseContinue(item.terminalId);
         continue;
       }
-      const view = { ...session, codex: detectCli(session) === 'codex' };
+      const cli = detectCli(session);
+      if (cli === 'claude' && startedAfresh(session, restoreStartedAt)) {
+        waiting.delete(item.terminalId);
+        left.push(item.title);
+        releaseContinue(item.terminalId);
+        continue;
+      }
+      const view = { ...session, codex: cli === 'codex' };
       if (!isReadyToContinue(view, restoreStartedAt, Date.now())) continue;
       waiting.delete(item.terminalId);
       const run = start(item, session.sessionId).finally(() => running.delete(run));

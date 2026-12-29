@@ -163,7 +163,8 @@ export function useWorkspaceAutoLoad(): void {
         const restoreStartedAt = Date.now();
         // A pinned session comes back even when it was left unticked; that one is asked about.
         const goesOn = (s: SessionSnapshot): boolean => goOn === true && canGoOn(s) && (picked === null || picked.has(s.originalSessionId));
-        if (goOn) noteContinued(snapshot);
+        // Whatever they go on with now, this save no longer says how they ended.
+        noteContinued(snapshot);
         // Clear any stale failed-titles from a previous load before we start.
         reportWorkspaceLoadErrors([]);
         startWorkspaceLoad(willLaunch);
@@ -202,8 +203,8 @@ export function useWorkspaceAutoLoad(): void {
         // dialog, unless they have just said no.
         const going = pickInterrupted(restored.filter(({ snap }) => goesOn(snap)));
         const asked = restored.filter(({ snap }) => (goOn ? canGoOn(snap) && !goesOn(snap) : goOn === undefined));
-        if (going.length > 0) void continueInterrupted(going, restoreStartedAt);
-        offerInterrupted({ items: pickInterrupted(asked), restoreStartedAt });
+        if (going.length > 0) void continueInterrupted(going, restoreStartedAt, restored.length);
+        offerInterrupted({ items: pickInterrupted(asked), restoreStartedAt, restored: restored.length });
 
         // Room loading + reconciliation is handled inside importSnapshot.
         // If any sessions failed, surface the titles in the overlay so the user

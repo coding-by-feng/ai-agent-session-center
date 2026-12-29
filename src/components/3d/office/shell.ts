@@ -46,9 +46,9 @@ export function bakeShell(layout: OfficeLayout, style: OfficeStyle, palette: Pal
   b.box([half[0] * 2 + 0.36, 0.05, half[1] * 2 + 0.36], [0, -0.01, 0], palette.slab);
   const floor = style.floor?.(dark);
   const courtFloor = style.court === undefined ? style.floor?.(dark) : style.court?.(dark);
-  layout.rooms.forEach((room, i) => {
+  layout.rooms.forEach((room) => {
     const drawn = room.kind === 'central' ? courtFloor : floor;
-    b.box([room.w, 0.06, room.d], [room.x, 0, room.z], drawn ? palette.slab : room.kind === 'central' ? palette.court : palette.rooms[i % palette.rooms.length]);
+    b.box([room.w, 0.06, room.d], [room.x, 0, room.z], drawn ? palette.slab : room.kind === 'central' ? palette.court : palette.rooms[room.tone % palette.rooms.length]);
     if (drawn) b.plane(drawn, room.w - 0.08, room.d - 0.08, [room.x, 0.034, room.z], { repeat: [room.w / FLOOR_REPEAT, room.d / FLOOR_REPEAT] });
     for (const side of SIDES) if (hasWall(room, side, half)) wall(b, room, side, isTall(room, side, half, turns) ? TALL : LOW, palette.wall, cap);
   });

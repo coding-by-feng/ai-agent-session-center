@@ -7,7 +7,7 @@ import { useSessionStore } from '@/stores/sessionStore';
 import type { Session } from '@/types';
 import { dismissInterrupted, getInterruptedOffer } from '@/lib/interruptedRestore';
 import { isContinuing, releaseContinue } from '@/lib/continuingSessions';
-import { setAutoResumeAll, setContinueWorking } from '@/lib/restoreChoices';
+import { noteContinued, setAutoResumeAll, setContinueWorking } from '@/lib/restoreChoices';
 
 function Harness() { useWorkspaceAutoLoad(); return <RestorePickerModal />; }
 const requests: string[] = [];
@@ -90,7 +90,12 @@ describe('sessions that were working', () => {
     setAutoResumeAll(true);
     expect(await restore({ closedCleanly: true, sessions: two })).toEqual({ made: 2, going: 1, asked: [] });
   });
-  it('are asked about when that setting is off, and when the same save comes back after a crash', async () => {
+  it('are asked about when the same save comes back after a crash', async () => {
+    noteContinued({ exportedAt: 5 });
+    setAutoResumeAll(true);
+    expect(await restore({ closedCleanly: true, sessions: two })).toMatchObject({ going: 0, asked: ['one'] });
+  });
+  it('are asked about when that setting is off', async () => {
     setAutoResumeAll(true);
     setContinueWorking(false);
     expect(await restore({ closedCleanly: true, sessions: two })).toMatchObject({ going: 0, asked: ['one'] });

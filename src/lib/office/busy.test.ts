@@ -7,6 +7,8 @@ const working = (state: ReturnType<typeof nextBusy>) => [...state.entries].filte
 describe('nextBusy', () => {
   it('has whoever is busy at work when the office opens', () => {
     expect(working(nextBusy(null, [s('a', true), s('b', false)], 0))).toEqual(['a']);
+    // The view can be up before the sessions are.
+    expect(working(nextBusy(nextBusy(null, [], 0), [s('a', true)], 5))).toEqual(['a']);
   });
   it('sends a session to work only after a moment, and says when', () => {
     const open = nextBusy(null, [s('a', false)], 0);
@@ -30,7 +32,7 @@ describe('nextBusy', () => {
     expect(working(nextBusy(done, [s('a', false, { done: true })], 100 + HOME_MS))).toEqual([]);
   });
   it('starts a session that comes later at home', () => {
-    expect(working(nextBusy(nextBusy(null, [], 0), [s('new', true)], 10))).toEqual([]);
+    expect(working(nextBusy(nextBusy(null, [s('a', false)], 0), [s('a', false), s('new', true)], 10))).toEqual([]);
   });
   it('keeps the place of a session that only changed its id', () => {
     expect(working(nextBusy(nextBusy(null, [s('a', true)], 0), [s('b', true, { replaces: 'a' })], 10))).toEqual(['b']);

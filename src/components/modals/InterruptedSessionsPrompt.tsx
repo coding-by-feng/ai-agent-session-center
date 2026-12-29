@@ -41,10 +41,10 @@ export default function InterruptedSessionsPrompt() {
   const title = `${n} session${n === 1 ? ' was' : 's were'} interrupted when AASC closed`;
 
   const handleContinue = () => {
-    const { items, restoreStartedAt } = offer;
+    const { items, restoreStartedAt, restored } = offer;
     dismissInterrupted();
     closeModal();
-    void continueInterrupted(items, restoreStartedAt);
+    void continueInterrupted(items, restoreStartedAt, restored);
   };
 
   const handleNotNow = () => {
@@ -64,7 +64,7 @@ export default function InterruptedSessionsPrompt() {
       </ul>
       <p>
         Continue sends each one &ldquo;Continue from exactly where you left off&rdquo; as soon as it has
-        finished resuming. Sessions that aren&rsquo;t ready within 3 minutes are left for you.
+        finished resuming. Sessions that aren&rsquo;t ready within a few minutes are left for you.
       </p>
       <div className={modalStyles.actions}>
         <Button onClick={handleNotNow}>Not now</Button>

@@ -14,16 +14,10 @@ import { useRoomStore } from '@/stores/roomStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import type { CrewMember } from './crew';
 import type { CrewLink } from './helperLines';
+import { useSteady } from './useSteady';
 
 const PODIUM_ID = '__podium__';
 const NOBODY: Seating = { working: new Set(), front: new Set() };
-
-/** The same list object for as long as what it says is the same. */
-function useSteady<T>(value: T): T {
-  const key = JSON.stringify(value);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- the key is the value
-  return useMemo(() => value, [key]);
-}
 
 /** Who is at work in the middle. In a call's small view everybody stays home. */
 function useSeating(people: readonly OfficePerson[], off: boolean): Seating {

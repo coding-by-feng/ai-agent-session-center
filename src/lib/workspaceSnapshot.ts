@@ -5,6 +5,7 @@
  */
 import type { Session, SessionCentralMarker, SessionHookLevel, SshConfig } from '@/types';
 import { isAlertLevel, type AlertLevel } from '@/lib/attention';
+import { isContinuing } from '@/lib/continuingSessions';
 import { useRoomStore } from '@/stores/roomStore';
 import type { Room } from '@/stores/roomStore';
 import { useSessionStore } from '@/stores/sessionStore';
@@ -248,7 +249,8 @@ export function buildSnapshot(
       terminalId: session.terminalId || session.lastTerminalId || undefined,
       previousSessionIds: previousIds.length > 0 ? previousIds : undefined,
       title: session.title,
-      status: session.asleepAt ? 'idle' : session.status,
+      // One still waiting to be told to go on is still cut off: a second quit must not forget that.
+      status: session.asleepAt ? 'idle' : session.terminalId && isContinuing(session.terminalId) ? 'working' : session.status,
       accentColor: session.accentColor,
       characterModel: session.characterModel,
       pinned: session.pinned,

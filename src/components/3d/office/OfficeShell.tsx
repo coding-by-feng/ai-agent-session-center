@@ -8,6 +8,7 @@ import type { Baked } from './builder';
 import { floorNames } from './floorNames';
 import { litMaterial, poolMaterial, shadeMaterial, solidMaterial } from './materials';
 import { bakeEdge, bakeShell, bakeYard, shadeGeometry } from './shell';
+import { useSteady } from './useSteady';
 import type { OfficeStage } from './stage';
 import { edgePlacement, paletteOf, type OfficeStyle } from './styles/types';
 
@@ -36,7 +37,10 @@ function BakedThings({ baked }: { baked: Baked }) {
 
 interface OfficeShellProps { layout: OfficeLayout; style: OfficeStyle; dark: boolean; turns: number; stage: OfficeStage }
 
-export default function OfficeShell({ layout, style, dark, turns, stage }: OfficeShellProps) {
+export default function OfficeShell({ layout: seated, style, dark, turns, stage }: OfficeShellProps) {
+  // Sessions change seats all the time; the floors, walls and names stay as they are until one of those moves.
+  const layout = useSteady<OfficeLayout>({ ...seated, desks: [], signs: [], hidden: 0 });
+  const named = useSteady<OfficeLayout>({ ...seated, desks: [], hidden: 0 });
   const edgeRef = useRef<THREE.Group>(null);
   const palette = useMemo(() => paletteOf(style, dark), [style, dark]);
   const quarter = ((turns % 4) + 4) % 4;
@@ -46,7 +50,7 @@ export default function OfficeShell({ layout, style, dark, turns, stage }: Offic
   const edge = useMemo(() => bakeEdge(halfX, halfZ, style, dark, edgePlacement(halfX, halfZ)), [halfX, halfZ, style, dark]);
   const yard = useMemo(() => bakeYard(style, dark), [style, dark]);
   const shade = useMemo(() => shadeGeometry(layout, dark), [layout, dark]);
-  const names = useMemo(() => floorNames(layout, palette.ink, quarter), [layout, palette.ink, quarter]);
+  const names = useMemo(() => floorNames(named, palette.ink, quarter), [named, palette.ink, quarter]);
   useDisposed(shell);
   useDisposed(edge);
   useDisposed(yard);

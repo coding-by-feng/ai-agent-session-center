@@ -193,7 +193,12 @@ export default function RestorePickerModal() {
 
   // Offered only for a save made by a normal quit: after a crash the saved statuses can be old, and the reminder asks.
   const offersGoOn = !!snapshot && savedAtQuit(snapshot) && snapshot.sessions.some(canGoOn);
-  const goOnCount = snapshot?.sessions.filter((s) => canGoOn(s) && selected.has(s.originalSessionId)).length ?? 0;
+  const goOnAll = snapshot?.sessions.filter(canGoOn) ?? [];
+  const goOnCount = goOnAll.filter((s) => selected.has(s.originalSessionId)).length;
+  // "Resume selected" and "Resume all" can differ in how many go on, so say both.
+  const goOnLabel = goOnCount !== goOnAll.length
+    ? `Continue the ones that were working (${goOnCount} selected, ${goOnAll.length} in all)`
+    : goOnCount === 1 ? 'Continue the one that was working' : `Continue the ${goOnCount} that were working`;
 
   const toggle = useCallback((id: string) => {
     setSelected((prev) => {
@@ -381,7 +386,7 @@ export default function RestorePickerModal() {
         {offersGoOn && (
           <label className={styles.rememberRow}>
             <input type="checkbox" checked={goOn} onChange={(e) => setGoOn(e.target.checked)} />
-            <span>{goOnCount === 1 ? 'Continue the one that was working' : `Continue the ${goOnCount} that were working`}</span>
+            <span>{goOnLabel}</span>
           </label>
         )}
 

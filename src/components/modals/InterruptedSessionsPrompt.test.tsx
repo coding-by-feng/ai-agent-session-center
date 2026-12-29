@@ -48,7 +48,7 @@ describe('InterruptedSessionsPrompt', () => {
     render(<InterruptedSessionsPrompt />);
     act(() => offerInterrupted({ items, restoreStartedAt: 42 }));
     fireEvent.click(screen.getByRole('button', { name: 'Continue 2 sessions' }));
-    expect(runner).toHaveBeenCalledWith(items, 42);
+    expect(runner).toHaveBeenCalledWith(items, 42, undefined);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(getInterruptedOffer()).toBeNull();
   });

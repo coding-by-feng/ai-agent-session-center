@@ -28,7 +28,7 @@ it('marks the sessions that were working and offers to continue the ticked ones'
   expect(screen.getAllByText('was working')).toHaveLength(2);
   expect(screen.getByRole('checkbox', { name: 'Continue the 2 that were working' })).toBeChecked();
   fireEvent.click(screen.getByRole('checkbox', { name: /Beta/ }));
-  expect(screen.getByRole('checkbox', { name: 'Continue the one that was working' })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: 'Continue the ones that were working (1 selected, 2 in all)' })).toBeChecked();
   fireEvent.click(screen.getByRole('button', { name: 'Resume selected (3/4)' }));
   expect(await result).toMatchObject({ continueWorking: true, selectedIds: new Set(['a', 'c', 'd']) });
 });

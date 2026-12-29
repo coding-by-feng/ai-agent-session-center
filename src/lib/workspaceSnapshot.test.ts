@@ -6,6 +6,7 @@
  * - RC-14: term-* sessions with shell metacharacters must route via startupCommand
  * - Fix 7: importSnapshot must return failedTitles[] for failed sessions
  */
+import { holdForContinue, releaseContinue } from './continuingSessions';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   buildSavedOutputIndex,
@@ -889,6 +890,19 @@ describe('scheduleAutoSave restore-pending guard', () => {
       String(c[0]).includes('/api/workspace/save'),
     );
     expect(saveCalls).toHaveLength(0);
+  });
+
+  it('still saves a session as working while it waits to be told to go on', async () => {
+    setRestorePending(false);
+    holdForContinue('term-9');
+    try {
+      const sessions = new Map<string, Session>([['s1', { ...sessionWithSsh('s1'), terminalId: 'term-9' }]]);
+      await flushSave(() => sessions, () => []);
+      const body = fetchMock.mock.calls.find((c) => String(c[0]).includes('/api/workspace/save'))![1] as RequestInit;
+      expect((JSON.parse(String(body.body)) as WorkspaceSnapshot).sessions[0].status).toBe('working');
+    } finally {
+      releaseContinue('term-9');
+    }
   });
 
   it('marks only the save a normal quit makes: its statuses are how the sessions really ended', async () => {

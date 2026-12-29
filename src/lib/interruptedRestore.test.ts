@@ -23,6 +23,7 @@ import {
   READY_SETTLE_MS,
   READY_TIMEOUT_MS,
   canGoOn,
+  readyTimeout,
   continueInterrupted,
   getInterruptedOffer,
   isReadyToContinue,
@@ -181,7 +182,7 @@ describe('continueInterrupted', () => {
     sessions.map.set('s3', live('s3', 't3'));
     sessions.map.set('s4', live('s4', 't4', 'working', null));
     const run = continueInterrupted([item('t1', 'A'), item('t2', 'B'), item('t3', 'C'), item('t4', 'D'), item('gone', 'E')], restoreAt);
-    await vi.advanceTimersByTimeAsync(READY_TIMEOUT_MS + 2_000);
+    await vi.advanceTimersByTimeAsync(readyTimeout(5) + 2_000);
     expect(await run).toEqual({ sent: ['C'], left: ['A', 'B', 'D', 'E'] });
     expect(send).toHaveBeenCalledTimes(3);
     expect(toast.mock.calls).toEqual([['Sent "continue" to 1 session. Continue by hand: A, B, D…', 'warning', 10_000]]);
@@ -204,6 +205,27 @@ describe('going on by itself after a restart', () => {
   });
   it('never types into a Claude that has not reported its start', () => {
     expect(isReadyToContinue({ status: 'idle', events: [] }, at, at + 60_000)).toBe(false);
+  });
+  it('leaves an agent whose resume failed for the person: its conversation is empty', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(at + 60_000);
+      send.mockReset();
+      sessions.map = new Map([['a', { sessionId: 'a', terminalId: 'ta', cliSource: 'claude', status: 'idle', events: [{ type: 'SessionStart', timestamp: at, detail: 'Session started (startup)' }] }]]);
+      const run = continueInterrupted([{ terminalId: 'ta', title: 'A', status: 'working' }], at);
+      await vi.advanceTimersByTimeAsync(2_000);
+      await expect(run).resolves.toEqual({ sent: [], left: ['A'] });
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('gives a large workspace longer, and ultracode time to be typed', () => {
+    expect(readyTimeout(1)).toBe(READY_TIMEOUT_MS);
+    expect(readyTimeout(38)).toBe(READY_TIMEOUT_MS + 180_000);
+    const claude = { status: 'idle', effortLevel: 'ultracode', events: [{ type: 'SessionStart', timestamp: at, detail: 'Session started (resume)' }] };
+    expect(isReadyToContinue(claude, at, at + READY_SETTLE_MS)).toBe(false);
+    expect(isReadyToContinue(claude, at, at + 10_000)).toBe(true);
   });
   it('holds the queue until the answer, and leaves a session the person already prompted alone', async () => {
     vi.useFakeTimers();

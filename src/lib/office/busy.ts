@@ -13,11 +13,12 @@ export interface BusyState { entries: ReadonlyMap<string, Entry>; /** When the n
 const dueAt = (e: Entry): number | null => (e.busy === e.working ? null : e.since + (e.busy ? JOIN_MS : HOME_MS));
 
 export function nextBusy(prev: BusyState | null, sessions: readonly BusySession[], now: number): BusyState {
+  const opening = prev === null || prev.entries.size === 0;
   const entries = new Map(sessions.map((s): [string, Entry] => {
     const before = prev?.entries.get(s.id) ?? (s.replaces ? prev?.entries.get(s.replaces) : undefined);
     const front = s.busy ? before?.front ?? false : s.done;
-    // Whoever is busy when the office opens is at work already.
-    if (!before) return [s.id, { busy: s.busy, since: now, working: prev === null && s.busy, front }];
+    // Whoever is busy when the office opens, or when the first sessions arrive, is at work already.
+    if (!before) return [s.id, { busy: s.busy, since: now, working: opening && s.busy, front }];
     const since = before.busy === s.busy ? before.since : now;
     const due = dueAt({ ...before, busy: s.busy, since });
     const next = { busy: s.busy, since, working: due !== null && now >= due ? s.busy : before.working, front };

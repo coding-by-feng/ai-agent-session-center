@@ -34,7 +34,7 @@ export interface OfficeInput {
 }
 export interface Box { x: number; z: number; w: number; d: number }
 export type RoomKind = 'room' | 'empty' | 'central' | 'working';
-export interface RoomBox extends Box { id: string; name: string; kind: RoomKind }
+export interface RoomBox extends Box { id: string; name: string; kind: RoomKind; /** Its floor colour, from the list's order, so it stays when the rooms change places. */ tone: number }
 export interface DeskSpot { id: string; roomId: string; groupId: string; x: number; z: number; /** Which side the monitor stands on, so neighbours differ. */ side: 1 | -1 }
 /** A low wall across a room; the sub-room behind it is in front (greater z). */
 export interface Divider { id: string; roomId: string; name: string; x: number; z: number; w: number }
@@ -176,12 +176,13 @@ export function officeLayout(given: OfficeInput): OfficeLayout {
   }
   const boxOf = (kind: Item['kind']): Box | undefined => boxes.find((b) => b.item.kind === kind)?.box;
   const byId = new Map(input.rooms.map((r) => [r.id, r]));
+  const tones = new Map(input.rooms.map((r, i) => [r.id, i + 1]));
   const furniture = boxes.flatMap(({ item, box }) => (item.kind === 'room' ? [furnish(byId.get(item.id)!, box)] : []));
   const centre = boxOf('central');
   const bench = boxOf('working');
   const { desks, signs } = bench && packed ? seatWorking(packed.placed, packed.cols, bench) : { desks: [], signs: [] };
   return {
-    rooms: boxes.flatMap(({ item, box }) => (item.kind === 'garden' ? [] : [{ id: item.id, name: item.name, kind: item.kind, ...box }])),
+    rooms: boxes.flatMap(({ item, box }) => (item.kind === 'garden' ? [] : [{ id: item.id, name: item.name, kind: item.kind, tone: tones.get(item.id) ?? 0, ...box }])),
     desks: [...desks, ...furniture.flatMap((f) => f.desks)],
     dividers: furniture.flatMap((f) => f.dividers),
     signs,
