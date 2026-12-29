@@ -17,6 +17,7 @@
 import { lazy, Suspense, useEffect, useRef } from 'react';
 import { RAIL_CALLS_TEST_ID } from '@/lib/voice/callFocusPrefs';
 import { useUiStore } from '@/stores/uiStore';
+import { OWN_ESCAPE_SELECTOR } from '@/hooks/useOwnEscape';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { liveCallOf, openCalls, useVoiceCallStore } from '@/stores/voiceCallStore';
 import { useCallClock } from '@/hooks/useCallClock';
@@ -71,7 +72,7 @@ export default function CallFocusPanel() {
     // under it and the app's other Escape handlers never see it. A menu or dialog over the panel closes first.
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
-      if (document.querySelector('[role="dialog"][aria-modal="true"], [role="menu"]')) return;
+      if (document.querySelector(`[role="dialog"][aria-modal="true"], [role="menu"], ${OWN_ESCAPE_SELECTOR}`)) return;
       e.stopImmediatePropagation();
       e.preventDefault();
       useUiStore.getState().setCallFocusOpen(false);

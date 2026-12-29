@@ -3,7 +3,8 @@
  * 'robot' is the one from the logo; the other five keep the shapes they had, scaled to sit at the same desks.
  */
 import * as THREE from 'three';
-import { getModelDef, type RobotModelType } from '@/lib/robot3DModels';
+import { getModelDef } from '@/lib/robot3DModels';
+import type { RobotModelType } from '@/lib/robotModelMeta';
 import { Builder, type V3 } from './builder';
 
 export interface RobotParts {
@@ -151,6 +152,10 @@ export function robotParts(type: RobotModelType): RobotParts {
   const parts = type === 'robot' ? logoRobot() : modelRobot(type);
   made.set(type, parts);
   return parts;
+}
+/** As `releaseMaterials`: the shapes stay, the graphics card's copies go. */
+export function releaseRobotParts(): void {
+  for (const { body, head, armL, armR, eyes, shut, mouth } of made.values()) for (const piece of [body, head, armL, armR, eyes, shut, mouth]) piece?.dispose();
 }
 /** How large a model is drawn next to the logo's robot. */
 export const MODEL_SCALE: Readonly<Record<RobotModelType, number>> = { robot: 1.12, mech: 1.3, drone: 1.4, spider: 1.45, orb: 1.4, tank: 1.35 };

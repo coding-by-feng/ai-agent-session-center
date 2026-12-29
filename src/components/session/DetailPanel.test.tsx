@@ -13,9 +13,6 @@ vi.mock('@/components/ui/ResizablePanel', () => ({
   ),
 }));
 
-vi.mock('@/lib/robot3DModels', () => ({
-  getModelLabel: (type: string) => type.charAt(0).toUpperCase() + type.slice(1),
-}));
 
 vi.mock('./DetailTabs', () => ({
   default: ({

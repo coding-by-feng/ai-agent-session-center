@@ -61,6 +61,9 @@ function floorRing(): THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> 
   return ring;
 }
 
+/** The ground point its robot stands or sits on, once it has slid there. */
+export const robotAt = ({ x, z, podium }: CrewMember): { x: number; z: number } => ({ x, z: podium ? z : z + SEAT.z });
+
 export class Crew {
   readonly group = new THREE.Group();
   readonly tags = new WordTags(CAPACITY);
@@ -94,9 +97,21 @@ export class Crew {
   sync(members: readonly CrewMember[]): void {
     this.members = members.slice(0, CAPACITY);
     const here = new Set(this.members.map((m) => m.person.id));
+    for (const { person: { id, replaces } } of this.members) if (replaces && !here.has(replaces)) this.rename(replaces, id);
     for (const id of [...this.actors.keys()]) if (!here.has(id)) { this.actors.delete(id); this.spots.delete(id); }
     const used = new Set(this.members.map((m) => m.person.model));
     for (const type of used) if (!this.models.has(type)) this.addModel(type);
+  }
+
+  /** The same robot under a new session id: it stays as it is, where it is. */
+  private rename(from: string, to: string): void {
+    const actor = this.actors.get(from);
+    const spot = this.spots.get(from);
+    if (!actor || this.actors.has(to)) return;
+    this.actors.set(to, actor);
+    if (spot) this.spots.set(to, { ...spot, id: to });
+    this.actors.delete(from);
+    this.spots.delete(from);
   }
 
   private addModel(type: RobotModelType): void {

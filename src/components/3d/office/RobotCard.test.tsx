@@ -85,7 +85,7 @@ describe('RobotCard', () => {
     ['a press', () => fireEvent.pointerDown(surface.current!)],
     ['the wheel', () => fireEvent.wheel(surface.current!)],
     ['Escape', () => fireEvent.keyDown(window, { key: 'Escape' })],
-    ['a moving robot', () => act(() => { stage.spots.set('s1', { id: 's1', x: 2, y: 0, z: 0, grow: 1 }); stage.listeners.forEach((f) => f()); })],
+    ['the view moving', () => act(() => { stage.view = { ...stage.view, x: 2 }; stage.listeners.forEach((f) => f()); })],
     ['a robot that is gone', () => act(() => { stage.spots.delete('s1'); stage.listeners.forEach((f) => f()); })],
   ])('closes on %s', (_, happen) => {
     render(show('s1'));
@@ -95,6 +95,26 @@ describe('RobotCard', () => {
     expect(card()).toBeNull();
     wait(1000);
     expect(card()).toBeNull();
+  });
+
+  it('goes along with a robot that stands up or slides to its new desk', () => {
+    render(show('s1'));
+    wait(350);
+    act(() => { stage.spots.set('s1', { id: 's1', x: 2, y: 0.3, z: 0, grow: 1 }); stage.listeners.forEach((f) => f()); });
+    expect(card()).toHaveTextContent('Fix the build');
+  });
+
+  it('keeps Escape to itself, so nothing behind the card closes too', () => {
+    const behind = vi.fn();
+    window.addEventListener('keydown', behind);
+    render(show('s1'));
+    wait(350);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(card()).toBeNull();
+    expect(behind).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(behind).toHaveBeenCalledOnce();
+    window.removeEventListener('keydown', behind);
   });
 
   it('does not open after a press made before it was due', () => {

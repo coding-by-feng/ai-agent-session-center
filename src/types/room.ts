@@ -19,19 +19,18 @@ export interface Room {
    *  strip) — independent of `roomIndex`. Undefined means "no explicit
    *  order yet"; the list falls back to `roomIndex` (then array order) so
    *  existing rooms don't visibly reshuffle until the user actually
-   *  reorders one for the first time. Never read by anything 3D. */
+   *  reorders one for the first time. The 3D
+   *  office lays its rooms out in this order too. */
   listOrder?: number;
   /** A colour the user picked (one of ROOM_COLOR_PALETTE, lib/roomColor.ts),
    *  overriding the slot colour `roomIndex` gives. Undefined = the slot
-   *  colour. Picking a colour never touches `roomIndex`, so it can never move
-   *  the room in the 3D scene. */
+   *  colour. Picking a colour never touches `roomIndex`. */
   color?: string;
   /** The alert level of the room's sessions that have none of their own (src/lib/attention.ts, Nov 25 2026).
    *  Undefined = they follow the default level. */
   alertLevel?: AlertLevel;
   /** Sub-rooms (Dec 14 2026, src/lib/roomTree.ts): the top-level room this one sits in, one level deep. Undefined =
-   *  a top-level room. A sub-room has no 3D slot of its own (its robots stand in the parent's room), so nesting never
-   *  writes `roomIndex`. */
+   *  a top-level room. Nesting never writes `roomIndex`. */
   parentId?: string;
 }
 
@@ -50,7 +49,7 @@ export interface Room {
  *  - reorder the rooms' LIST order (`listOrder`, AASC-55): `roomIds` in their new
  *            order. A device names only the rooms it can see; the writer puts
  *            them in the slots they hold and leaves every other room where it
- *            is. Never `roomIndex` (the 3D slot).
+ *            is. Never `roomIndex` (the colour slot).
  */
 export type RoomOp =
   | { type: 'create'; name: string; sessionId?: string; parentId?: string }

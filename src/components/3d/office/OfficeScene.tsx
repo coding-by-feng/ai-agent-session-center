@@ -20,8 +20,10 @@ import { useT } from '@/stores/languageStore';
 import { useOfficeViewStore, type OfficeViewCommand } from '@/stores/officeViewStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { useUiStore } from '@/stores/uiStore';
 import { useOfficeStyle } from '@/hooks/useOfficeStyle';
 import styles from '@/styles/modules/OfficeScene.module.css';
+import { robotAt } from './crew';
 import OfficeLabels from './OfficeLabels';
 import OfficeLoop from './OfficeLoop';
 import OfficeShell from './OfficeShell';
@@ -54,13 +56,16 @@ export default function OfficeScene({ onlySessionIds, frameOn }: OfficeSceneProp
   const t = useT();
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const { visible, focused } = useWindowActivity();
-  const frameloop = resolveFrameloop(visible, focused);
   const themeName = useSettingsStore((s) => s.themeName);
   const officeTime = useSettingsStore((s) => s.officeTime);
   const intensity = useSettingsStore((s) => s.animationIntensity);
   const speed = useSettingsStore((s) => s.animationSpeed);
   const selected = useSessionStore((s) => s.selectedSessionId);
   const selectSession = useSessionStore((s) => s.selectSession);
+  // An open session covers the whole LIVE page; a call's panel lies over that session, so its own office goes on.
+  const minimized = useUiStore((s) => s.detailPanelMinimized);
+  const covered = !onlySessionIds && !minimized && selected !== null;
+  const frameloop = resolveFrameloop(visible, focused, covered);
   const styleId = useOfficeStyle();
   const style = OFFICE_STYLES[styleId];
   const dark = resolveDaylight(officeTime, themeName) === 'evening';
@@ -77,12 +82,17 @@ export default function OfficeScene({ onlySessionIds, frameOn }: OfficeSceneProp
   /** Whole office in view: it is fitted again whenever a room grows or the window changes, until the person moves. */
   const atHome = useRef(true);
   const turnsRef = useRef(0);
+  /** Who or what the view was last moved to: kept in view when the desks are arranged anew, until the person moves it. */
+  const followed = useRef<Extract<OfficeViewCommand, { type: 'session' | 'room' }> | null>(null);
+  const crewRef = useRef(crew);
+  useEffect(() => { crewRef.current = crew; }, [crew]);
 
   const goHome = useCallback((atOnce: boolean) => {
     const el = surface.current;
     if (!layout || !el) return;
     resize(stage, { width: el.clientWidth, height: el.clientHeight });
     atHome.current = true;
+    followed.current = null;
     aim(stage, homeView(layout, stage.size, azimuthOf(turnsRef.current), styleOpen), atOnce);
   }, [layout, stage, styleOpen]);
 
@@ -99,15 +109,30 @@ export default function OfficeScene({ onlySessionIds, frameOn }: OfficeSceneProp
       }
       case 'session': {
         const spot = stage.spots.get(command.sessionId);
-        return spot && away({ ...stage.target, x: spot.x, z: spot.z, zoom: Math.max(stage.target.zoom, SESSION_ZOOM) });
+        if (!spot) return undefined;
+        followed.current = command;
+        return away({ ...stage.target, x: spot.x, z: spot.z, zoom: Math.max(stage.target.zoom, SESSION_ZOOM) });
       }
       case 'room': {
         const room = layout?.rooms.find((r) => r.id === command.roomId);
         const box = room && { minX: room.x - room.w / 2, maxX: room.x + room.w / 2, minZ: room.z - room.d / 2, maxZ: room.z + room.d / 2, height: HEIGHT };
-        return box && away(fitView(box, stage.size, azimuthOf(turnsRef.current), paddingFor(stage.size, styleOpen), ROOM_ZOOM));
+        if (!box) return undefined;
+        followed.current = command;
+        return away(fitView(box, stage.size, azimuthOf(turnsRef.current), paddingFor(stage.size, styleOpen), ROOM_ZOOM));
       }
     }
   }, [goHome, layout, stage, styleOpen]);
+
+  /** After the desks were arranged anew: back to whoever or whatever the view was on. */
+  const follow = useCallback(() => {
+    const on = followed.current;
+    if (!on) return;
+    if (on.type === 'room') { run(on); return; }
+    const member = crewRef.current?.members.find((m) => m.leftAt === null && (m.person.id === on.sessionId || m.person.replaces === on.sessionId));
+    if (!member) return;
+    followed.current = { ...on, sessionId: member.person.id };
+    aim(stage, { ...stage.target, ...robotAt(member) });
+  }, [run, stage]);
 
   // The size of the office or of the window changed, or the style menu opened or closed.
   const placed = useRef(false);
@@ -115,13 +140,14 @@ export default function OfficeScene({ onlySessionIds, frameOn }: OfficeSceneProp
     const el = surface.current;
     if (!el || !layout) return undefined;
     if (atHome.current) goHome(!placed.current);
+    else follow();
     placed.current = true;
     // The first call only reports the size it starts with; acting on it would cut the glide above short.
     let started = false;
     const watch = new ResizeObserver(() => { if (started && atHome.current) goHome(true); started = true; });
     watch.observe(el);
     return () => watch.disconnect();
-  }, [layout, goHome]);
+  }, [layout, goHome, follow]);
 
   // Commands from the Rooms panel, the counts and the map buttons; one sent before this view opened is not replayed.
   const runRef = useRef(run);
@@ -158,7 +184,7 @@ export default function OfficeScene({ onlySessionIds, frameOn }: OfficeSceneProp
     onRobot: (sessionId: string) => { setTimeout(() => window.dispatchEvent(new CustomEvent('robot-select', { detail: { sessionId } })), 0); },
     onRoom: (roomId: string) => run({ type: 'room', roomId }),
     onHover: (next: OfficeHover) => setHover((h) => (h.sessionId === next.sessionId && h.roomId === next.roomId ? h : next)),
-    onMoved: () => { atHome.current = false; },
+    onMoved: () => { atHome.current = false; followed.current = null; },
     layout,
   }), [run, layout]);
   const pointerRef = useRef(pointer);

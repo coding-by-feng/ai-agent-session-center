@@ -1,5 +1,5 @@
 /** The office's own controls over the scene: the counts, the map buttons and the style menu. Free of Three.js. */
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { countKinds, nextOfKind, type OfficeKind, type OfficePerson } from '@/lib/office/people';
 import { useT } from '@/stores/languageStore';
 import { useOfficeViewStore } from '@/stores/officeViewStore';
@@ -46,7 +46,7 @@ const ICONS = {
 
 function MapButton({ icon, label, onClick, pressed }: { icon: keyof typeof ICONS; label: string; onClick: () => void; pressed?: boolean }) {
   return (
-    <button type="button" className={styles.mapButton} onClick={onClick} aria-label={label} title={label} aria-expanded={pressed}>
+    <button type="button" className={styles.mapButton} onClick={onClick} aria-label={label} title={label} aria-expanded={pressed} data-map-button={icon}>
       <svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d={ICONS[icon]} stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
     </button>
   );
@@ -69,5 +69,11 @@ export function OfficeMapButtons({ styleOpen, onStyle }: { styleOpen: boolean; o
 
 export function useStyleMenu(): readonly [boolean, () => void, () => void] {
   const [open, setOpen] = useState(false);
-  return [open, () => setOpen((o) => !o), () => setOpen(false)];
+  const toggle = useCallback(() => setOpen((o) => !o), []);
+  /** Closed from inside the menu: focus goes back to the button that opened it. */
+  const close = useCallback(() => {
+    setOpen(false);
+    document.querySelector<HTMLElement>('[data-map-button="style"]')?.focus({ preventScroll: true });
+  }, []);
+  return [open, toggle, close];
 }

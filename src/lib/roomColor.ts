@@ -4,7 +4,7 @@
  * strip's room frames (SessionSwitcher) and the LIVE board's room chips. One list
  * means a room is the same colour wherever it shows.
  *
- * The slot is `roomIndex % 8`, unless the user picked a colour (`Room.color`). `roomIndex` is a 3D world slot (see
+ * The slot is `roomIndex % 8`, unless the user picked a colour (`Room.color`). `roomIndex` is given once, when the room is made (see
  * `Room.roomIndex`), so two rooms eight apart share a colour, and a room with no
  * index (a corridor room) takes the first. Dependency-free.
  */

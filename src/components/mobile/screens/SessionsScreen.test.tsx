@@ -768,7 +768,7 @@ describe('SessionsScreen', () => {
       expect(within(menu).getByText('It is first already.')).toBeTruthy();
       await user.click(within(menu).getByRole('button', { name: 'Move down' }));
       await waitFor(() => expect(opBodies()).toEqual([{ type: 'reorder', roomIds: ['r2', 'r1'] }]));
-      // The accepted reorder shows here at once; the 3D slots stay as they were.
+      // The accepted reorder shows here at once; the colour slots stay as they were.
       await waitFor(() => expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Active now · 2', 'Backend · 1', 'Mobile · 2', 'No room · 1']));
       expect(useRoomStore.getState().rooms.map((r) => r.roomIndex)).toEqual([0, 1]);
     });

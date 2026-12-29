@@ -11,7 +11,6 @@ vi.mock('@/components/terminal/TerminalContainer', () => ({ default: () => <div 
 vi.mock('@/components/ui/ResizablePanel', () => ({
   default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
-vi.mock('@/lib/robot3DModels', () => ({ getModelLabel: (t: string) => t }));
 vi.mock('./ConversationView', () => ({ default: () => null }));
 vi.mock('./AiPopupHistory', () => ({ default: () => null }));
 vi.mock('./NotesTab', () => ({ default: () => null }));

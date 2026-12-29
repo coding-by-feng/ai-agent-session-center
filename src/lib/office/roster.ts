@@ -15,11 +15,14 @@ export interface Roster<P extends { id: string }> {
   leaving: ReadonlyArray<Leaver<P>>;
 }
 
-export function nextRoster<P extends { id: string }>(
+/** Someone in the office. `replaces` is the id the same session had until now: nobody left, so nobody waves. */
+export interface OnStage { id: string; replaces?: string }
+
+export function nextRoster<P extends OnStage>(
   prev: Roster<P> | null, people: readonly P[], seats: ReadonlyMap<string, Seat>, now: number, reducedMotion: boolean,
 ): Roster<P> {
   if (!prev) return { people, seats, leaving: [] };
-  const here = new Set(people.map((p) => p.id));
+  const here = new Set(people.flatMap((p) => (p.replaces ? [p.id, p.replaces] : [p.id])));
   const still = prev.leaving.filter((l) => !here.has(l.person.id) && now - l.leftAt < LEAVE_MS);
   const known = new Set(still.map((l) => l.person.id));
   const gone = prev.people.filter((p) => !here.has(p.id) && !known.has(p.id)).flatMap((person) => {

@@ -20,6 +20,11 @@ describe('nextRoster', () => {
     const b = nextRoster(start(['a']), [], seats([]), 5, false);
     expect(nextRoster(b, [p('a')], seats(['a']), 6, false).leaving).toEqual([]);
   });
+  it('keeps the seat of a session that only changed its id: nobody waves, nobody sits twice', () => {
+    const b = nextRoster(start(['a', 'b']), [p('a'), { id: 'b2', replaces: 'b' }], seats(['a', 'b2']), 5, false);
+    expect(b.leaving).toEqual([]);
+    expect(rosterPeople(b).get('r')).toEqual(['a', 'b2']);
+  });
   it('gives the same roster back when nothing changed', () => {
     const a = start(['a']);
     expect(nextRoster(a, a.people, a.seats, 9, false)).toBe(a);

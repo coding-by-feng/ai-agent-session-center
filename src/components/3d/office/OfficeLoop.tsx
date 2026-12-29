@@ -6,6 +6,8 @@ import { UNFOCUSED_FRAME_MS } from '@/lib/sceneFrameloop';
 import { placeCamera, redrawShadows } from './camera';
 import { Crew, type CrewMember } from './crew';
 import type { CrewLink } from './helperLines';
+import { releaseMaterials } from './materials';
+import { releaseRobotParts } from './robotParts';
 import { advanceStage, aim, resize, type OfficeStage } from './stage';
 import type { Palette } from './styles/types';
 import type { TagWord } from './wordTags';
@@ -40,7 +42,12 @@ export default function OfficeLoop(props: OfficeLoopProps) {
   const shadowAt = useRef(-1);
   const light = LIGHT[dark ? 'evening' : 'day'];
 
-  useEffect(() => () => crew.dispose(), [crew]);
+  useEffect(() => () => {
+    crew.dispose();
+    // What every office shares: one still open (LIVE's, a call's) makes its copies again.
+    releaseMaterials();
+    releaseRobotParts();
+  }, [crew]);
   useEffect(() => crew.setPalette(palette, highlight), [crew, palette, highlight]);
   useEffect(() => crew.tags.setWords(words), [crew, words]);
   useEffect(() => { crew.sync(members); crew.lines.set(links); }, [crew, members, links]);

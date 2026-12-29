@@ -49,6 +49,8 @@ export function useOfficePointer(ref: RefObject<HTMLElement | null>, stage: Offi
     };
     const move = (e: PointerEvent) => {
       const p = at(e);
+      // Released where this page was not told (a menu opened by Ctrl+click, another window): the drag is over.
+      if (e.buttons === 0) pointers.delete(e.pointerId);
       const from = pointers.get(e.pointerId);
       if (!from) {
         if (e.pointerType === 'mouse') show(under(p));

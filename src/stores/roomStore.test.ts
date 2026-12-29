@@ -121,7 +121,7 @@ describe('roomStore — setRoomColor (AASC-20)', () => {
     useRoomStore.setState({ rooms: [] });
   });
 
-  it('sets and clears a room colour without touching its 3D slot', () => {
+  it('sets and clears a room colour without touching its colour slot', () => {
     const id = useRoomStore.getState().createRoom('Work');
     const before = useRoomStore.getState().rooms[0];
     useRoomStore.getState().setRoomColor(id, '#ff69b4');
@@ -142,7 +142,7 @@ describe('roomStore sub-rooms (Dec 14 2026)', () => {
     useRoomStore.setState({ rooms: [] });
   });
 
-  it('a sub-room gets the parent id and no 3D slot of its own', () => {
+  it('a sub-room gets the parent id and no colour slot of its own', () => {
     const parent = useRoomStore.getState().createRoom('Exmouth');
     const child = useRoomStore.getState().createRoom('Payments', parent);
     const made = useRoomStore.getState().rooms.find((r) => r.id === child)!;
@@ -187,10 +187,10 @@ describe('roomStore sub-rooms (Dec 14 2026)', () => {
     expect(rooms[0].id).toBe(c);
     expect(rooms[0].parentId).toBeUndefined();
     expect(rooms[0].sessionIds).toEqual(['s1']);
-    expect(rooms[0].roomIndex).toBe(0); // a promoted sub-room takes a free 3D slot
+    expect(rooms[0].roomIndex).toBe(0); // a promoted sub-room takes a free colour slot
   });
 
-  it('a sub-room made as one gets a free 3D slot when taken out of its parent', () => {
+  it('a sub-room made as one gets a free colour slot when taken out of its parent', () => {
     const a = useRoomStore.getState().createRoom('A');
     const c = useRoomStore.getState().createRoom('C', a);
     useRoomStore.getState().setRoomParent(c, null);

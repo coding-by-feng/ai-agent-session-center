@@ -153,7 +153,7 @@ describe('the writer applies room changes other devices ask for', () => {
     expect(byId('r1')?.sessionIds).toEqual(['gone']);
   });
 
-  it('renames, colours (never the 3D slot) and deletes', () => {
+  it('renames, colours (never the colour slot) and deletes', () => {
     op({ type: 'rename', roomId: 'r1', name: 'Main' });
     op({ type: 'color', roomId: 'r2', color: ROOM_COLOR_PALETTE[3] });
     expect(byId('r1')?.name).toBe('Main');
@@ -178,7 +178,7 @@ describe('the writer applies room changes other devices ask for', () => {
       room('hidden', [], { roomIndex: 0 }),
       room('r2', ['b'], { roomIndex: 7 }),
     ] });
-    // List order now (by the 3D slot, never reordered yet): hidden, r1, r2.
+    // List order now (by the colour slot, never reordered yet): hidden, r1, r2.
     op({ type: 'reorder', roomIds: ['r2', 'r1'] });
     const rooms = useRoomStore.getState().rooms;
     expect(Object.fromEntries(rooms.map((r) => [r.id, r.listOrder]))).toEqual({ hidden: 0, r2: 1, r1: 2 });
@@ -297,7 +297,7 @@ describe('a room change from this device\'s UI (AASC-55)', () => {
     useRoomStore.setState({ rooms: [room('r1', ['a'], { roomIndex: 2 }), room('r2', ['b'], { roomIndex: 5 })] });
   });
 
-  it('on the writer: applies at once, asks nobody, and a reorder never moves the 3D slot', async () => {
+  it('on the writer: applies at once, asks nobody, and a reorder never moves the colour slot', async () => {
     setWriter('me');
     expect(await requestRoomChange({ type: 'reorder', roomIds: ['r2', 'r1'] }, true)).toEqual({ ok: true });
     expect(fetchMock).not.toHaveBeenCalled();

@@ -5,13 +5,13 @@
  * (AASC-55). Pure and import-free apart from the type.
  *
  * Never reads or writes `roomIndex` except as the old fallback rank: that field
- * is the room's 3D world slot (see `Room.roomIndex`), and reordering a list must
+ * is the room's colour slot (see `Room.roomIndex`), and reordering a list must
  * never move a room in the scene.
  */
 import type { Room } from '@/types';
 import { roomsInTreeOrder as roomsInTreeOrderBase } from '@/lib/roomTree';
 
-/** A room's rank in the list: `listOrder`, else its 3D slot (until it is first reordered), else last. */
+/** A room's rank in the list: `listOrder`, else its colour slot (until it is first reordered), else last. */
 function listRank(room: Pick<Room, 'listOrder' | 'roomIndex'>): number {
   return room.listOrder ?? room.roomIndex ?? Number.MAX_SAFE_INTEGER;
 }
@@ -46,7 +46,7 @@ export function mergeRoomOrder(orderedIds: readonly string[], wanted: readonly s
 
 /**
  * The `listOrder` every room gets after a reorder: a dense 0..N-1 over ALL
- * rooms, so no room keeps a rank borrowed from its 3D slot that could tie with
+ * rooms, so no room keeps a rank borrowed from its colour slot that could tie with
  * a stamped one. Null when nothing moves (a repeated or stale request writes
  * nothing).
  */

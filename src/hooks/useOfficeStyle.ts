@@ -13,8 +13,11 @@ export function useOfficeStyle(): OfficeStyleId {
   const [today, setToday] = useState(() => new Date());
   useEffect(() => {
     if (!festivals) return undefined;
-    const timer = setInterval(() => setToday(new Date()), CHECK_MS);
-    return () => clearInterval(timer);
+    const look = () => setToday(new Date());
+    // At once too: the switch may be turned on long after the date was last read.
+    const first = setTimeout(look, 0);
+    const timer = setInterval(look, CHECK_MS);
+    return () => { clearTimeout(first); clearInterval(timer); };
   }, [festivals]);
   return resolveOfficeStyle(chosen, festivals, today);
 }

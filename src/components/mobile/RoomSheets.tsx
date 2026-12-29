@@ -13,8 +13,8 @@
  *
  * The Mac owns the rooms (lib/roomSync.ts). On the device that owns them — the
  * Mac's window at a phone's size, the workspace writer — the sheets use the
- * room store's actions, and never `setRoomIndex`: `roomIndex` is a 3D world
- * slot, and a colour is `Room.color`, not a slot change. On any other device (a
+ * room store's actions; a colour is `Room.color`, never a change of the room's
+ * own slot (`roomIndex`). On any other device (a
  * remote phone) they ask the Mac instead (lib/roomOps.ts) and leave the local
  * list alone: the Mac applies the change and its `rooms_update` brings it back.
  * The sheet says so.

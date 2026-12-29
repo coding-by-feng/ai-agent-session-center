@@ -4,7 +4,7 @@
 //  - "Move to room…" takes a session out of its old room and into the new one
 //    (or into none), and can make a room and move into it in one step;
 //  - the rooms sheet creates, renames, colours and deletes rooms (delete asks
-//    first), and a colour is `Room.color`: `roomIndex`, a 3D world slot, is
+//    first), and a colour is `Room.color`: `roomIndex`, a colour slot, is
 //    never written;
 //  - on the device that owns the rooms (the Mac's window, the workspace writer) the sheets change the room
 //    store directly; on any other device (a remote phone) they ask the Mac with POST /api/rooms/ops and leave
@@ -102,7 +102,7 @@ describe('MoveToRoomSheet', () => {
     expect(roomsOf('a')).toEqual([]);
   });
 
-  it('makes a room and moves into it in one step, without touching the others\' 3D slots', async () => {
+  it('makes a room and moves into it in one step, without touching the others\' colour slots', async () => {
     const user = userEvent.setup();
     render(<MoveToRoomSheet sessionId="a" onClose={vi.fn()} />);
     await user.type(screen.getByRole('textbox', { name: 'New room name' }), 'Fresh');

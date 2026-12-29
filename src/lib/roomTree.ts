@@ -7,7 +7,7 @@
  * Pure and import-free, so the server's room mirror, the MCP scope and the browser share it.
  *
  * - A sub-room whose parent is gone counts as top-level, so a half-synced list never hides a room.
- * - A sub-room has no 3D slot of its own: its robots stand in the parent's room (`slotRoomOf`). Nesting never writes
+ * - A sub-room has no colour slot of its own: it uses its parent's (`slotRoomOf`). Nesting never writes
  *   `roomIndex`; a room taken out of its parent gets its old slot back.
  * - Deleting a parent promotes its sub-rooms to top-level (`roomsAfterDelete`); every session stays where it was.
  */
@@ -99,7 +99,7 @@ export function subtreeSessionIds(rooms: readonly TreeRoom[], roomId: string): S
   return out;
 }
 
-/** The room whose 3D slot (`roomIndex`) and slot colour this room uses: its top room for a sub-room, else itself. */
+/** The room whose colour slot (`roomIndex`) this room uses: its top room for a sub-room, else itself. */
 export function slotRoomOf<T extends TreeRoom>(rooms: readonly T[], room: T): T {
   return ancestorsOf(rooms, room).at(-1) ?? room;
 }

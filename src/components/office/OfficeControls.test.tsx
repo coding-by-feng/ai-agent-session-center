@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { OfficeKind, OfficePerson } from '@/lib/office/people';
 import { useOfficeViewStore } from '@/stores/officeViewStore';
-import { OfficeCounts, OfficeMapButtons } from './OfficeControls';
+import { OfficeCounts, OfficeMapButtons, useStyleMenu } from './OfficeControls';
+import OfficeStylePanel from './OfficeStylePanel';
 
 const person = (id: string, kind: OfficeKind) => ({ id, kind, title: id }) as OfficePerson;
 const send = vi.fn();
@@ -35,5 +36,28 @@ describe('OfficeMapButtons', () => {
     expect(send.mock.calls.map(([c]) => c)).toEqual([{ type: 'zoom', factor: 1.35 }, { type: 'turn', by: 1 }, { type: 'turn', by: -1 }, { type: 'home' }]);
     expect(onStyle).toHaveBeenCalledOnce();
     expect(screen.getByRole('button', { name: 'Office style' })).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
+describe('the style menu', () => {
+  function Menu() {
+    const [open, toggle, close] = useStyleMenu();
+    return <><OfficeMapButtons styleOpen={open} onStyle={toggle} />{open && <OfficeStylePanel onClose={close} />}</>;
+  }
+  it.each([
+    ['Escape', () => fireEvent.keyDown(document.body, { key: 'Escape' })],
+    ['its close button', () => fireEvent.click(screen.getByRole('button', { name: 'Close' }))],
+  ])('closes with %s, alone, and gives focus back to its button', (_, close) => {
+    const behind = vi.fn();
+    window.addEventListener('keydown', behind);
+    render(<Menu />);
+    const button = screen.getByRole('button', { name: 'Office style' });
+    fireEvent.click(button);
+    expect(screen.getByRole('region', { name: 'Office style' })).toHaveFocus();
+    close();
+    expect(screen.queryByRole('region', { name: 'Office style' })).toBeNull();
+    expect(button).toHaveFocus();
+    expect(behind).not.toHaveBeenCalled();
+    window.removeEventListener('keydown', behind);
   });
 });

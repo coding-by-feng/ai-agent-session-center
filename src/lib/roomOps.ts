@@ -10,8 +10,8 @@
  * to the writer over its socket (`room_op`); the writer applies it here
  * (`applyRoomOp`) and its next push brings the result back to everyone.
  *
- * Only room-store actions are used, and never `setRoomIndex`: `roomIndex` is a
- * 3D world slot, a colour is `Room.color`, and a reorder is `Room.listOrder`.
+ * Only room-store actions are used, and none writes `roomIndex`: that is the
+ * room's own colour slot. A colour is `Room.color`, a reorder `Room.listOrder`.
  */
 import { useRoomStore } from '@/stores/roomStore';
 import { useSessionStore } from '@/stores/sessionStore';

@@ -1,4 +1,4 @@
-/** The office's shared materials: one of each for the whole view, never one per robot or per thing. */
+/** The office's shared materials: one of each for the whole app, never one per robot or per thing. */
 import * as THREE from 'three';
 
 export const solidMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -25,3 +25,10 @@ export function createTintMaterial(): THREE.MeshLambertMaterial {
 export const tintMaterial = createTintMaterial();
 /** Eyes and screens: flat colour per robot, not dimmed by the light. */
 export const moodMaterial = new THREE.MeshBasicMaterial({ toneMapped: false });
+
+const SHARED = [solidMaterial, litMaterial, poolMaterial, shadeMaterial, tintMaterial, moodMaterial];
+/** Lets go of the graphics card's copies when an office closes; without it each closed office's renderer stays in memory.
+ *  The materials stay usable: an office still open makes its copies again in its next frame. */
+export function releaseMaterials(): void {
+  for (const material of SHARED) material.dispose();
+}

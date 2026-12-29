@@ -177,6 +177,17 @@ describe('CallFocusPanel', () => {
     expect(behind).not.toHaveBeenCalled();
   });
 
+  it('leaves Escape to something open in its 3D view that closes itself (the style menu, a robot\'s card)', () => {
+    setup();
+    const menu = document.body.appendChild(document.createElement('div'));
+    menu.setAttribute('data-own-escape', '');
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(useUiStore.getState().callFocusOpen).toBe(true);
+    menu.remove();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(useUiStore.getState().callFocusOpen).toBe(false);
+  });
+
   it('arrow keys move between entries', () => {
     setup();
     const first = screen.getByRole('button', { name: /^live, .*Live call$/ });

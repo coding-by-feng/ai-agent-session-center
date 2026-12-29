@@ -25,7 +25,6 @@ vi.mock('@/components/terminal/TerminalContainer', () => ({
 vi.mock('@/components/ui/ResizablePanel', () => ({
   default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
-vi.mock('@/lib/robot3DModels', () => ({ getModelLabel: (t: string) => t }));
 vi.mock('./DetailTabs', () => ({
   default: ({ terminalContent }: Record<string, React.ReactNode>) => <div>{terminalContent}</div>,
 }));

@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   resolveFrameloop,
-  needsFramePump,
   UNFOCUSED_FPS,
   UNFOCUSED_FRAME_MS,
 } from './sceneFrameloop';
@@ -21,13 +20,10 @@ describe('resolveFrameloop', () => {
   it('drops to demand when visible but unfocused', () => {
     expect(resolveFrameloop(true, false)).toBe('demand');
   });
-});
 
-describe('needsFramePump', () => {
-  it('is true only in the demand state', () => {
-    expect(needsFramePump(true, false)).toBe(true);
-    expect(needsFramePump(true, true)).toBe(false);
-    expect(needsFramePump(false, false)).toBe(false);
+  it('stops behind an open session, which covers the whole page', () => {
+    expect(resolveFrameloop(true, true, true)).toBe('never');
+    expect(resolveFrameloop(true, false, true)).toBe('never');
   });
 });
 

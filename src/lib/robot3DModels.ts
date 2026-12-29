@@ -1,7 +1,6 @@
 /**
- * Robot 3D model variant definitions.
- * Each variant shares the same skeletal structure (head, torso, arms, legs)
- * but with different proportions, shapes, and visual characteristics.
+ * The shapes of the robot models other than the logo's robot: a head, a torso and two arms each. The 3D office
+ * (components/3d/office/robotParts.ts) rounds and paints them and sits them at a desk.
  */
 import * as THREE from 'three';
 
@@ -9,53 +8,34 @@ import * as THREE from 'three';
 // Types
 // ---------------------------------------------------------------------------
 
-// Model identity + display strings live in a Three-free module so 2D consumers
-// (Settings ▸ Theme) can read them without pulling in Three.js. Re-exported so
-// 3D code keeps a single import site.
-export type { RobotModelType } from './robotModelMeta';
-export { ROBOT_MODEL_TYPES, getModelLabel, getModelDescription } from './robotModelMeta';
 import type { RobotModelType } from './robotModelMeta';
 
-export interface PartOverride {
+interface ModelPart {
   geometry?: THREE.BufferGeometry;
   position?: [number, number, number];
-  scale?: [number, number, number];
   visible?: boolean;
 }
 
-export interface ModelDef {
-  type: RobotModelType;
-  head: PartOverride;
-  torso: PartOverride;
-  armL: PartOverride;
-  armR: PartOverride;
-  legL: PartOverride;
-  legR: PartOverride;
-  /** Whether this model hovers (no ground contact) */
-  hovers: boolean;
-  /** Base Y offset for the whole model */
-  baseY: number;
+export interface RobotShapes {
+  head: ModelPart;
+  torso: ModelPart;
+  armL: ModelPart;
+  armR: ModelPart;
 }
 
 // ---------------------------------------------------------------------------
 // Model Definitions
 // ---------------------------------------------------------------------------
 
-const modelDefs: Record<RobotModelType, ModelDef> = {
+const modelDefs: Record<RobotModelType, RobotShapes> = {
   robot: {
-    type: 'robot',
     head: {},
     torso: {},
     armL: {},
     armR: {},
-    legL: { visible: false },
-    legR: { visible: false },
-    hovers: true,
-    baseY: 0.2,
   },
 
   mech: {
-    type: 'mech',
     head: {
       geometry: new THREE.BoxGeometry(0.34, 0.2, 0.3),
       position: [0, 1.36, 0],
@@ -72,14 +52,9 @@ const modelDefs: Record<RobotModelType, ModelDef> = {
       geometry: new THREE.BoxGeometry(0.11, 0.3, 0.11),
       position: [0.27, 1.07, 0],
     },
-    legL: { visible: false },
-    legR: { visible: false },
-    hovers: true,
-    baseY: 0.2,
   },
 
   drone: {
-    type: 'drone',
     head: {
       geometry: new THREE.SphereGeometry(0.14, 8, 8),
       position: [0, 1.2, 0],
@@ -96,14 +71,9 @@ const modelDefs: Record<RobotModelType, ModelDef> = {
       geometry: new THREE.BoxGeometry(0.22, 0.04, 0.06),
       position: [0.25, 0.95, 0],
     },
-    legL: { visible: false },
-    legR: { visible: false },
-    hovers: true,
-    baseY: 0.3,
   },
 
   spider: {
-    type: 'spider',
     head: {
       geometry: new THREE.SphereGeometry(0.12, 8, 8),
       position: [0, 0.85, 0.1],
@@ -115,21 +85,14 @@ const modelDefs: Record<RobotModelType, ModelDef> = {
     armL: {
       geometry: new THREE.BoxGeometry(0.06, 0.22, 0.06),
       position: [-0.2, 0.65, -0.12],
-      scale: [1, 1, 1],
     },
     armR: {
       geometry: new THREE.BoxGeometry(0.06, 0.22, 0.06),
       position: [0.2, 0.65, -0.12],
-      scale: [1, 1, 1],
     },
-    legL: { visible: false },
-    legR: { visible: false },
-    hovers: true,
-    baseY: 0.05,
   },
 
   orb: {
-    type: 'orb',
     head: {
       geometry: new THREE.SphereGeometry(0.1, 8, 8),
       position: [0, 1.28, 0],
@@ -146,14 +109,9 @@ const modelDefs: Record<RobotModelType, ModelDef> = {
       geometry: new THREE.BoxGeometry(0.06, 0.18, 0.06),
       position: [0.24, 0.92, 0],
     },
-    legL: { visible: false },
-    legR: { visible: false },
-    hovers: true,
-    baseY: 0.2,
   },
 
   tank: {
-    type: 'tank',
     head: {
       geometry: new THREE.BoxGeometry(0.24, 0.18, 0.22),
       position: [0, 1.24, 0],
@@ -167,10 +125,6 @@ const modelDefs: Record<RobotModelType, ModelDef> = {
       geometry: new THREE.BoxGeometry(0.14, 0.34, 0.14),
       position: [0.3, 0.87, 0],
     },
-    legL: { visible: false },
-    legR: { visible: false },
-    hovers: true,
-    baseY: 0.15,
   },
 };
 
@@ -178,6 +132,6 @@ const modelDefs: Record<RobotModelType, ModelDef> = {
 // Public API
 // ---------------------------------------------------------------------------
 
-export function getModelDef(type: RobotModelType): ModelDef {
+export function getModelDef(type: RobotModelType): RobotShapes {
   return modelDefs[type] ?? modelDefs.robot;
 }

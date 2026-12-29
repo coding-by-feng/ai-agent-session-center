@@ -41,7 +41,7 @@ describe('roomTree', () => {
     expect([...subtreeSessionIds(rooms, 'nope')]).toEqual([]);
   });
 
-  it('a sub-room stands in its parent’s 3D slot, never its own roomIndex', () => {
+  it('a sub-room stands in its parent’s colour slot, never its own roomIndex', () => {
     expect(slotRoomOf(rooms, rooms[1])?.id).toBe('a');
     expect(slotRoomOf(rooms, rooms[0])?.id).toBe('a');
     expect(slotRoomOf(rooms, { id: 'o', sessionIds: [], parentId: 'gone' })?.id).toBe('o');
@@ -129,7 +129,7 @@ describe('deep trees', () => {
     expect(depthOf(deep, deep[3])).toBe(3);
     expect(depthOf(deep, deep[0])).toBe(0);
   });
-  it('every level stands in the top room’s 3D slot', () => {
+  it('every level stands in the top room’s colour slot', () => {
     expect(slotRoomOf(deep, deep[3]).id).toBe('a');
   });
   it('tree order walks depth first', () => {

@@ -1,5 +1,5 @@
 // roomOrder.test.ts — AASC-55: a reorder from a device that sees only some rooms lands in the whole list,
-// writes listOrder only, and never moves a room's 3D slot (roomIndex).
+// writes listOrder only, and never moves a room's colour slot (roomIndex).
 import { describe, it, expect } from 'vitest';
 import type { Room } from '@/types';
 import { listOrdersAfterReorder, mergeRoomOrder, roomsInListOrder, stepRoom } from './roomOrder';
@@ -8,7 +8,7 @@ const room = (id: string, over: Partial<Room> = {}): Room =>
   ({ id, name: id, sessionIds: [], collapsed: false, createdAt: 0, ...over });
 
 describe('roomsInListOrder', () => {
-  it('ranks by listOrder, then the 3D slot, then array order; never changes its input', () => {
+  it('ranks by listOrder, then the colour slot, then array order; never changes its input', () => {
     const rooms = [room('c'), room('b', { roomIndex: 1 }), room('a', { listOrder: 0, roomIndex: 9 }), room('d')];
     const before = JSON.stringify(rooms);
     expect(roomsInListOrder(rooms).map((r) => r.id)).toEqual(['a', 'b', 'c', 'd']);

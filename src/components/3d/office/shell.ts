@@ -13,7 +13,6 @@ const DOOR = 1.05;
 const FLOOR_REPEAT = 4.14;
 /** The podium's middle, from the court's. */
 export const PODIUM = -0.75;
-export const PODIUM_TOP = 0.2;
 
 const SIDES: readonly Side[] = ['n', 'e', 's', 'w'];
 

@@ -30,6 +30,8 @@ export interface OfficePerson {
   bubble: Bubble | null;
   isCentral: boolean;
   startedAt: number;
+  /** The id it had until now: the same session, so it keeps its desk. */
+  replaces?: string;
 }
 /** Either plain text (a command, a prompt) or a translated line with the file it is about. */
 export interface Bubble { text?: string; key?: BubbleKey; name?: string }
@@ -91,6 +93,7 @@ export function officePeople(sessions: ReadonlyMap<string, Session>, sharedModel
     bubble: bubbleFor(s),
     isCentral: s.central?.kind === 'global',
     startedAt: s.startedAt,
+    ...(s.replacesId ? { replaces: s.replacesId } : {}),
   }));
 }
 

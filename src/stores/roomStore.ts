@@ -18,7 +18,7 @@ function loadFromLocalStorage(): Room[] {
   return [];
 }
 
-/** Rooms that became top-level with no 3D slot (a sub-room made as one, then promoted) take the next free slots, as
+/** Rooms that became top-level with no colour slot (a sub-room made as one, then promoted) take the next free slots, as
  *  `createRoom` gives one; every other room is returned as it was. */
 function withSlotsForTopLevel(rooms: Room[], promoted: ReadonlySet<string>): Room[] {
   const used = new Set(rooms.map((r) => r.roomIndex).filter((ri) => ri != null));
@@ -42,7 +42,7 @@ function saveToLocalStorage(rooms: Room[]) {
 interface RoomState {
   rooms: Room[];
 
-  /** With `parentId`, a sub-room of that top-level room (src/lib/roomTree.ts): no 3D slot of its own. */
+  /** With `parentId`, a sub-room of that top-level room (src/lib/roomTree.ts): no colour slot of its own. */
   createRoom: (name: string, parentId?: string) => string;
   renameRoom: (roomId: string, name: string) => void;
   /** Deleting a room moves its sub-rooms up one level (to top level for a top-level room); their sessions stay. */
@@ -54,9 +54,8 @@ interface RoomState {
   removeSession: (roomId: string, sessionId: string) => void;
   moveSession: (sessionId: string, fromRoomId: string, toRoomId: string) => void;
   toggleCollapse: (roomId: string) => void;
-  setRoomIndex: (roomId: string, roomIndex: number | undefined) => void;
   /** List-view display order only — see `Room.listOrder`. Never touches
-   *  `roomIndex`, so this can never move a room in the 3D scene. */
+   *  `roomIndex`, so this never changes a room's colour. */
   setListOrder: (roomId: string, listOrder: number | undefined) => void;
   /** Many rooms' list order in one write (a reorder, AASC-55); rooms not in
    *  `orders` keep theirs. Like `setListOrder`, never touches `roomIndex`. */
@@ -95,7 +94,7 @@ export const useRoomStore = create<RoomState>((set, get) => ({
   createRoom: (name, parentId) => {
     const id = `room-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const currentRooms = get().rooms;
-    // A sub-room stands in its top room's 3D room, so it takes no slot. Any room can be the parent (Dec 17 2026); one
+    // A sub-room takes its top room's colour, so it needs no slot. Any room can be the parent (Dec 17 2026); one
     // that is gone makes a top-level room instead.
     const parent = parentId === undefined ? undefined : currentRooms.find((r) => r.id === parentId);
     let room: Room;
@@ -140,7 +139,7 @@ export const useRoomStore = create<RoomState>((set, get) => ({
       if (parentId === null) delete next.parentId;
       return next;
     });
-    // Out of its parent, a room made as a sub-room needs a 3D slot of its own; nesting never touches one.
+    // Out of its parent, a room made as a sub-room needs a colour slot of its own; nesting never touches one.
     const rooms = parentId === null ? withSlotsForTopLevel(nested, new Set([roomId])) : nested;
     saveToLocalStorage(rooms);
     set({ rooms });
@@ -189,15 +188,6 @@ export const useRoomStore = create<RoomState>((set, get) => ({
     set((state) => {
       const rooms = state.rooms.map((r) =>
         r.id === roomId ? { ...r, collapsed: !r.collapsed } : r,
-      );
-      saveToLocalStorage(rooms);
-      return { rooms };
-    }),
-
-  setRoomIndex: (roomId, roomIndex) =>
-    set((state) => {
-      const rooms = state.rooms.map((r) =>
-        r.id === roomId ? { ...r, roomIndex } : r,
       );
       saveToLocalStorage(rooms);
       return { rooms };
