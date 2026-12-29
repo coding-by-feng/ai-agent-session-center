@@ -72,6 +72,9 @@ export const en = {
   // AI popups
   'popup.startsFresh': 'Opens a new {agent} session, without this conversation.',
 
+  // Starting a session
+  'startMode.approvesItself': 'Approves by itself. Needs Full control',
+
   // Phone app frame and More → Settings
   'phone.tab.sessions': 'Sessions',
   'phone.tab.inbox': 'Inbox',

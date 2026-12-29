@@ -62,6 +62,8 @@ const zhCN = {
 
   'popup.startsFresh': '会打开一个新的 {agent} 会话，不带当前对话。',
 
+  'startMode.approvesItself': '自行批准操作，需要完全控制权限',
+
   'phone.tab.sessions': '会话',
   'phone.tab.inbox': '收件箱',
   'phone.tab.queue': '队列',
