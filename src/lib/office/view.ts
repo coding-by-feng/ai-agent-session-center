@@ -18,6 +18,8 @@ const MIN_ZOOM = 14;
 const MAX_ZOOM = 260;
 /** Names show from this many pixels per unit: closer than a whole office of nine desks on a laptop. */
 export const NAMES_ZOOM = 112;
+/** What everyone is doing shows from here: any further out the bubbles would cover the names of the row behind. */
+export const BUBBLES_ZOOM = 172;
 
 export const clampZoom = (zoom: number): number => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
 /** Quarter turns are counted without wrapping, so the camera always turns the way that was asked. */

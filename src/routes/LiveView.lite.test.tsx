@@ -6,7 +6,7 @@ vi.mock('@/lib/edition', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/edition')>()),
   IS_LITE: true,
 }));
-vi.mock('@/components/3d/CyberdromeScene', () => ({ default: () => <div data-testid="scene" /> }));
+vi.mock('@/components/3d/office/OfficeScene', () => ({ default: () => <div data-testid="scene" /> }));
 vi.mock('@/hooks/useKnownProjects', () => ({ useKnownProjects: () => [] }));
 
 import LiveView from './LiveView';

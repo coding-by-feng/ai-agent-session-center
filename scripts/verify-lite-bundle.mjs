@@ -7,7 +7,7 @@
 import { readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const LITE_DROPPED = ['CyberdromeScene', 'AgendaView', 'PromptsView', 'QueueView', 'ReviewView'];
+const LITE_DROPPED = ['OfficeScene', 'AgendaView', 'PromptsView', 'QueueView', 'ReviewView'];
 // ResourcesView: Lite's own window has no RESOURCES, but a paired phone's Manage resources is that page (Dec 24 2026).
 const LITE_KEPT = ['ResourcesView', 'HistoryView', 'PhoneAppFrame', 'ProjectTab', 'AiPopupHistory', 'PopoutTerminalView'];
 // Lite Plus (docs/plans/lite-plus.md) is Lite with the REVIEW tab: ReviewView moves from dropped to kept.

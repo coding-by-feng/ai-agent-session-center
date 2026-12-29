@@ -29,7 +29,7 @@ describe('verify-lite-bundle', () => {
     expect(result.status, result.stderr).toBe(0);
   });
 
-  it.each(['CyberdromeScene-b.js', 'AgendaView-b.js', 'PromptsView-b.js', 'QueueView-b.js', 'ReviewView-b.js'])(
+  it.each(['OfficeScene-b.js', 'AgendaView-b.js', 'PromptsView-b.js', 'QueueView-b.js', 'ReviewView-b.js'])(
     'fails on %s, which Lite should have dropped',
     (chunk) => {
       const result = check([...KEEP, chunk]);
@@ -57,7 +57,7 @@ describe('verify-lite-bundle', () => {
       expect(result.stderr).toContain('ReviewView');
     });
 
-    it.each(['CyberdromeScene-b.js', 'AgendaView-b.js', 'PromptsView-b.js', 'QueueView-b.js'])(
+    it.each(['OfficeScene-b.js', 'AgendaView-b.js', 'PromptsView-b.js', 'QueueView-b.js'])(
       'still fails on %s, which Lite Plus drops like Lite',
       (chunk) => {
         const result = check([...KEEP, 'ReviewView-a.js', chunk], 'liteplus');

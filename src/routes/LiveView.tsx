@@ -1,5 +1,5 @@
 /**
- * LiveView — Main dashboard view showing active sessions in 3D Cyberdrome.
+ * LiveView — Main dashboard view showing the active sessions as a 3D office.
  * When 3D is disabled, shows a flat view instead to save CPU/GPU: on desktop
  * a board of session cards (or a "no sessions yet" card). On desktop the LIVE
  * tab and the board's cards open the session panel (lib/liveSession.ts), whose
@@ -19,12 +19,13 @@ import LiveBoard from '@/components/live/LiveBoard';
 import LiveEmptyState from '@/components/live/LiveEmptyState';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useWsStore } from '@/stores/wsStore';
-import { useLiveFlatState, useSceneEmptyState } from '@/hooks/useLiveBoard';
+import { useLiveFlatState } from '@/hooks/useLiveBoard';
+import { useT } from '@/stores/languageStore';
 import { boardSessions } from '@/lib/liveBoard';
 import styles from '@/styles/modules/LiveView.module.css';
 
 // @__PURE__: the Lite build never renders it, and only then can Rollup drop the chunk (and Three.js).
-const CyberdromeScene = /* @__PURE__ */ lazy(() => import('@/components/3d/CyberdromeScene'));
+const OfficeScene = /* @__PURE__ */ lazy(() => import('@/components/3d/office/OfficeScene'));
 // "<CLI> isn't logged in on <host> · Log in" (Oct 29 2026): lazy, so the entry chunk doesn't carry it.
 const CliLoginStrip = lazy(() => import('@/components/live/CliLoginStrip'));
 
@@ -127,17 +128,18 @@ function DesktopFlatContent({ sessions }: { sessions: ReadonlyMap<string, Sessio
   return <LoadingNote />;
 }
 
-/** With the 3D scene on and no robot in it, the "no sessions" card over the
- *  empty scene, under the flat page's rules (first snapshot in, no restore
- *  pending, desktop only). The scene draws only sessions the dashboard launched,
- *  so it counts those, and tells the card how many others are listed. With no
- *  session there is no session panel, and the card is the only way to start
- *  one; sessions started elsewhere have no robot to click. Inside the scene's
- *  error boundary, so a crashed scene shows its own error instead. */
+/** With the 3D scene on and nobody in the office, the "no sessions" card over
+ *  it, under the flat page's rules (first snapshot in, no restore pending). Every
+ *  listed session has a desk, so both views are empty at the same moment. With no
+ *  session there is no session panel, and the card is the only way to start one.
+ *  Inside the scene's error boundary, so a crashed scene shows its own error. */
 function SceneEmptyCard() {
-  const { state, outside } = useSceneEmptyState();
-  if (state !== 'empty') return null;
-  return <LiveEmptyState overScene outsideCount={outside} />;
+  return useLiveFlatState() === 'empty' ? <LiveEmptyState overScene /> : null;
+}
+
+function SceneLoading() {
+  const t = useT();
+  return <p className={styles.sceneLoading} role="status">{t('office.loading')}</p>;
 }
 
 /**
@@ -179,22 +181,8 @@ export default function LiveView() {
   return (
     <div style={{ position: 'absolute', inset: 0 }}>
       <SceneErrorBoundary>
-        <Suspense fallback={
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            height: '100%',
-            background: 'var(--bg-primary)',
-            color: 'var(--accent-cyan)',
-            fontFamily: "'JetBrains Mono', monospace",
-            fontSize: 12,
-            letterSpacing: 2,
-          }}>
-            INITIALIZING CYBERDROME...
-          </div>
-        }>
-          <CyberdromeScene />
+        <Suspense fallback={<SceneLoading />}>
+          <OfficeScene />
         </Suspense>
         <SceneEmptyCard />
       </SceneErrorBoundary>

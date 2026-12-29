@@ -94,28 +94,18 @@ describe('LiveEmptyState', () => {
   });
 });
 
-// Over the 3D scene the card shows while the office has no robot. A robot is
-// drawn only for a session the dashboard launched, so a claude started in a
-// terminal elsewhere is listed but never appears here: the card must not
-// promise that it will, and must say where such sessions are.
+// Over the 3D scene the card shows while the office has no desk. Every listed
+// session gets one, a claude started in a terminal elsewhere too (Dec 29 2026).
 describe('LiveEmptyState over the 3D scene', () => {
   beforeEach(() => useSettingsStore.setState({ scene3dEnabled: true } as never));
 
-  it('names the office and offers the two ways to put a session in it', () => {
+  it('names the office and offers every way to put a session in it', () => {
     render(<LiveEmptyState overScene />);
     expect(screen.getByRole('heading', { name: /No sessions in the 3D office yet/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '+ NEW' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'DIRS' })).toBeInTheDocument();
-    expect(screen.queryByText(/any terminal/i)).toBeNull();
-    expect(screen.queryByText(/outside the dashboard/i)).toBeNull();
+    expect(screen.getByText(/any terminal/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Turn on 3D/i })).toBeNull();
-  });
-
-  it('says how many sessions run outside the dashboard and how to open one', () => {
-    const { rerender } = render(<LiveEmptyState overScene outsideCount={1} />);
-    expect(screen.getByText(/1 session is running outside the dashboard/i)).toHaveTextContent(/press LIVE to open one/i);
-    rerender(<LiveEmptyState overScene outsideCount={3} />);
-    expect(screen.getByText(/3 sessions are running outside the dashboard/i)).toBeInTheDocument();
   });
 });
 

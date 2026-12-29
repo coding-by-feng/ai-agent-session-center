@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { agentKindInfo } from '@/lib/agentKinds';
 import type { OfficeLayout } from '@/lib/office/layout';
 import type { Bubble, OfficePerson } from '@/lib/office/people';
-import { NAMES_ZOOM, project } from '@/lib/office/view';
+import { BUBBLES_ZOOM, NAMES_ZOOM, project } from '@/lib/office/view';
 import { useT } from '@/stores/languageStore';
 import styles from '@/styles/modules/OfficeScene.module.css';
 import type { CrewMember } from './crew';
@@ -25,14 +25,17 @@ export default function OfficeLabels({ members, layout, stage, hover, selected }
   const t = useT();
   const root = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
+  const [close, setClose] = useState(false);
   const room = hover.roomId ? layout.rooms.find((r) => r.id === hover.roomId) : undefined;
-  const shown = members.filter(({ person }) => near || person.id === hover.sessionId || person.id === selected);
+  const picked = (id: string) => id === hover.sessionId || id === selected;
+  const shown = members.filter(({ person }) => near || picked(person.id));
   const say = (b: Bubble) => b.text ?? (b.key ? t(b.key, { name: b.name ?? '' }) : '');
 
   useEffect(() => {
     const place = () => {
       const { view, size, spots } = stage;
       setNear(view.zoom >= NAMES_ZOOM);
+      setClose(view.zoom >= BUBBLES_ZOOM);
       for (const el of root.current?.children ?? []) {
         if (!(el instanceof HTMLElement)) continue;
         const { session, x: rx, z: rz } = el.dataset;
@@ -58,7 +61,7 @@ export default function OfficeLabels({ members, layout, stage, hover, selected }
             <span className={styles.nameText}>{person.title}</span>
           </span>
         </div>,
-        ...(person.bubble && person.kind === 'working' && leftAt === null
+        ...(person.bubble && person.kind === 'working' && leftAt === null && (close || picked(person.id))
           ? [<div key={`${person.id}-bubble`} className={styles.label} data-session={person.id} data-part="bubble"><span className={styles.bubble}>{say(person.bubble)}</span></div>]
           : []),
       ])}

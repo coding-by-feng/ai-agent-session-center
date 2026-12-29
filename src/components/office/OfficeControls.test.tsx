@@ -1,0 +1,39 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import type { OfficeKind, OfficePerson } from '@/lib/office/people';
+import { useOfficeViewStore } from '@/stores/officeViewStore';
+import { OfficeCounts, OfficeMapButtons } from './OfficeControls';
+
+const person = (id: string, kind: OfficeKind) => ({ id, kind, title: id }) as OfficePerson;
+const send = vi.fn();
+beforeEach(() => { send.mockClear(); useOfficeViewStore.setState({ send }); });
+
+describe('OfficeCounts', () => {
+  const people = [person('a', 'working'), person('b', 'allow'), person('c', 'working'), person('d', 'idle')];
+  it('counts each state someone is in, and nothing for the rest', () => {
+    render(<OfficeCounts people={people} hidden={0} />);
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['2Working', '1Allow?']);
+    expect(screen.queryByText(/not shown/)).toBeNull();
+  });
+  it('goes to the next session of that state, round and round', () => {
+    render(<OfficeCounts people={people} hidden={0} />);
+    const working = screen.getByRole('button', { name: '2 Working. Go to the next one' });
+    [1, 2, 3].forEach(() => fireEvent.click(working));
+    expect(send.mock.calls.map(([c]) => c.sessionId)).toEqual(['a', 'c', 'a']);
+  });
+  it('says how many sessions have no desk past the limit', () => {
+    render(<OfficeCounts people={people} hidden={7} />);
+    expect(screen.getByText('7 more not shown')).toBeInTheDocument();
+  });
+});
+
+describe('OfficeMapButtons', () => {
+  it('zooms, turns by quarters, goes home and opens the style menu', () => {
+    const onStyle = vi.fn();
+    render(<OfficeMapButtons styleOpen={false} onStyle={onStyle} />);
+    for (const name of ['Zoom in', 'Turn left', 'Turn right', 'Whole office', 'Office style']) fireEvent.click(screen.getByRole('button', { name }));
+    expect(send.mock.calls.map(([c]) => c)).toEqual([{ type: 'zoom', factor: 1.35 }, { type: 'turn', by: 1 }, { type: 'turn', by: -1 }, { type: 'home' }]);
+    expect(onStyle).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: 'Office style' })).toHaveAttribute('aria-expanded', 'false');
+  });
+});

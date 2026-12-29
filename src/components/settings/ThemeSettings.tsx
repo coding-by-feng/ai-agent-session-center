@@ -2,9 +2,26 @@ import ThemePreview from '@/components/ui/ThemePreview';
 import { useSettingsStore, THEMES, type ThemeName } from '@/stores/settingsStore';
 import { ROBOT_MODEL_TYPES, getModelLabel, getModelDescription, type RobotModelType } from '@/lib/robotModelMeta';
 import { IS_LITE } from '@/lib/edition';
+import { isNativeMobileApp } from '@/lib/platform';
+import { useT } from '@/stores/languageStore';
+import OfficeStylePicker from '@/components/office/OfficeStylePicker';
 import styles from '@/styles/modules/Settings.module.css';
 
+/** The 3D office's look: the same menu as in the 3D view. Lite and the phone app never show 3D, so not there. */
+function OfficeStyleSection() {
+  const t = useT();
+  if (IS_LITE || isNativeMobileApp()) return null;
+  return (
+    <div className={styles.section}>
+      <h4 id="office-style-title">{t('office.title')}</h4>
+      <p className={styles.officeHint}>{t('office.hint')}</p>
+      <OfficeStylePicker titleId="office-style-title" />
+    </div>
+  );
+}
+
 export default function ThemeSettings() {
+  const tr = useT();
   const themeName = useSettingsStore((s) => s.themeName);
   const fontSize = useSettingsStore((s) => s.fontSize);
   const scanlineEnabled = useSettingsStore((s) => s.scanlineEnabled);
@@ -41,11 +58,13 @@ export default function ThemeSettings() {
         </div>
       </div>
 
+      <OfficeStyleSection />
+
       {/* Character Model Picker (Lite has no 3D scene to show it in) */}
       {!IS_LITE && <div className={styles.section}>
         <h4>3D Character Model</h4>
         <p style={{ fontSize: '10px', color: 'var(--text-secondary)', marginBottom: '8px' }}>
-          Choose the robot model shown in the Cyberdrome
+          {tr('office.model.hint')}
         </p>
         <div style={{
           display: 'grid',

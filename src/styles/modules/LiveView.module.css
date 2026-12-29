@@ -38,3 +38,14 @@
   font-size: 12px;
   letter-spacing: 1px;
 }
+
+/* While the 3D office's code loads. */
+.sceneLoading {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  margin: 0;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 14px;
+}

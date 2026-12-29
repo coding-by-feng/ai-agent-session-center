@@ -103,17 +103,11 @@ function NotSharedCard({ titleId, hiddenCount }: { titleId: string; hiddenCount:
 }
 
 interface LiveEmptyStateProps {
-  /** Over the 3D scene, shown while it has no robot: the empty area lets the
-   *  pointer through, and the copy is about the office. A robot is drawn only
-   *  for a session the dashboard launched, so the "run claude in any terminal"
-   *  step (which never gets one) is left out. */
+  /** Over the 3D office while nobody is in it: the empty area lets the pointer through, and the copy is about the office. */
   overScene?: boolean;
-  /** Over the scene: listed sessions the office does not show (started outside
-   *  the dashboard). The LIVE tab opens them. */
-  outsideCount?: number;
 }
 
-export default function LiveEmptyState({ overScene = false, outsideCount = 0 }: LiveEmptyStateProps) {
+export default function LiveEmptyState({ overScene = false }: LiveEmptyStateProps) {
   const titleId = useId();
   const hiddenCount = useWsStore((s) => s.hiddenCount);
   // Presence unknown (no devices yet) reads as "unknown", not as remote.
@@ -134,7 +128,7 @@ export default function LiveEmptyState({ overScene = false, outsideCount = 0 }: 
         {overScene ? (
           <>
             <h2 id={titleId} className={styles.title}>No sessions in the 3D office yet</h2>
-            <p className={styles.lead}>Every Claude Code or Codex session you start here gets a robot in this office.</p>
+            <p className={styles.lead}>Every Claude Code or Codex session gets a desk in this office.</p>
           </>
         ) : (
           <>
@@ -145,22 +139,13 @@ export default function LiveEmptyState({ overScene = false, outsideCount = 0 }: 
 
         <ol className={styles.steps}>
           <LaunchSteps />
-          {!overScene && (
-            <li className={styles.step}>
-              <span className={styles.num} aria-hidden="true">3</span>
-              <span className={`${styles.desc} ${styles.descWide}`}>
-                Or run <code className={styles.code}>claude</code> in any terminal. It shows up here by itself.
-              </span>
-            </li>
-          )}
+          <li className={styles.step}>
+            <span className={styles.num} aria-hidden="true">3</span>
+            <span className={`${styles.desc} ${styles.descWide}`}>
+              Or run <code className={styles.code}>claude</code> in any terminal. It shows up here by itself.
+            </span>
+          </li>
         </ol>
-
-        {overScene && outsideCount > 0 && (
-          <p className={styles.lead}>
-            {outsideCount === 1 ? '1 session is' : `${outsideCount} sessions are`} running outside the
-            dashboard and get no robot here. Press LIVE to open one.
-          </p>
-        )}
 
         <ThreeDFooter />
       </section>

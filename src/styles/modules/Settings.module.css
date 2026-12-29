@@ -345,3 +345,10 @@ section[data-settings-tab] + section[data-settings-tab] { margin-top: 16px; padd
 .accountInput:hover { border-color: var(--text-secondary); }
 .accountInput:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 0; }
 .accountCode { font-family: var(--font-mono); font-size: 14px; letter-spacing: 1px; color: var(--text-primary); user-select: all; }
+
+/* The 3D office's style menu (OfficeStylePicker). */
+.officeHint {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--readable-secondary, var(--text-secondary));
+}

@@ -1,7 +1,6 @@
 /**
- * CallFocus3D — the focus panel's 3D view (Dec 24 2026, voice-ui-spec Part 5): the existing CyberdromeScene, lazy, with
- * only the panel's sessions (`onlySessionIds`) and the camera flown to the live call's robot (`frameOn`). Their name
- * chips are the scene's own. The focus panel replaces the main area, so LIVE's scene is unmounted and this is the only
+ * CallFocus3D — the focus panel's 3D view (Dec 24 2026, voice-ui-spec Part 5): the 3D office (OfficeScene), lazy, with
+ * only the panel's sessions (`onlySessionIds`) and the camera moved to the live call's robot (`frameOn`). The focus panel replaces the main area, so LIVE's scene is unmounted and this is the only
  * scene. Clicking a robot: a call becomes the live one; any other session opens (the scene selects it).
  *
  * Whether 3D can show at all (`scene3dAvailable`): the 3D setting is on and the page can make a WebGL context.
@@ -13,7 +12,7 @@ import { useUiStore } from '@/stores/uiStore';
 import styles from '@/styles/modules/CallFocus.module.css';
 
 // @__PURE__: the Lite build never renders the focus panel, so Rollup can drop the chunk (and Three.js) there.
-const CyberdromeScene = /* @__PURE__ */ lazy(() => import('@/components/3d/CyberdromeScene'));
+const OfficeScene = /* @__PURE__ */ lazy(() => import('@/components/3d/office/OfficeScene'));
 
 /** A crash in the scene falls back to the 2D view rather than a blank panel. */
 class SceneFallback extends Component<{ children: ReactNode; onFail: () => void }, { failed: boolean }> {
@@ -59,7 +58,7 @@ export default function CallFocus3D({ groups }: { groups: FocusGroups }) {
     <div className={styles.scene}>
       <SceneFallback onFail={() => useUiStore.getState().setCallFocusView('2d')}>
         <Suspense fallback={<p className={styles.sceneLoading}>Loading 3D…</p>}>
-          <CyberdromeScene onlySessionIds={onlySessionIds} frameOn={frameOn} />
+          <OfficeScene onlySessionIds={onlySessionIds} frameOn={frameOn} />
         </Suspense>
       </SceneFallback>
     </div>

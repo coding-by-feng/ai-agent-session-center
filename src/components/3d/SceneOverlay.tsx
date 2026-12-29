@@ -1,5 +1,5 @@
 /**
- * SceneOverlay — 2D HUD overlay on top of the 3D Cyberdrome scene (and the 3D-off
+ * SceneOverlay — 2D HUD overlay on top of the 3D office (and the 3D-off
  * LIVE board): session count, sound and 3D toggles, and room management.
  *
  * All styling is in SceneOverlay.module.css (AASC-11): it used inline styles, so
@@ -10,8 +10,7 @@ import { IS_LITE } from '@/lib/edition';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useRoomStore, type Room } from '@/stores/roomStore';
-import { useCameraStore, DEFAULT_CAMERA_POSITION, DEFAULT_CAMERA_TARGET } from '@/stores/cameraStore';
-import { computeRoomCameraTarget } from '@/lib/roomGrid';
+import { useOfficeViewStore } from '@/stores/officeViewStore';
 import { soundEngine } from '@/lib/soundEngine';
 import { slotRoomOf } from '@/lib/roomTree';
 import styles from '@/styles/modules/SceneOverlay.module.css';
@@ -34,7 +33,7 @@ function RoomPanel() {
   const renameRoom = useRoomStore((s) => s.renameRoom);
   const deleteRoom = useRoomStore((s) => s.deleteRoom);
   const sessions = useSessionStore((s) => s.sessions);
-  const flyTo = useCameraStore((s) => s.flyTo);
+  const send = useOfficeViewStore((s) => s.send);
 
   const [expanded, setExpanded] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -58,14 +57,7 @@ function RoomPanel() {
     setEditName('');
   }, [editingId, editName, renameRoom]);
 
-  const handleFocusRoom = useCallback((roomIndex: number) => {
-    const cam = computeRoomCameraTarget(roomIndex);
-    flyTo(cam.position, cam.lookAt);
-  }, [flyTo]);
-
-  const handleResetView = useCallback(() => {
-    flyTo(DEFAULT_CAMERA_POSITION, DEFAULT_CAMERA_TARGET);
-  }, [flyTo]);
+  const handleResetView = useCallback(() => send({ type: 'home' }), [send]);
 
   // Sort rooms by roomIndex for consistent display
   const sortedRooms = useMemo(
@@ -124,11 +116,8 @@ function RoomPanel() {
                     type="button"
                     className={styles.roomName}
                     aria-label={activeCount > 0 ? `Show room ${room.name} (${countLabel})` : `Show room ${room.name}`}
-                    onClick={() => {
-                      // A sub-room stands in its parent's 3D room (Dec 14 2026).
-                      const slot = slotRoomOf(rooms, room).roomIndex;
-                      if (slot != null) handleFocusRoom(slot);
-                    }}
+                    // A sub-room is a part of its top room's floor (Dec 14 2026).
+                    onClick={() => send({ type: 'room', roomId: slotRoomOf(rooms, room).id })}
                   >
                     <span className={styles.roomLabel}>{room.name}</span>
                     {activeCount > 0 && (

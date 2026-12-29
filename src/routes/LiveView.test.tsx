@@ -8,7 +8,7 @@ import type { Session } from '@/types';
 
 // WebGL is not what these tests are about: the scene is a marker element.
 const { scene } = vi.hoisted(() => ({ scene: { crash: false } }));
-vi.mock('@/components/3d/CyberdromeScene', () => ({
+vi.mock('@/components/3d/office/OfficeScene', () => ({
   default: () => {
     if (scene.crash) throw new Error('WebGL context lost');
     return <div data-testid="scene" />;
@@ -108,9 +108,8 @@ describe('the desktop LIVE page (3D off) before and after sessions exist', () =>
 // With the 3D scene on there was no "no sessions yet" card: the top bar's + NEW
 // and DIRS were the only way to start a session. Those moved into the session
 // panel's strip, which cannot exist without a session, so the card shows over
-// the scene whenever the scene has no robot, under the flat page's loading
-// rules. The scene draws a robot only for a session the dashboard launched
-// (`source: 'ssh'`), so a claude started in iTerm leaves it empty too.
+// the scene whenever the office is empty, under the flat page's loading rules.
+// Every listed session has a desk, one started in iTerm too (Dec 29 2026).
 describe('the desktop LIVE page with the 3D scene on', () => {
   const OFFICE = /No sessions in the 3D office yet/i;
   const robot = (id: string): Session => ({ ...session(id), source: 'ssh' } as Session);
@@ -128,8 +127,8 @@ describe('the desktop LIVE page with the 3D scene on', () => {
     expect(screen.getByRole('heading', { name: OFFICE })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '+ NEW' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'DIRS' })).toBeInTheDocument();
-    // A claude started elsewhere gets no robot, so the card does not promise one.
-    expect(screen.queryByText(/any terminal/i)).toBeNull();
+    // A claude started elsewhere gets a desk as well.
+    expect(screen.getByText(/any terminal/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Turn on 3D/i })).toBeNull();
     expect(await screen.findByTestId('scene')).toBeInTheDocument(); // the scene stays under it
     // Around the card, the pointer reaches the scene (orbit / zoom).
@@ -144,11 +143,11 @@ describe('the desktop LIVE page with the 3D scene on', () => {
     expect(screen.queryByRole('heading', { name: OFFICE })).toBeNull();
   });
 
-  it('with only sessions started outside the dashboard, the office is empty: the card shows and points to LIVE', () => {
+  it('sessions started outside the dashboard have desks too, so there is no card', async () => {
     useSessionStore.setState({ sessions: new Map([['a', outside('a')], ['b', outside('b')]]) });
     render(<LiveView />);
-    expect(screen.getByRole('heading', { name: OFFICE })).toBeInTheDocument();
-    expect(screen.getByText(/2 sessions are running outside the dashboard/i)).toHaveTextContent(/press LIVE/i);
+    expect(await screen.findByTestId('scene')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: OFFICE })).toBeNull();
   });
 
   it('waits for the first snapshot and for a restore decision, like the flat page', () => {

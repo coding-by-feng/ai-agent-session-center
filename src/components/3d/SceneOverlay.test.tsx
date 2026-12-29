@@ -3,7 +3,7 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import SceneOverlay from './SceneOverlay';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useRoomStore } from '@/stores/roomStore';
-import { useCameraStore } from '@/stores/cameraStore';
+import { useOfficeViewStore } from '@/stores/officeViewStore';
 
 vi.mock('@/lib/soundEngine', () => ({ soundEngine: { unlock: vi.fn() } }));
 
@@ -57,16 +57,31 @@ describe('SceneOverlay — the LIVE HUD', () => {
   });
 
   it('a room is a real button that flies the camera there, reachable from the keyboard', () => {
-    const flyTo = vi.fn();
-    useCameraStore.setState({ flyTo } as never);
+    const send = vi.fn();
+    useOfficeViewStore.setState({ send });
     render(<SceneOverlay sessionCount={1} />);
     fireEvent.click(screen.getByRole('button', { name: /Rooms \(1\)/ }));
     const room = screen.getByRole('button', { name: 'Show room AASC' });
     fireEvent.click(room);
-    expect(flyTo).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls).toEqual([[{ type: 'room', roomId: 'r1' }]]);
+    fireEvent.click(screen.getByRole('button', { name: 'Overview' }));
+    expect(send).toHaveBeenLastCalledWith({ type: 'home' });
     const row = room.parentElement as HTMLElement;
     expect(within(row).getByRole('button', { name: 'Rename room AASC' })).toBeInTheDocument();
     expect(within(row).getByRole('button', { name: 'Delete room AASC' })).toBeInTheDocument();
+  });
+
+  it('a sub-room shows the room it stands in', () => {
+    const send = vi.fn();
+    useOfficeViewStore.setState({ send });
+    useRoomStore.setState({ rooms: [
+      { id: 'r1', name: 'AASC', sessionIds: [], collapsed: false, createdAt: 1, roomIndex: 0 },
+      { id: 'r2', name: 'Site', sessionIds: [], collapsed: false, createdAt: 2, roomIndex: 1, parentId: 'r1' },
+    ] });
+    render(<SceneOverlay sessionCount={1} />);
+    fireEvent.click(screen.getByRole('button', { name: /Rooms \(2\)/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show room Site' }));
+    expect(send).toHaveBeenCalledWith({ type: 'room', roomId: 'r1' });
   });
 
   // Dec 5 2026: each room is one line (the count is a number beside the name, its

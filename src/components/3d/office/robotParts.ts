@@ -64,6 +64,8 @@ function logoRobot(): RobotParts {
 
 /** The other models were drawn standing on legs they no longer have: this brings them down to the chair. */
 const DROP = 0.5;
+/** The spider is low-built: it needs less bringing down, or only its antenna clears the desk. */
+const SPIDER_DROP = 0.24;
 const CLAY = '#e4eaf2';
 const SHADE = '#6b7890';
 const DEFAULT_HEAD = new THREE.BoxGeometry(0.28, 0.24, 0.26);
@@ -81,7 +83,8 @@ function shape(b: Builder, geometry: THREE.BufferGeometry, p: V3, color: string,
 
 function modelRobot(type: RobotModelType): RobotParts {
   const def = getModelDef(type);
-  const down = (p: V3): V3 => [p[0], p[1] - DROP, p[2]];
+  const drop = type === 'spider' ? SPIDER_DROP : DROP;
+  const down = (p: V3): V3 => [p[0], p[1] - drop, p[2]];
   const neck = down(def.head.position ?? [0, 1.32, 0]);
   const torso = down(def.torso.position ?? [0, 0.87, 0]);
   const torsoShape = def.torso.geometry ?? DEFAULT_TORSO;
@@ -92,7 +95,9 @@ function modelRobot(type: RobotModelType): RobotParts {
     shape(b, part.geometry ?? DEFAULT_ARM, [0, -0.18, 0], PAINT, true);
   }));
   const box = torsoShape instanceof THREE.BoxGeometry ? torsoShape.parameters : null;
-  const face = 0.13;
+  const headShape = def.head.geometry ?? DEFAULT_HEAD;
+  // The visor sits on the front of the head, whatever its depth.
+  const face = Math.max(0.13, headShape instanceof THREE.BoxGeometry ? headShape.parameters.depth / 2 + 0.008 : 0);
   return {
     body: piece((b) => {
       shape(b, torsoShape, torso, CLAY);
@@ -102,7 +107,7 @@ function modelRobot(type: RobotModelType): RobotParts {
       b.ball(0.036, [torso[0], torso[1] + 0.04, torso[2] + (box ? box.depth / 2 : 0.21)], PAINT, TINT);
     }),
     head: piece((b) => {
-      shape(b, def.head.geometry ?? DEFAULT_HEAD, [0, 0, 0], CLAY);
+      shape(b, headShape, [0, 0, 0], CLAY);
       b.soft([0.24, 0.095, 0.03], 0.012, [0, 0, face - 0.008], FACE);
       b.cyl(0.009, 0.009, 0.14, [0.05, 0.2, 0], SHADE);
       b.ball(0.028, [0.05, 0.28, 0], PAINT, TINT);

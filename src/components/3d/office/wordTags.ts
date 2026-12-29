@@ -14,7 +14,7 @@ const CELL_W = 512;
 const CELL_H = 160;
 const BUBBLE_H = 118;
 /** Height of a tag on screen in pixels, by how close the camera is. */
-const heightAt = (zoom: number) => Math.min(38, Math.max(23, zoom * 0.36));
+const heightAt = (zoom: number) => Math.min(38, Math.max(19, zoom * 0.36));
 
 function drawWords(words: Readonly<Record<TagWord, string>>): THREE.CanvasTexture {
   const texture = paint(CELL_W, CELL_H * TAG_WORDS.length, (g) => TAG_WORDS.forEach((word, i) => {
