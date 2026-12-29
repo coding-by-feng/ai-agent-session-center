@@ -324,8 +324,9 @@ describe('resume an ended session whose shell is still open', () => {
 
     expect(status).toBe(200);
     expect(mocks.createTerminal).not.toHaveBeenCalled();
-    const writes = mocks.writeToTerminal.mock.calls.map(([, data]) => data as string);
-    expect(writes[0]).toBe('\x15');
-    expect(writes[1]).toMatch(new RegExp(`^codex .*resume '${ID}'.*\\r$`));
+    // The line itself goes through the launch hooks since Dec 29 2026 (Codex's --no-daemon), after the clear.
+    expect(mocks.writeToTerminal.mock.calls).toEqual([[terminal, '\x15']]);
+    expect(mocks.writeWhenReady).toHaveBeenCalledWith(terminal, expect.stringMatching(new RegExp(`^codex .*resume '${ID}'.*\\r$`)));
+    expect(mocks.writeToTerminal.mock.invocationCallOrder[0]).toBeLessThan(mocks.writeWhenReady.mock.invocationCallOrder[0]);
   });
 });
