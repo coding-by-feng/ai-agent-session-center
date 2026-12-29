@@ -1,0 +1,195 @@
+/**
+ * OfficeScene: the LIVE page's 3D view, an office with a desk per session, drawn from a fixed angle.
+ *
+ * Every store is read here in the DOM layer; the Canvas gets plain values (React error #185). What sits where comes from
+ * lib/office; this file only joins the pieces and aims the camera.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Canvas } from '@react-three/fiber';
+import * as THREE from 'three';
+import SceneOverlay from '@/components/3d/SceneOverlay';
+import { OfficeCounts, OfficeMapButtons, useStyleMenu } from '@/components/office/OfficeControls';
+import OfficeStylePanel from '@/components/office/OfficeStylePanel';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useWindowActivity } from '@/hooks/useWindowActivity';
+import { resolveDaylight } from '@/lib/office/daylight';
+import type { OfficeLayout } from '@/lib/office/layout';
+import { azimuthOf, clampZoom, fitView, turnBy, type OfficeViewState, type Size } from '@/lib/office/view';
+import { resolveFrameloop } from '@/lib/sceneFrameloop';
+import { useT } from '@/stores/languageStore';
+import { useOfficeViewStore, type OfficeViewCommand } from '@/stores/officeViewStore';
+import { useSessionStore } from '@/stores/sessionStore';
+import { useSettingsStore } from '@/stores/settingsStore';
+import { useOfficeStyle } from '@/hooks/useOfficeStyle';
+import styles from '@/styles/modules/OfficeScene.module.css';
+import OfficeLabels from './OfficeLabels';
+import OfficeLoop from './OfficeLoop';
+import OfficeShell from './OfficeShell';
+import { aim, createStage } from './stage';
+import { OFFICE_STYLES } from './styles';
+import { paletteOf } from './styles/types';
+import { useOfficeCrew } from './useOfficeCrew';
+import { useOfficePointer, type OfficeHover } from './useOfficePointer';
+
+export interface OfficeSceneProps {
+  /** Show only these sessions (a call's panel). Absent: everyone. */
+  onlySessionIds?: ReadonlySet<string>;
+  /** Move close to the first of these once it is in. */
+  frameOn?: readonly string[];
+}
+
+const NOBODY: OfficeHover = { sessionId: null, roomId: null };
+const SESSION_ZOOM = 128;
+const ROOM_ZOOM = 150;
+const HOME_ZOOM = 96;
+const HEIGHT = 1.7;
+/** Ground round the office that the whole view keeps in sight. */
+const MARGIN = 1.15;
+
+const paddingFor = ({ width }: Size) => (width < 700 ? { top: 76, right: 12, bottom: 24, left: 12 } : { top: 48, right: 76, bottom: 28, left: 76 });
+const homeView = ({ half }: OfficeLayout, size: Size, az: number): OfficeViewState =>
+  fitView({ minX: -half[0] - MARGIN, maxX: half[0] + MARGIN, minZ: -half[1] - MARGIN, maxZ: half[1] + MARGIN, height: HEIGHT }, size, az, paddingFor(size), HOME_ZOOM);
+
+export default function OfficeScene({ onlySessionIds, frameOn }: OfficeSceneProps) {
+  const t = useT();
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const { visible, focused } = useWindowActivity();
+  const frameloop = resolveFrameloop(visible, focused);
+  const themeName = useSettingsStore((s) => s.themeName);
+  const officeTime = useSettingsStore((s) => s.officeTime);
+  const intensity = useSettingsStore((s) => s.animationIntensity);
+  const speed = useSettingsStore((s) => s.animationSpeed);
+  const selected = useSessionStore((s) => s.selectedSessionId);
+  const selectSession = useSessionStore((s) => s.selectSession);
+  const styleId = useOfficeStyle();
+  const style = OFFICE_STYLES[styleId];
+  const dark = resolveDaylight(officeTime, themeName) === 'evening';
+  const palette = useMemo(() => paletteOf(style, dark), [style, dark]);
+  const crew = useOfficeCrew(onlySessionIds, t('office.noRoom'), reducedMotion);
+  const layout = crew?.layout ?? null;
+
+  const [stage] = useState(createStage);
+  const [turns, setTurns] = useState(0);
+  const [hover, setHover] = useState<OfficeHover>(NOBODY);
+  const [styleOpen, toggleStyle, closeStyle] = useStyleMenu();
+  const surface = useRef<HTMLDivElement>(null);
+  /** Whole office in view: it is fitted again whenever a room grows or the window changes, until the person moves. */
+  const atHome = useRef(true);
+  const turnsRef = useRef(0);
+
+  const goHome = useCallback((atOnce: boolean) => {
+    const el = surface.current;
+    if (!layout || !el) return;
+    stage.size = { width: Math.max(1, el.clientWidth), height: Math.max(1, el.clientHeight) };
+    atHome.current = true;
+    aim(stage, homeView(layout, stage.size, azimuthOf(turnsRef.current)), atOnce);
+  }, [layout, stage]);
+
+  const run = useCallback((command: OfficeViewCommand) => {
+    const away = (target: OfficeViewState) => { atHome.current = false; aim(stage, target); };
+    switch (command.type) {
+      case 'home': return goHome(false);
+      case 'zoom': return away({ ...stage.target, zoom: clampZoom(stage.target.zoom * command.factor) });
+      case 'turn': {
+        turnsRef.current = turnBy(turnsRef.current, command.by);
+        setTurns(turnsRef.current);
+        if (atHome.current) return goHome(false);
+        return aim(stage, { ...stage.target, az: azimuthOf(turnsRef.current) });
+      }
+      case 'session': {
+        const spot = stage.spots.get(command.sessionId);
+        return spot && away({ ...stage.target, x: spot.x, z: spot.z, zoom: Math.max(stage.target.zoom, SESSION_ZOOM) });
+      }
+      case 'room': {
+        const room = layout?.rooms.find((r) => r.id === command.roomId);
+        const box = room && { minX: room.x - room.w / 2, maxX: room.x + room.w / 2, minZ: room.z - room.d / 2, maxZ: room.z + room.d / 2, height: HEIGHT };
+        return box && away(fitView(box, stage.size, azimuthOf(turnsRef.current), paddingFor(stage.size), ROOM_ZOOM));
+      }
+    }
+  }, [goHome, layout, stage]);
+
+  // The size of the office or of the window changed.
+  const placed = useRef(false);
+  useEffect(() => {
+    const el = surface.current;
+    if (!el || !layout) return undefined;
+    if (atHome.current) goHome(!placed.current);
+    placed.current = true;
+    const watch = new ResizeObserver(() => { if (atHome.current) goHome(true); });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [layout, goHome]);
+
+  // Commands from the Rooms panel, the counts and the map buttons; one sent before this view opened is not replayed.
+  const runRef = useRef(run);
+  useEffect(() => { runRef.current = run; }, [run]);
+  useEffect(() => useOfficeViewStore.subscribe((s, before) => {
+    if (s.request && s.request !== before.request) runRef.current(s.request.command);
+  }), []);
+
+  useEffect(() => {
+    const onSelect = (e: Event) => {
+      const { sessionId } = (e as CustomEvent<{ sessionId: string }>).detail;
+      selectSession(sessionId);
+      runRef.current({ type: 'session', sessionId });
+    };
+    window.addEventListener('robot-select', onSelect);
+    return () => window.removeEventListener('robot-select', onSelect);
+  }, [selectSession]);
+
+  // A call's panel moves to the live call's robot, once it has a desk.
+  const frameKey = frameOn?.join('|') ?? '';
+  const present = crew?.members.map((m) => m.person.id).join('|') ?? '';
+  const target = frameKey.split('|').find((id) => id && present.split('|').includes(id));
+  useEffect(() => {
+    if (!target) return undefined;
+    const timer = setInterval(() => {
+      if (!stage.spots.has(target)) return;
+      clearInterval(timer);
+      runRef.current({ type: 'session', sessionId: target });
+    }, 60);
+    return () => clearInterval(timer);
+  }, [target, stage]);
+
+  const pointer = useMemo(() => ({
+    onRobot: (sessionId: string) => { setTimeout(() => window.dispatchEvent(new CustomEvent('robot-select', { detail: { sessionId } })), 0); },
+    onRoom: (roomId: string) => run({ type: 'room', roomId }),
+    onHover: (next: OfficeHover) => setHover((h) => (h.sessionId === next.sessionId && h.roomId === next.roomId ? h : next)),
+    onMoved: () => { atHome.current = false; },
+    layout,
+  }), [run, layout]);
+  const pointerRef = useRef(pointer);
+  useEffect(() => { pointerRef.current = pointer; }, [pointer]);
+  useOfficePointer(surface, stage, pointerRef);
+
+  const words = useMemo(() => ({ allow: t('office.kind.allow'), question: t('office.kind.question'), done: t('office.kind.done'), leaving: t('office.kind.leaving') }), [t]);
+  const reach = layout ? Math.ceil(Math.hypot(...layout.half)) + 3 : 10;
+
+  return (
+    <div className={styles.scene} data-office-style={styleId} data-office-time={dark ? 'evening' : 'day'}>
+      <div className={styles.surface} ref={surface}>
+        <Canvas
+          orthographic flat frameloop={frameloop} dpr={[1, 2]} shadows={{ type: THREE.PCFShadowMap, autoUpdate: false }}
+          camera={{ position: [50, 50, 50], near: 0.1, far: 260, zoom: 60 }}
+          gl={{ antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: dark ? 1.3 : 0.98, powerPreference: 'high-performance' }}
+          events={undefined}
+        >
+          <color attach="background" args={[style.sky[dark ? 1 : 0]]} />
+          {crew && layout && (
+            <>
+              <OfficeLoop
+                stage={stage} members={crew.members} links={crew.links} palette={palette} highlight="#ffb52e" dark={dark} reach={reach} selected={selected} words={words}
+                motion={reducedMotion ? 0 : intensity / 100} speed={speed / 100} reducedMotion={reducedMotion} pumped={frameloop === 'demand'}
+              />
+              <OfficeShell layout={layout} style={style} dark={dark} turns={turns} stage={stage} />
+            </>
+          )}
+        </Canvas>
+      </div>
+      {crew && layout && <OfficeLabels members={crew.members} layout={layout} stage={stage} hover={hover} selected={selected} />}
+      {crew && <OfficeCounts people={crew.people} hidden={crew.layout.hidden} />}
+      <OfficeMapButtons styleOpen={styleOpen} onStyle={toggleStyle} />
+      {styleOpen ? <OfficeStylePanel onClose={closeStyle} /> : <SceneOverlay sessionCount={crew?.people.length ?? 0} />}
+    </div>
+  );
+}

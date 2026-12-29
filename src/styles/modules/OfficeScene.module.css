@@ -1,0 +1,249 @@
+/* OfficeScene: the 3D office's DOM layer. The counts, map buttons and style menu sit over the canvas; the labels follow
+   the robots (the frame loop writes their transform). Backgrounds are nearly opaque: what is behind them can be any
+   colour of any style. */
+
+.scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: inline-size;
+  --office-plate: color-mix(in srgb, var(--bg-panel) 92%, transparent);
+}
+.surface {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+  touch-action: none;
+}
+.surface[data-over='robot'],
+.surface[data-over='room'] {
+  cursor: pointer;
+}
+.surface[data-over='drag'] {
+  cursor: grabbing;
+}
+
+/* ---- Labels ---- */
+.labels {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  visibility: hidden;
+}
+.label[data-visible='yes'] {
+  visibility: visible;
+}
+.name,
+.bubble,
+.roomName {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  max-width: 190px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-accent);
+  border-radius: 8px;
+  background: var(--office-plate);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+.name {
+  top: 14px;
+  transform: translateX(-50%);
+  padding: 3px 8px 3px 4px;
+}
+.nameText,
+.bubble {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mark {
+  flex: none;
+  min-width: 20px;
+  padding: 0 4px;
+  border-radius: 5px;
+  box-sizing: border-box;
+  background: #b6c2d4;
+  color: #0b1322;
+  font-size: 11px;
+  font-weight: 800;
+  text-align: center;
+}
+.mark[data-agent='claude'] { background: #1fc8ee; }
+.mark[data-agent='codex'] { background: #27cf94; }
+.mark[data-agent='opencode'] { background: #b79bff; }
+.mark[data-agent='antigravity'] { background: #ff8fab; }
+.bubble {
+  display: block;
+  bottom: 8px;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border-radius: 12px;
+  font-weight: 500;
+}
+.roomName {
+  bottom: 6px;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  max-width: 240px;
+  overflow-wrap: break-word;
+  font-size: 13px;
+}
+
+/* ---- Counts ---- */
+.counts {
+  position: absolute;
+  top: 16px;
+  left: 20px;
+  right: 20px;
+  z-index: var(--z-dropdown, 10);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  pointer-events: none;
+}
+.count,
+.more {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 8px 16px;
+  border: 1px solid color-mix(in srgb, var(--kind, var(--text-secondary)) 60%, transparent);
+  border-radius: 12px;
+  background: var(--office-plate);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  pointer-events: auto;
+}
+.count {
+  cursor: pointer;
+  transition: background-color 150ms, border-color 150ms;
+}
+.more {
+  font-weight: 500;
+}
+.count[data-kind='working'] { --kind: #ff9f43; }
+.count[data-kind='allow'] { --kind: #ffd23e; }
+.count[data-kind='question'] { --kind: #a284ff; }
+.count[data-kind='done'] { --kind: #34d399; }
+.countNumber {
+  /* The state's colour, pulled towards the text colour so it reads on light themes too. */
+  color: color-mix(in srgb, var(--kind) 55%, var(--text-primary));
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.count:hover,
+.mapButton:hover,
+.close:hover {
+  background: color-mix(in srgb, var(--text-primary) 12%, var(--bg-panel));
+}
+.count:hover { border-color: var(--kind); }
+.count:active,
+.mapButton:active,
+.close:active {
+  background: color-mix(in srgb, var(--text-primary) 20%, var(--bg-panel));
+}
+.count:focus-visible,
+.mapButton:focus-visible,
+.close:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+
+/* ---- Map buttons ---- */
+.map {
+  position: absolute;
+  bottom: 16px;
+  left: 20px;
+  z-index: var(--z-dropdown, 10);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mapButton,
+.close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border-accent-strong, var(--border-accent));
+  border-radius: 8px;
+  background: var(--office-plate);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background-color 150ms, border-color 150ms;
+}
+.mapButton[aria-expanded='true'] {
+  border-color: var(--text-primary);
+}
+
+/* ---- Style menu ---- */
+.panel {
+  position: absolute;
+  right: 20px;
+  bottom: 16px;
+  z-index: var(--z-dropdown, 10);
+  box-sizing: border-box;
+  width: 400px;
+  max-width: calc(100% - 88px);
+  max-height: calc(100% - 88px);
+  overflow-y: auto;
+  padding: 16px;
+  border: 1px solid var(--border-accent-strong, var(--border-accent));
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bg-panel) 96%, transparent);
+  color: var(--text-primary);
+  overflow-wrap: break-word;
+}
+.panel:focus {
+  outline: none;
+}
+.panelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.panelTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.close {
+  margin: -8px -8px -8px 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+@container (max-width: 700px) {
+  .counts { top: 8px; left: 8px; right: 8px; gap: 4px; }
+  .count { padding: 8px 10px; gap: 6px; font-size: 13px; }
+  .map { left: 8px; bottom: 8px; }
+  .panel { right: 8px; bottom: 8px; max-width: calc(100% - 68px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .count,
+  .mapButton,
+  .close {
+    transition: none;
+  }
+}
