@@ -4,6 +4,7 @@
  * the LIVE tab while the tip is up), so both decide from the same inputs.
  */
 import { useEffect, useState } from 'react';
+import { useSessionPanelOpen } from '@/hooks/useSessionPanelOpen';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useUiStore } from '@/stores/uiStore';
@@ -42,8 +43,7 @@ export function useLiveFlatState(): FlatState {
 export function useLiveHint(onLiveRoute: boolean): { visible: boolean; dismiss: () => void } {
   const dismissed = useUiStore((s) => s.liveHintDismissed);
   const dismiss = useUiStore((s) => s.dismissLiveHint);
-  const minimized = useUiStore((s) => s.detailPanelMinimized);
-  const selected = useSessionStore((s) => s.selectedSessionId !== null);
+  const panelOpen = useSessionPanelOpen();
   const scene3dEnabled = useSettingsStore((s) => s.scene3dEnabled);
   const guideActive = useFirstRunGuideStore((s) => !s.closed) && !isNativeMobileApp();
   const flatState = useLiveFlatState();
@@ -52,7 +52,7 @@ export function useLiveHint(onLiveRoute: boolean): { visible: boolean; dismiss: 
     onLiveRoute,
     scene3dEnabled,
     boardShown: flatState === 'board',
-    panelOpen: selected && !minimized,
+    panelOpen,
     guideActive,
   });
   return { visible, dismiss };
@@ -64,9 +64,8 @@ export function useLiveHint(onLiveRoute: boolean): { visible: boolean; dismiss: 
  */
 export function useFirstRunGuideVisible(): boolean {
   const closed = useFirstRunGuideStore((s) => s.closed);
-  const minimized = useUiStore((s) => s.detailPanelMinimized);
-  const selected = useSessionStore((s) => s.selectedSessionId !== null);
-  return shouldShowGuide({ closed, panelOpen: selected && !minimized, nativeApp: isNativeMobileApp() });
+  const panelOpen = useSessionPanelOpen();
+  return shouldShowGuide({ closed, panelOpen, nativeApp: isNativeMobileApp() });
 }
 
 /**

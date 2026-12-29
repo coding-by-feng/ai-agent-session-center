@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
+import { isSessionPanelOpen } from '@/hooks/useSessionPanelOpen';
 import { AGENDA_TOGGLE_EVENT } from '@/lib/agendaToggle';
 import { IS_LITE } from '@/lib/edition';
 import { isListedSession } from '@/lib/sessionSort';
@@ -62,8 +63,7 @@ export function useAgendaToggle(): void {
     }
 
     function onToggle(): void {
-      const covered = !!useSessionStore.getState().selectedSessionId && !useUiStore.getState().detailPanelMinimized;
-      if (pathname === AGENDA_PATH && !covered) goBack();
+      if (pathname === AGENDA_PATH && !isSessionPanelOpen()) goBack();
       else open();
     }
 

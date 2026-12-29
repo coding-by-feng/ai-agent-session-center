@@ -426,7 +426,7 @@ describe('keys', () => {
     fireEvent.keyDown(opener('b'), { key: 'x', metaKey: true });
     act(() => useUiStore.setState({ activeModal: 'other' })); key('x');
     act(() => useUiStore.setState({ activeModal: null }));
-    act(() => useSessionStore.setState({ selectedSessionId: 's' })); key('x');
+    act(() => useSessionStore.setState({ selectedSessionId: 's', sessions: new Map([['s', {} as never]]) })); key('x');
     expect(actions.toggleTask).not.toHaveBeenCalled();
   });
 });

@@ -58,6 +58,7 @@ describe('SceneOverlay — the LIVE HUD', () => {
 
   it('a room is a real button that flies the camera there, reachable from the keyboard', () => {
     const send = vi.fn();
+    useSettingsStore.setState({ scene3dEnabled: true } as never);
     useOfficeViewStore.setState({ send });
     render(<SceneOverlay sessionCount={1} />);
     fireEvent.click(screen.getByRole('button', { name: /Rooms \(1\)/ }));
@@ -71,8 +72,27 @@ describe('SceneOverlay — the LIVE HUD', () => {
     expect(within(row).getByRole('button', { name: 'Delete room AASC' })).toBeInTheDocument();
   });
 
+  it('with 3D off there is no Overview and a room is only named, but can still be renamed and deleted', () => {
+    render(<SceneOverlay sessionCount={1} />);
+    fireEvent.click(screen.getByRole('button', { name: /Rooms \(1\)/ }));
+    expect(screen.getByText('AASC')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show room AASC' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Overview' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Rename room AASC' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete room AASC' })).toBeInTheDocument();
+  });
+
+  it('lists the rooms as the session list does: by list order, sub-rooms under their room', () => {
+    const room = (id: string, roomIndex: number, listOrder: number, parentId?: string) => ({ id, name: id, sessionIds: [], collapsed: false, createdAt: 1, roomIndex, listOrder, ...(parentId ? { parentId } : {}) });
+    useRoomStore.setState({ rooms: [room('First', 0, 2), room('Second', 1, 0), room('Part', 2, 3, 'Second')] });
+    render(<SceneOverlay sessionCount={1} />);
+    fireEvent.click(screen.getByRole('button', { name: /Rooms \(3\)/ }));
+    expect(screen.getAllByRole('button', { name: /^Rename room/ }).map((b) => b.getAttribute('aria-label')?.slice(12))).toEqual(['Second', 'Part', 'First']);
+  });
+
   it('a sub-room shows the room it stands in', () => {
     const send = vi.fn();
+    useSettingsStore.setState({ scene3dEnabled: true } as never);
     useOfficeViewStore.setState({ send });
     useRoomStore.setState({ rooms: [
       { id: 'r1', name: 'AASC', sessionIds: [], collapsed: false, createdAt: 1, roomIndex: 0 },
@@ -87,6 +107,7 @@ describe('SceneOverlay — the LIVE HUD', () => {
   // Dec 5 2026: each room is one line (the count is a number beside the name, its
   // words in the name), and the rows scroll between Overview and + New Room.
   it('a room is one line: the count is a number, read out as sessions, and the rows scroll between Overview and + New Room', async () => {
+    useSettingsStore.setState({ scene3dEnabled: true } as never);
     const { useSessionStore } = await import('@/stores/sessionStore');
     useSessionStore.setState({ sessions: new Map([
       ['s1', { sessionId: 's1', status: 'working' }],

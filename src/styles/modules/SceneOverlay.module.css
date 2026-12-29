@@ -200,6 +200,14 @@
   background: color-mix(in srgb, var(--accent-cyan) 24%, transparent);
 }
 
+/* 3D off: a room's name, with nothing to fly to. */
+.roomNameStill,
+.roomNameStill:hover,
+.roomNameStill:active {
+  background: none;
+  cursor: default;
+}
+
 .roomLabel {
   flex: 1;
   min-width: 0;

@@ -12,6 +12,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { useRoomStore, type Room } from '@/stores/roomStore';
 import { useOfficeViewStore } from '@/stores/officeViewStore';
 import { soundEngine } from '@/lib/soundEngine';
+import { roomsInTreeOrder } from '@/lib/roomOrder';
 import { slotRoomOf } from '@/lib/roomTree';
 import styles from '@/styles/modules/SceneOverlay.module.css';
 
@@ -59,11 +60,10 @@ function RoomPanel() {
 
   const handleResetView = useCallback(() => send({ type: 'home' }), [send]);
 
-  // Sort rooms by roomIndex for consistent display
-  const sortedRooms = useMemo(
-    () => [...rooms].sort((a, b) => (a.roomIndex ?? 999) - (b.roomIndex ?? 999)),
-    [rooms],
-  );
+  // The order of the session list and of the office's rooms.
+  const sortedRooms = useMemo(() => roomsInTreeOrder(rooms), [rooms]);
+  // With 3D off there is no office to look round: no Overview, and a room's name is only its name.
+  const hasOffice = useSettingsStore((s) => s.scene3dEnabled) && !IS_LITE;
 
   return (
     <div className={styles.rooms}>
@@ -82,9 +82,11 @@ function RoomPanel() {
       {expanded && (
         <div className={styles.roomList}>
           {/* Overview (reset camera) button */}
-          <button type="button" className={styles.hudButton} onClick={handleResetView}>
-            Overview
-          </button>
+          {hasOffice && (
+            <button type="button" className={styles.hudButton} onClick={handleResetView}>
+              Overview
+            </button>
+          )}
 
           {/* The rooms scroll between Overview and + New Room (Dec 5 2026): 16 rooms as
               two-line 46px cards made the panel almost full height. */}
@@ -96,6 +98,16 @@ function RoomPanel() {
             }).length;
             const editing = editingId === room.id;
             const countLabel = `${activeCount} session${activeCount !== 1 ? 's' : ''}`;
+            const label = (
+              <>
+                <span className={styles.roomLabel}>{room.name}</span>
+                {activeCount > 0 && (
+                  <span className={styles.roomCount} title={countLabel}>
+                    {activeCount}
+                  </span>
+                )}
+              </>
+            );
 
             return (
               <div key={room.id} className={styles.room}>
@@ -109,6 +121,8 @@ function RoomPanel() {
                     aria-label={`Room name for ${room.name}`}
                     autoFocus
                   />
+                ) : !hasOffice ? (
+                  <span className={`${styles.roomName} ${styles.roomNameStill}`}>{label}</span>
                 ) : (
                   // A real button (it was a clickable div): the camera move is
                   // reachable from the keyboard now.
@@ -119,12 +133,7 @@ function RoomPanel() {
                     // A sub-room is a part of its top room's floor (Dec 14 2026).
                     onClick={() => send({ type: 'room', roomId: slotRoomOf(rooms, room).id })}
                   >
-                    <span className={styles.roomLabel}>{room.name}</span>
-                    {activeCount > 0 && (
-                      <span className={styles.roomCount} title={countLabel}>
-                        {activeCount}
-                      </span>
-                    )}
+                    {label}
                   </button>
                 )}
 

@@ -23,6 +23,7 @@ import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useProceedNotifications } from '@/hooks/useProceedNotifications';
 import { useAlertNotifications } from '@/hooks/useAlertNotifications';
 import { useAgendaToggle } from '@/hooks/useAgendaToggle';
+import { useSessionPanelOpen } from '@/hooks/useSessionPanelOpen';
 import { useFirstRunGuideTracking } from '@/hooks/useFirstRunGuideTracking';
 import { useUrgentRepeat } from '@/hooks/useUrgentRepeat';
 import CardEffects from '@/components/session/CardEffects';
@@ -147,16 +148,15 @@ function AppLayout() {
 
   // While a session detail panel is open and in view, hide both the dashboard
   // Header and the NavBar so the panel + scene reclaim the full vertical space.
-  // They return the instant the panel closes (selectedSessionId → null) or is
+  // They return the instant the panel closes (its session closes or goes) or is
   // minimized to a corner badge (detailPanelMinimized → true). The panel renders
   // *inside* <main> and carries its own close/minimize controls, so hiding the
   // NavBar's route tabs doesn't trap the user.
-  const selectedSessionId = useSessionStore((s) => s.selectedSessionId);
-  const detailPanelMinimized = useUiStore((s) => s.detailPanelMinimized);
+  const sessionPanelOpen = useSessionPanelOpen();
   // The calls focus panel fills the main area (Full only): the routed page (and LIVE's 3D scene) unmounts, the detail
   // panel stays mounted underneath, inert, so closing the panel finds its terminals as they were.
   const callFocus = useUiStore((s) => s.callFocusOpen) && !IS_LITE;
-  const hideTopBars = callFocus || (!!selectedSessionId && !detailPanelMinimized);
+  const hideTopBars = callFocus || sessionPanelOpen;
 
   return (
     <div className={appLayout.appRoot}>
