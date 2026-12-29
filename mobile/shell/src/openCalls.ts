@@ -3,7 +3,7 @@
 import type { CallWaiting } from './callControl.js';
 import type { SavedMac } from './savedMacs.js';
 import type { Screen } from './ui/screen.js';
-import { formatDuration, type CallLine, type CallSession } from './voiceCall.js';
+import { formatDuration, type CallLine, type CallSession, type CentralCli } from './voiceCall.js';
 import type { AudioEnv, CallAudioLine, MediaStreamLike } from './voiceAudio.js';
 
 export type CallScreen = Extract<Screen, { name: 'call' }>;
@@ -23,7 +23,7 @@ export interface PhoneCall {
   /** The replies already shown as Central lines (by the Mac's `at`). */
   seen: readonly number[];
   /** The CLI that answers, from the last progress read: the ＋ Add sheet lists its commands. */
-  cli: 'claude' | 'codex';
+  cli: CentralCli;
   /** Bumped by each add or removal here, so a progress read that started before it can't undo it. */
   edits: number;
   waiting: CallWaiting | null;

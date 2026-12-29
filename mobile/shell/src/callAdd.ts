@@ -5,7 +5,7 @@
 // A file goes as raw bytes: CapacitorHttp sends `dataType: 'file'` base64 as the body's bytes (iOS and Android), as
 // application/octet-stream so the Mac's JSON parser leaves it alone; its name and type ride headers.
 import { bearer, field, jsonHeaders, type HttpRequester } from './http.js';
-import { CALL_MESSAGES, type CallLine } from './voiceCall.js';
+import { CALL_MESSAGES, type CallLine, type CentralCli } from './voiceCall.js';
 
 export type AddedKind = 'photo' | 'video' | 'file' | 'skill';
 
@@ -118,7 +118,8 @@ export function commandChoices(data: unknown): CommandChoice[] {
   return choices.sort((a, b) => used(b.token) - used(a.token) || a.token.slice(1).localeCompare(b.token.slice(1)));
 }
 
-export async function requestCommands(http: HttpRequester, line: CallLine, cli: 'claude' | 'codex'): Promise<CommandChoice[] | null> {
+export async function requestCommands(http: HttpRequester, line: CallLine, cli: CentralCli): Promise<CommandChoice[] | null> {
+  if (cli === 'other') return []; // the Mac lists commands for Claude Code and Codex only
   try {
     const res = await http.request({ method: 'GET', url: `${line.origin}/api/commands?cli=${cli}`, headers: bearer(line.token), timeoutMs: 10_000 });
     return res.status === 200 ? commandChoices(res.data) : null;

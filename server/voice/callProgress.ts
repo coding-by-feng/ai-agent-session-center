@@ -13,6 +13,7 @@
 // call too. The caller passes only tasks whose session the calling device may see (sessionVisibility.ts).
 
 import type { CallAttachment } from './callAttach.js';
+import type { AgentKind } from '../../src/lib/agentKinds.js';
 import type { McpTaskState } from '../../src/types/mcpEvents.js';
 
 /** Tasks the screen lists; older ones of the same call are left out. */
@@ -50,8 +51,8 @@ export interface CallReply {
 }
 
 export interface CallProgressView {
-  /** `cli` (Nov 24 2026): which CLI the Voice central runs, so the call screen lists its commands (`/x` or `$x`). */
-  central: { title: string; state: CentralState; step: string | null; elapsedMs: number | null; cli?: 'claude' | 'codex' } | null;
+  /** `cli` (Nov 24 2026): which CLI the Voice central runs, so the call screen lists its commands (`/x` or `$x`), or none for an agent that has no list (OpenCode). */
+  central: { title: string; state: CentralState; step: string | null; elapsedMs: number | null; cli?: AgentKind } | null;
   tasks: Array<{ title: string; state: TaskShownState }>;
   replies: CallReply[];
   /** What the person added on the call screen, waiting for their next question (Nov 24 2026; no saved path). */
@@ -210,7 +211,7 @@ export interface CollectSession {
   sessionId: string;
   title: string;
   status: string;
-  cli?: 'claude' | 'codex';
+  cli?: AgentKind;
   toolLog?: ReadonlyArray<{ tool: string; timestamp: number }>;
 }
 

@@ -740,6 +740,17 @@ describe('＋ Add on a live call (Nov 24 2026)', () => {
     expect(t.screen().pending).toEqual([{ id: 'att1', kind: 'skill', name: '$review' }]);
   });
 
+  it('an OpenCode Voice central is offered no Claude commands', async () => {
+    const t = setup({
+      progress: () => ({ status: 200, data: { success: true, data: { central: { title: 'Voice', state: 'idle', step: null, elapsedMs: null, cli: 'opencode' }, tasks: [], replies: [], pending: [] } } }),
+      respond: (req) => (req.url.includes('/api/commands') ? { status: 200, data: { entries: [{ name: 'effort', cli: 'claude', kind: 'command', source: 'builtin', description: '' }], usage: {} } } : undefined),
+    });
+    await t.wiring.start(mac, '/');
+    await vi.advanceTimersByTimeAsync(2_000);
+    t.wiring.actions.openCallAdd();
+    expect(await t.sheets[0].loadCommands()).toEqual([]);
+  });
+
   it('takes one back at once, and follows the Mac\'s list on each read (the next question took them)', async () => {
     let pending: unknown[] = [{ id: 'att1', kind: 'photo', name: 'a.jpg' }, { id: 'att2', kind: 'file', name: 'b.pdf' }];
     const t = setup({ progress: () => ({ status: 200, data: { success: true, data: { central: null, tasks: [], replies: [], pending } } }) });

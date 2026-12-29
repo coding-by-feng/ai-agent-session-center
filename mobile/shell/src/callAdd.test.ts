@@ -92,6 +92,12 @@ describe('commands', () => {
     expect(http.last()).toMatchObject({ method: 'GET', url: 'http://100.64.0.2:3334/api/commands?cli=codex' });
     expect(await requestCommands(requester(500, {}), line, 'claude')).toBeNull();
   });
+
+  it('lists none for a central whose agent has no command list, and asks the Mac for nothing', async () => {
+    const http = requester(200, { entries: [{ name: 'review', cli: 'claude', kind: 'command', source: 'user' }], usage: {} });
+    expect(await requestCommands(http, line, 'other')).toEqual([]);
+    expect(http.last()).toBeUndefined();
+  });
 });
 
 describe('call memory', () => {
