@@ -4,7 +4,7 @@
 const base = require('./electron-builder.json');
 
 const productName = 'AI Agent Session Center Lite';
-const LEFT_OUT = ['three', 'three-stdlib', 'stats-gl', 'hls.js', '@mediapipe/tasks-vision', 'pdfjs-dist', 'latex.js'];
+const LEFT_OUT = ['three', 'pdfjs-dist', 'latex.js'];
 
 module.exports = {
   ...base,

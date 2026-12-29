@@ -487,9 +487,10 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
-    // CSP: connect-src is 'self' (covers ws:/wss: same-origin) plus the one CDN
-    // the app still fetches from. jsDelivr is required by troika-three-text's
-    // unicode-font-resolver in the 3D scene.
+    // CSP: connect-src is 'self' (covers ws:/wss: same-origin) plus one CDN.
+    // Nothing fetches from jsDelivr since the old 3D scene's text went (Dec 29
+    // 2026). To drop it, change electron/remote/clientUi.ts and Lite Plus's
+    // recorded answers (src-tauri/parity) in the same step: they pin this header.
     //
     // The huggingface.co / *.hf.co / cas-bridge.xethub.hf.co hosts were dropped
     // in Aug 2026 along with the local Kokoro voice: they existed solely to

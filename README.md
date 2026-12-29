@@ -8,7 +8,7 @@
 
 **[▶ Take the tour: ten real screens from the desktop and phone apps → aasc.work/tour](https://aasc.work/tour)** · [Download](https://aasc.work/download) · [Docs](https://aasc.work/docs)
 
-<img src="static/screenshots/aasc-dashboard-new-theme.jpg" alt="The LIVE view with the optional 3D scene: sessions grouped into project rooms" width="100%">
+<img src="static/screenshots/aasc-dashboard-new-theme.jpg" alt="The LIVE view in 3D: an office with a room per project and a robot at a desk for every session" width="100%">
 
 ---
 

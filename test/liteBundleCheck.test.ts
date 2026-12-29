@@ -94,7 +94,7 @@ describe('verify-lite-package', () => {
   }
 
   it('reads the libraries from the Lite config', () => {
-    expect(leftOutLibraries()).toEqual(expect.arrayContaining(['three', '@mediapipe/tasks-vision', 'pdfjs-dist']));
+    expect(leftOutLibraries()).toEqual(expect.arrayContaining(['three', 'pdfjs-dist']));
   });
 
   it('finds a library the exclusions failed to remove, scoped ones too', () => {
