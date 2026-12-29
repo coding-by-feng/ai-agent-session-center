@@ -148,6 +148,8 @@ describe('Reviewing and the line about a step (Dec 29 2026)', () => {
     expect(body).not.toHaveProperty('statusNote');
     expect(bodyToTask('a', body, review)).toMatchObject({ reviewAt: 'r', statusNote: 'Look at the board' });
     expect(bodyToTask('a', { ...body, startedAt: null }, review)).not.toHaveProperty('reviewAt');
+    // Stopped and started again on another Mac.
+    expect(bodyToTask('a', { ...body, startedAt: 'later' }, review)).not.toHaveProperty('reviewAt');
     expect(bodyToTask('a', { ...body, completed: true }, review)).not.toHaveProperty('statusNote');
   });
   it('the two columns are added to an old database once, keeping its rows', () => {

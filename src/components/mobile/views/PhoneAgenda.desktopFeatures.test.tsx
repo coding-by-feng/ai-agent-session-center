@@ -194,3 +194,29 @@ describe('PhoneAgenda — the columns (Dec 29 2026)', () => {
     expect(screen.getByText('Nothing in Pending')).toBeInTheDocument();
   });
 });
+
+describe('PhoneAgenda — a count and the rows under it agree', () => {
+  it('finished subtasks of an open task fold under the list', async () => {
+    const user = userEvent.setup();
+    setTasks([task('p'), task('kid', { parentId: 'p', completed: true, completedAt: recent })]);
+    render(<PhoneAgenda />);
+    expect(screen.queryByText('Task kid')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /Done subtasks · 1/ }));
+    expect(screen.getByText('Task kid')).toBeInTheDocument();
+  });
+  it('a card that matches through its subtask is listed', () => {
+    setTasks([task('p'), task('kid', { parentId: 'p', completed: true, completedAt: recent })]);
+    useAgendaStore.setState((s) => ({ filter: { ...s.filter, search: 'kid' } }));
+    render(<PhoneAgenda />);
+    expect(screen.getByRole('tab', { name: /^Pending/ }).textContent).toBe('Pending1');
+    expect(screen.getByText('Task p')).toBeInTheDocument();
+  });
+  it('an old subtask stays with the task that shipped today', async () => {
+    const old = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    setTasks([task('p', { completed: true, completedAt: recent }), task('kid', { parentId: 'p', completed: true, completedAt: old })]);
+    useAgendaViewStore.setState({ column: 'shipped' });
+    render(<PhoneAgenda />);
+    expect(screen.getByText('Task kid')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Older/ })).toBeNull();
+  });
+});

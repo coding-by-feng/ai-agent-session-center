@@ -24,7 +24,7 @@ import { COLUMN_LABELS, columnOf, neighbourColumn, shippedDay, type AgendaCard, 
 import { ageLabel } from '@/lib/agendaBoard';
 import { focusAfterRemoval } from '@/lib/agendaCards';
 import { detailsSnippet } from '@/lib/agendaMarkdown';
-import { PRIORITY_CLASS, agendaMenuSections } from '@/lib/agendaTaskMenu';
+import { PRIORITY_CLASS, agendaMenuSections, type AgendaMenuActions } from '@/lib/agendaTaskMenu';
 import { PRIORITY_LABELS } from '@/lib/agendaTasks';
 import { nestRows } from '@/lib/agendaTree';
 import { isUnsavedTask, useAgendaStore } from '@/stores/agendaStore';
@@ -99,7 +99,7 @@ function AgendaBoardCard({ card, now, onEdit, onQueue, onLink, onAddSubtask }: A
       {details && column !== 'shipped' && <div className={`${styles.description} ${styles.boardDetails}`}><TaskText text={details} /></div>}
       {column !== 'shipped' && <AgendaCardMedia taskId={task.id} />}
       {!unsaved && column !== 'shipped' && <AgendaSessionChips task={task} compact />}
-      {inside.length > 0 && <Subtasks parent={task.id} tasks={inside} onEdit={onEdit} />}
+      {inside.length > 0 && <Subtasks tasks={inside} now={now} onEdit={onEdit} menu={{ onLink, board: { onQueue, onAddSubtask } }} />}
       <div className={styles.cardFoot}>
         <AgendaStepLine task={task} now={now} />
         <div className={styles.meta} data-task-meta="">
@@ -137,7 +137,7 @@ function AgendaBoardCard({ card, now, onEdit, onQueue, onLink, onAddSubtask }: A
 }
 
 /** The subtasks inside a card: the open ones first few at a time, all of them on request. */
-function Subtasks({ parent, tasks, onEdit }: { parent: string; tasks: AgendaCard['inside']; onEdit: (id: string) => void }) {
+function Subtasks({ tasks, now, onEdit, menu }: { tasks: AgendaCard['inside']; now: Date; onEdit: (id: string) => void; menu: AgendaMenuActions }) {
   const toggleTask = useAgendaStore((s) => s.toggleTask);
   const [all, setAll] = useState(false);
   const rows = nestRows(tasks);
@@ -149,7 +149,7 @@ function Subtasks({ parent, tasks, onEdit }: { parent: string; tasks: AgendaCard
       {shown.length > 0 && (
         <ul role="list" aria-label="Subtasks">
           {shown.map(({ task, depth }) => (
-            <li key={task.id} data-indent={Math.min(depth, MAX_INDENT) || undefined}>
+            <li key={task.id} data-subtask-id={task.id} data-indent={Math.min(depth, MAX_INDENT) || undefined}>
               <label className={styles.boardSubCheck}>
                 <input
                   type="checkbox"
@@ -160,9 +160,28 @@ function Subtasks({ parent, tasks, onEdit }: { parent: string; tasks: AgendaCard
                   aria-label={`Mark "${task.title}" as ${task.completed ? 'incomplete' : 'complete'}`}
                 />
               </label>
-              <button type="button" className={styles.boardSubOpen} data-done={task.completed || undefined} title={task.title} onClick={() => onEdit(task.id)}>
-                {task.title}
-              </button>
+              <div className={styles.boardSubBody}>
+                <button
+                  type="button"
+                  className={styles.boardSubOpen}
+                  data-subtask-open=""
+                  data-done={task.completed || undefined}
+                  disabled={isUnsavedTask(task.id)}
+                  title={task.title}
+                  onClick={() => onEdit(task.id)}
+                >
+                  {task.title}
+                </button>
+                {task.startedAt && !task.completed && <AgendaStepLine task={task} now={now} />}
+              </div>
+              {!isUnsavedTask(task.id) && (
+                <span className={styles.boardSubMenu}>
+                  <Menu
+                    label={`Actions for "${task.title}"`} triggerLabel="More" triggerIcon={<MoreActionsIcon />} size="sm" align="end"
+                    sections={agendaMenuSections(task, now, menu)}
+                  />
+                </span>
+              )}
             </li>
           ))}
         </ul>
@@ -170,7 +189,7 @@ function Subtasks({ parent, tasks, onEdit }: { parent: string; tasks: AgendaCard
       <div className={styles.boardSubFoot}>
         <span className={styles.subtaskCount}>{`${done} of ${rows.length} subtasks done`}</span>
         {(all || shown.length < rows.length) && (
-          <button type="button" className={styles.boardSubMore} aria-expanded={all} data-subtasks-of={parent} onClick={() => setAll(!all)}>
+          <button type="button" className={styles.boardSubMore} aria-expanded={all} onClick={() => setAll(!all)}>
             {all ? 'Show less' : 'Show all'}
           </button>
         )}

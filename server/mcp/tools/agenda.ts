@@ -245,7 +245,7 @@ const agendaList = defineTool({
         t.dueDate === null ? null : `due ${t.dueDate}`,
         JSON.stringify(oneLine(t.title, ROW_TEXT)),
         t.statusNote === '' ? null : `${t.status === 'reviewing' ? 'check' : 'needs the person'}: ${JSON.stringify(oneLine(t.statusNote, ROW_TEXT))}`,
-        t.tags.length > 0 ? t.tags.map((tag) => `#${tag}`).join(' ') : null,
+        t.tags.length > 0 ? t.tags.map((tag) => `#${oneLine(tag, 100)}`).join(' ') : null,
         t.room === null ? null : `in ${JSON.stringify(oneLine(t.room, 60))}`,
         t.parentId === null ? null : `under ${t.parentId}`,
         progress(t.id).total === 0 ? null : `${progress(t.id).done}/${progress(t.id).total} subtasks done`,

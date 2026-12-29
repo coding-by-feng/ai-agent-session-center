@@ -14,8 +14,17 @@ export function focusCard(taskId: string, part?: string): void {
   (part ? open?.closest('[data-task-id]')?.querySelector<HTMLElement>(part) ?? open : open)?.focus();
 }
 
-/** Call while the card is still there: focus goes to the next one, else the previous, else the new-task box. */
+/**
+ * Call while the card is still there: focus goes to the next one, else the previous, else the new-task box. For a subtask
+ * drawn inside a board card: its neighbour there, else that card.
+ */
 export function focusAfterRemoval(taskId: string): void {
+  const row = [...document.querySelectorAll<HTMLElement>('[data-testid="agenda-view"] [data-subtask-id]')].find((el) => el.dataset.subtaskId === taskId);
+  if (row) {
+    const beside = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector<HTMLElement>('[data-subtask-open]');
+    (beside ?? row.closest('[data-task-id]')?.querySelector<HTMLElement>(OPEN_SELECTOR))?.focus();
+    return;
+  }
   const all = openButtons();
   const at = all.findIndex((b) => b.closest<HTMLElement>('[data-task-id]')?.dataset.taskId === taskId);
   const next = all[at + 1] ?? all[at - 1] ?? document.querySelector<HTMLElement>('[data-agenda-add]');

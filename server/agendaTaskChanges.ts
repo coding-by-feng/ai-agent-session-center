@@ -147,12 +147,15 @@ export function agendaForClient(
 ): AgendaTask[] {
   if (isLocal) return tasks;
   return tasks.map((t) => {
-    const { sessions, room, ...rest } = t;
+    const { sessions, room, statusNote, ...rest } = t;
     const visible = (sessions ?? []).filter((l) => !l.computerId && canSee(l.sessionId));
+    // Dec 29 2026: a session wrote the note about its own work, so it goes only where every linked session may be seen.
+    // With no link its writer is unknown: withheld.
+    const noteShown = !!statusNote && visible.length > 0 && visible.length === sessions?.length;
     // Dec 18 2026: a room's name reaches a remote device only when GET /rooms would show it that room (roomsViewFor).
     const ups = room?.ancestors?.filter((a) => canSeeRoom(a.id)) ?? [];
     const shownRoom = room && canSeeRoom(room.id) ? { id: room.id, name: room.name, ...(ups.length > 0 ? { ancestors: ups } : {}) } : undefined;
-    return { ...rest, ...(visible.length > 0 ? { sessions: visible } : {}), ...(shownRoom ? { room: shownRoom } : {}) };
+    return { ...rest, ...(noteShown ? { statusNote } : {}), ...(visible.length > 0 ? { sessions: visible } : {}), ...(shownRoom ? { room: shownRoom } : {}) };
   });
 }
 

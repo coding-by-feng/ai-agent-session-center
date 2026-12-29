@@ -212,17 +212,18 @@ export const useAgendaStore = create<AgendaState>((set, get) => {
     const now = new Date().toISOString();
     const superfocused = !!before.superfocusedAt;
     const focused = superfocused || !!before.focusedAt;
-    const { startedAt, reviewAt, statusNote } = before;
+    const { startedAt, reviewAt, statusNote, order } = before;
     if (superfocused) clearOtherSuperfocus(before.id);
     await edit(
       before.id,
-      { completed: false, completedAt: undefined, focusedAt: focused ? now : undefined, superfocusedAt: superfocused ? now : undefined, startedAt, reviewAt, statusNote },
+      { completed: false, completedAt: undefined, focusedAt: focused ? now : undefined, superfocusedAt: superfocused ? now : undefined, startedAt, reviewAt, statusNote, order },
       {
         completed: false, focused,
         ...(superfocused ? { superfocused: true } : {}),
         ...(startedAt ? { started: true } : {}),
         ...(reviewAt ? { reviewing: true } : {}),
         ...(statusNote ? { statusNote } : {}),
+        ...(order !== undefined ? { order } : {}),
       },
       () => void reopen(before),
     );
@@ -245,15 +246,16 @@ export const useAgendaStore = create<AgendaState>((set, get) => {
   }
 
   /** The wanted state, never "the other one": a Retry after a lost answer must not flip it back. */
-  async function setCompleted(id: string, completed: boolean): Promise<void> {
-    const prev = get().tasks.get(id);
+  async function setCompleted(id: string, completed: boolean, before?: AgendaTask): Promise<void> {
+    // A Retry keeps the first try's copy: by then the task on screen may already be the shipped one.
+    const prev = before ?? get().tasks.get(id);
     if (!prev) return;
     const now = new Date().toISOString();
     const saved = await edit(
       id,
       { completed, completedAt: completed ? now : undefined, focusedAt: undefined, superfocusedAt: undefined, ...(completed ? { startedAt: undefined, reviewAt: undefined, statusNote: undefined } : {}), updatedAt: now },
       { completed },
-      () => void setCompleted(id, completed),
+      () => void setCompleted(id, completed, prev),
     );
     if (saved?.completed) {
       const left = openInside(id);
@@ -500,7 +502,9 @@ export const useAgendaStore = create<AgendaState>((set, get) => {
         { ...(prev.completed ? { completed: false } : {}), started, ...(reviewing ? { reviewing } : {}) },
         () => void get().setColumn(id, column),
       );
-      if (saved && reviewing && !saved.reviewAt && !saved.completed) {
+      if (saved && started && !saved.startedAt && !saved.completed) {
+        showToast('This AASC server does not support In progress yet. Update it first.', 'error', ERROR_MS);
+      } else if (saved && reviewing && !saved.reviewAt && !saved.completed) {
         showToast('This AASC server does not support Reviewing yet. Update it first.', 'error', ERROR_MS);
       }
     },

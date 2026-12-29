@@ -101,15 +101,16 @@ export function taskToBody(task: AgendaTask): AgendaTaskBody {
 }
 
 /** What a task holds that the cloud does not carry: it stays as this Mac has it. */
-export type AgendaLocalFields = Pick<AgendaTask, 'sessions' | 'superfocusedAt' | 'room' | 'parentId' | 'reviewAt' | 'statusNote'>;
+export type AgendaLocalFields = Pick<AgendaTask, 'sessions' | 'superfocusedAt' | 'room' | 'parentId' | 'startedAt' | 'reviewAt' | 'statusNote'>;
 
 /**
  * The cloud's body as a local task, keeping this Mac's own fields. Superfocus is kept only while the body still has the
- * task open and in Focus; Reviewing and its line only while it is open and started.
+ * task open and in Focus; Reviewing and its line only while it is open and has not been stopped
+ * or started again elsewhere (the same `startedAt`).
  */
 export function bodyToTask(id: string, body: AgendaTaskBody, local: AgendaLocalFields = {}): AgendaTask {
   const { sessions, superfocusedAt, room, parentId, reviewAt, statusNote } = local;
-  const started = !body.completed && body.startedAt !== null;
+  const sameStart = !body.completed && body.startedAt !== null && body.startedAt === local.startedAt;
   return {
     id,
     title: body.title,
@@ -122,8 +123,8 @@ export function bodyToTask(id: string, body: AgendaTaskBody, local: AgendaLocalF
     ...(body.focusedAt !== null ? { focusedAt: body.focusedAt } : {}),
     ...(superfocusedAt && !body.completed && body.focusedAt !== null ? { superfocusedAt } : {}),
     ...(body.startedAt !== null ? { startedAt: body.startedAt } : {}),
-    ...(started && reviewAt ? { reviewAt } : {}),
-    ...(started && statusNote ? { statusNote } : {}),
+    ...(sameStart && reviewAt ? { reviewAt } : {}),
+    ...(sameStart && statusNote ? { statusNote } : {}),
     ...(body.order !== null ? { order: body.order } : {}),
     ...(sessions && sessions.length > 0 ? { sessions } : {}),
     // The room (Dec 18 2026) belongs to this Mac, like the links: the cloud body never carries it.

@@ -17,7 +17,7 @@
  * same board (lib/agendaBoard.ts) as the desktop. Column, quick filter, grouping and the Focus fold are this
  * phone's own (agendaViewStore, this device's storage).
  */
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { isUnsavedTask, useAgendaStore } from '@/stores/agendaStore';
 import { useAgendaViewStore } from '@/stores/agendaViewStore';
 import {
@@ -26,7 +26,7 @@ import {
   agendaTagOptions,
 } from '@/lib/agendaTasks';
 import { AGENDA_QUICK_FILTERS, STALE_DAYS, buildAgendaBoard, localDate, superfocusAge, type AgendaGrouping, type AgendaQuickFilter } from '@/lib/agendaBoard';
-import { AGENDA_COLUMNS, COLUMN_LABELS, buildAgendaColumns, columnOf, linkedStatus, shippedLately, sortShipped, tasksInColumn } from '@/lib/agendaColumns';
+import { AGENDA_COLUMNS, COLUMN_LABELS, buildAgendaColumns, cardTasks, columnOf, linkedStatus, type AgendaColumnsBoard } from '@/lib/agendaColumns';
 import { agendaRowMeta, shortTitle } from '@/lib/agendaRowMeta';
 import { useClock } from '@/lib/chat/clock';
 import Button from '@/components/ui/Button';
@@ -91,15 +91,22 @@ export default function PhoneAgenda() {
     void fetchTasks();
   }, [fetchTasks]);
 
+  // The desktop board under each quick filter: the tabs, the chips and the list all come from its cards, so a count and
+  // the rows under it always agree.
+  const boards = useMemo(() => Object.fromEntries(AGENDA_QUICK_FILTERS.map((q) => [
+    q, buildAgendaColumns(tasks.values(), filter, { quick: q, focusOnly: false, room, rooms }, now),
+  ])) as Record<AgendaQuickFilter, AgendaColumnsBoard>, [tasks, filter, room, rooms, now]);
+  const { sortBy } = filter;
+  const shown = useMemo(() => cardTasks(boards[quick].columns[column]), [boards, quick, column]);
+  // Already filtered, card by card: only the order and the groups are left to do.
   const board = useMemo(
-    () => buildAgendaBoard(tasksInColumn(tasks.values(), column), filter, { quick, groupBy, room, rooms }, now),
-    [tasks, column, filter, quick, groupBy, room, rooms, now],
+    () => buildAgendaBoard(shown, { search: '', priority: 'all', tag: 'all', showCompleted: false, sortBy }, { quick: 'all', groupBy, room: 'all', rooms }, now),
+    [shown, sortBy, groupBy, rooms, now],
   );
-  // Cards of each column under each quick filter: the tabs count one way, the chips the other, and both count cards.
-  const cards = useMemo(() => {
-    const under = (q: AgendaQuickFilter) => buildAgendaColumns(tasks.values(), filter, { quick: q, focusOnly: false, room, rooms }, now).columns;
-    return Object.fromEntries(AGENDA_QUICK_FILTERS.map((q) => [q, under(q)])) as Record<AgendaQuickFilter, ReturnType<typeof under>>;
-  }, [tasks, filter, room, rooms, now]);
+  const older = boards[quick].older;
+  /** Finished subtasks of this column's open tasks, folded under the list. */
+  const doneInside = column === 'shipped' ? [] : shown.filter((t) => t.completed);
+  const [showDone, setShowDone] = useState(false);
   const [showOlder, setShowOlder] = useState(false);
   // Dec 18 2026: filter by room (its sub-rooms included); a filtered room that is gone stays listed so it can be cleared.
   const roomOptions = useMemo(() => {
@@ -133,11 +140,7 @@ export default function PhoneAgenda() {
   const closeSheet = useCallback(() => setEditing(null), []);
   // As it was when opened: a live update that deletes it must not close the sheet mid-typing.
   const editingTask = editing && editing !== 'new' ? tasks.get(editing) ?? (opened?.id === editing ? opened : undefined) : undefined;
-  const shipped = useMemo(() => {
-    const all = column === 'shipped' ? sortShipped(board.completedTasks) : [];
-    return { lately: all.filter((t) => shippedLately(t, now)), older: all.filter((t) => !shippedLately(t, now)) };
-  }, [column, board, now]);
-  const nothingVisible = board.groups.length === 0 && board.focused.length === 0 && !board.superfocused && shipped.lately.length + shipped.older.length === 0;
+  const nothingVisible = shown.length === 0 && (column !== 'shipped' || older.length === 0);
 
   /** Where Move up / down step for this task: Focus always, the list only in the Manual sort (as the desktop drags). */
   const moveFor = (task: AgendaTask | undefined): MoveContext | null => {
@@ -211,10 +214,20 @@ export default function PhoneAgenda() {
           title={id === 'stale' ? `Unchanged for ${STALE_DAYS} days or more` : undefined}
           onClick={() => setPrefs({ quick: id })}
         >
-          {QUICK_LABELS[id]} <span className={own.quickCount}>{cards[id][column].length}</span>
+          {QUICK_LABELS[id]} <span className={own.quickCount}>{boards[id].columns[column].length}</span>
         </button>
       ))}
     </span>
+  );
+
+  const fold = (label: string, count: number, open: boolean, setOpen: (open: boolean) => void, list: () => ReactNode) => (
+    <section aria-label={`${label}, ${plural(count, 'task')}`}>
+      <button type="button" className={`${styles.groupHeading} ${own.focusHeading}`} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span>{label} · {count}</span>
+        <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+      </button>
+      {open && list()}
+    </section>
   );
 
   const body = () => {
@@ -237,16 +250,8 @@ export default function PhoneAgenda() {
       const list = (items: AgendaTask[]) => <ul className={styles.list} role="list">{nestRows(items, (id) => folded.has(id)).map((r) => row(r.task, true, r))}</ul>;
       return (
         <>
-          {shipped.lately.length > 0 && list(shipped.lately)}
-          {shipped.older.length > 0 && (
-            <section aria-label={`Older, ${plural(shipped.older.length, 'task')}`}>
-              <button type="button" className={`${styles.groupHeading} ${own.focusHeading}`} aria-expanded={showOlder} onClick={() => setShowOlder(!showOlder)}>
-                <span>Older · {shipped.older.length}</span>
-                <span aria-hidden="true">{showOlder ? '▾' : '▸'}</span>
-              </button>
-              {showOlder && list(shipped.older)}
-            </section>
-          )}
+          {shown.length > 0 && list(shown)}
+          {older.length > 0 && fold('Older', older.length, showOlder, setShowOlder, () => list(cardTasks(older)))}
         </>
       );
     }
@@ -280,6 +285,9 @@ export default function PhoneAgenda() {
             <h2 className={styles.groupHeading}>{g.label} · {g.tasks.length}</h2>
             <ul className={styles.list} role="list">{nestRows(g.tasks, (id) => folded.has(id)).map((r) => row(r.task, false, r))}</ul>
           </section>
+        ))}
+        {doneInside.length > 0 && fold('Done subtasks', doneInside.length, showDone, setShowDone, () => (
+          <ul className={styles.list} role="list">{doneInside.map((t) => row(t, true))}</ul>
         ))}
       </>
     );
@@ -333,7 +341,7 @@ export default function PhoneAgenda() {
           onChange={(next) => setPrefs({ column: next })}
           panelId={LIST_ID}
           idPrefix="agenda-column"
-          segments={AGENDA_COLUMNS.map((c) => ({ value: c, label: COLUMN_LABELS[c], badge: c === 'shipped' ? undefined : cards[quick][c].length }))}
+          segments={AGENDA_COLUMNS.map((c) => ({ value: c, label: COLUMN_LABELS[c], badge: c === 'shipped' ? undefined : boards[quick].columns[c].length }))}
         />
       </div>
       <div className={styles.scroll} id={LIST_ID} role="tabpanel" aria-labelledby={`agenda-column-${column}`}>

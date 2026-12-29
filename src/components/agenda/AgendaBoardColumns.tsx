@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import AgendaBoardCard, { type AgendaBoardCardProps } from '@/components/agenda/AgendaBoardCard';
 import CountBadge from '@/components/ui/CountBadge';
 import { AGENDA_COLUMNS, COLUMN_LABELS, columnOf, neighbourColumn, type AgendaCard, type AgendaColumn, type AgendaColumnsBoard } from '@/lib/agendaColumns';
-import { focusCard } from '@/lib/agendaCards';
+import { focusAfterRemoval, focusCard } from '@/lib/agendaCards';
 import { useAgendaStore } from '@/stores/agendaStore';
 import styles from '@/styles/modules/Agenda.module.css';
 
@@ -22,6 +22,13 @@ const EDGE_STEP_PX = 16;
 
 const isColumn = (value: string | undefined): value is AgendaColumn => AGENDA_COLUMNS.some((c) => c === value);
 
+function columnAt(x: number, y: number): AgendaColumn | null {
+  const over = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-agenda-column]')?.dataset.agendaColumn;
+  return isColumn(over) ? over : null;
+}
+
+const farEnough = (e: PointerEvent, p: { x: number; y: number }): boolean => Math.hypot(e.clientX - p.x, e.clientY - p.y) >= DRAG_START_PX;
+
 interface Props extends Omit<AgendaBoardCardProps, 'card'> {
   board: AgendaColumnsBoard;
 }
@@ -29,7 +36,7 @@ interface Props extends Omit<AgendaBoardCardProps, 'card'> {
 export default function AgendaBoardColumns({ board, ...cardProps }: Props) {
   const setColumn = useAgendaStore((s) => s.setColumn);
   const boardRef = useRef<HTMLDivElement>(null);
-  const press = useRef<{ id: string; x: number; y: number; pointer: number } | null>(null);
+  const press = useRef<{ id: string; x: number; y: number; pointer: number; moved: boolean } | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [target, setTarget] = useState<AgendaColumn | null>(null);
   const [showOlder, setShowOlder] = useState(false);
@@ -71,41 +78,45 @@ export default function AgendaBoardColumns({ board, ...cardProps }: Props) {
     e.preventDefault(); // no text selection, no scroll: the handle is touch-action: none
     // The board, not the handle: a live update may redraw the card mid-drag.
     boardRef.current?.setPointerCapture?.(e.pointerId);
-    press.current = { id, x: e.clientX, y: e.clientY, pointer: e.pointerId };
+    press.current = { id, x: e.clientX, y: e.clientY, pointer: e.pointerId, moved: false };
   };
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>): void => {
     const p = press.current;
     const el = boardRef.current;
     if (!p || !el || e.pointerId !== p.pointer) return;
-    if (!dragging) {
-      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < DRAG_START_PX) return;
+    if (!p.moved) {
+      if (!farEnough(e, p)) return;
+      press.current = { ...p, moved: true };
       setDragging(p.id);
     }
     const box = el.getBoundingClientRect();
     if (e.clientX > box.right - EDGE_PX) el.scrollLeft += EDGE_STEP_PX;
     else if (e.clientX < box.left + EDGE_PX) el.scrollLeft -= EDGE_STEP_PX;
-    const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-agenda-column]')?.dataset.agendaColumn;
-    setTarget(isColumn(over) ? over : null);
+    setTarget(columnAt(e.clientX, e.clientY));
   };
 
   const onPointerUp = (e: PointerEvent<HTMLDivElement>): void => {
     const p = press.current;
     if (!p || e.pointerId !== p.pointer) return;
-    if (dragging && target) move(p.id, target);
+    // Where it is let go, not what was last drawn: a quick flick ends before the page is drawn again.
+    const to = p.moved || farEnough(e, p) ? columnAt(e.clientX, e.clientY) : null;
+    if (to) move(p.id, to);
     end();
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
-    if (!(e.target instanceof Element) || !e.target.closest('[data-drag-handle]')) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !(e.target instanceof Element) || !e.target.closest('[data-drag-handle]')) return;
     const step = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
     const id = e.target.closest<HTMLElement>('[data-task-id]')?.dataset.taskId;
     const task = id ? useAgendaStore.getState().tasks.get(id) : undefined;
     if (step === 0 || !task) return;
     e.preventDefault();
     e.stopPropagation(); // the page's own arrow keys (useAgendaKeys) must not move the focus too
-    const to = neighbourColumn(columnOf(task), step);
+    // One column a press: a held key would run the card into Shipped.
+    const to = e.repeat ? null : neighbourColumn(columnOf(task), step);
     if (!to) return;
+    focusAfterRemoval(task.id); // where the focus stays if a filter hides the moved card
     move(task.id, to);
     // The card is drawn again in its new column: the focus follows it.
     requestAnimationFrame(() => focusCard(task.id, '[data-drag-handle]'));

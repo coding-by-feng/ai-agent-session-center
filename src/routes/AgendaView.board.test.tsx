@@ -177,3 +177,62 @@ it('← and → go to the next column with a card; ↑ and ↓ stay in the colum
   press('ArrowLeft');
   expect(at()).toBe('p1');
 });
+
+describe('a subtask inside a card is a task of its own', () => {
+  const deleteTask = vi.fn(async () => {});
+  const family = (over: Partial<AgendaTask> = {}) => {
+    show([task('p'), task('k1', { parentId: 'p', ...over }), task('k2', { parentId: 'p' })]);
+    useAgendaStore.setState({ deleteTask });
+  };
+  const box = (id: string) => screen.getByRole('checkbox', { name: `Mark "Task ${id}" as complete` });
+  beforeEach(() => deleteTask.mockClear());
+  it('its keys act on it, never on the parent', () => {
+    family();
+    act(() => box('k1').focus());
+    fireEvent.keyDown(box('k1'), { key: 'x' });
+    expect(actions.toggleTask.mock.calls).toEqual([['k1']]);
+    expect(document.activeElement).toHaveTextContent('Task k2');
+    act(() => box('k2').focus());
+    fireEvent.keyDown(box('k2'), { key: 'Backspace' });
+    expect(deleteTask.mock.calls).toEqual([['k2']]);
+  });
+  it('says its own step, and moves from its own menu', () => {
+    family({ startedAt: ago(9), reviewAt: ago(1), statusNote: 'try the drag' });
+    expect(card('p').textContent).toContain('Check: try the drag');
+    fireEvent.click(document.querySelector('[data-subtask-id="k1"] [aria-haspopup="menu"]') as HTMLElement);
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Actions for "Task k1"' })).getByRole('menuitemradio', { name: 'Working' }));
+    expect(actions.setColumn).toHaveBeenCalledWith('k1', 'working');
+  });
+  it('cannot be opened while it is still being added', () => {
+    show([task('p'), task('temp-1', { parentId: 'p' })]);
+    expect(screen.getByRole('button', { name: 'Task temp-1' })).toBeDisabled();
+  });
+});
+
+describe('a move goes where the person meant', () => {
+  const grip = (id: string) => card(id).querySelector('[data-drag-handle]') as HTMLElement;
+  it('a held or combined arrow key moves nothing', () => {
+    show([task('p')]);
+    fireEvent.keyDown(grip('p'), { key: 'ArrowRight', repeat: true });
+    fireEvent.keyDown(grip('p'), { key: 'ArrowRight', metaKey: true });
+    expect(actions.setColumn).not.toHaveBeenCalled();
+  });
+  it('a quick flick lands where it is let go', () => {
+    show([task('p')]);
+    document.elementFromPoint = (x: number) => column(x > 500 ? 'Reviewing' : 'Working');
+    const board = column('Pending').parentElement as HTMLElement;
+    act(() => {
+      fireEvent.pointerDown(grip('p'), { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+      fireEvent.pointerMove(board, { pointerId: 1, clientX: 300, clientY: 10 });
+      fireEvent.pointerUp(board, { pointerId: 1, clientX: 600, clientY: 10 });
+    });
+    expect(actions.setColumn.mock.calls).toEqual([['p', 'reviewing']]);
+  });
+  it('a click on ⠿ is not a drag', () => {
+    show([task('p')]);
+    document.elementFromPoint = () => column('Working');
+    fireEvent.pointerDown(grip('p'), { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerUp(column('Pending').parentElement as HTMLElement, { pointerId: 1, clientX: 11, clientY: 10 });
+    expect(actions.setColumn).not.toHaveBeenCalled();
+  });
+});

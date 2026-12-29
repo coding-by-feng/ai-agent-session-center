@@ -58,19 +58,14 @@ export function cardIndex(tasks: Iterable<AgendaTask>): Map<string, string> {
   return cards;
 }
 
-/** The tasks of one column as a flat list (the phone's tabs): each task goes with the card it sits in. */
-export function tasksInColumn(tasks: Iterable<AgendaTask>, column: AgendaColumn): AgendaTask[] {
-  const all = [...tasks];
-  const byId = new Map(all.map((t) => [t.id, t]));
-  const cards = cardIndex(all);
-  return all.filter((t) => columnOf(byId.get(cards.get(t.id) ?? t.id) ?? t) === column);
-}
-
 export interface AgendaCard {
   task: AgendaTask;
   /** The subtasks drawn inside it, any depth. */
   inside: AgendaTask[];
 }
+
+/** Every task of these cards, each card's own first. */
+export const cardTasks = (cards: readonly AgendaCard[]): AgendaTask[] => cards.flatMap((c) => [c.task, ...c.inside]);
 
 export interface AgendaColumnsView {
   quick: AgendaQuickFilter;
@@ -91,10 +86,7 @@ export interface AgendaColumnsBoard {
 const shippedAt = (task: AgendaTask): number => Date.parse(task.completedAt ?? task.updatedAt) || 0;
 
 /** Shipped within the last SHIPPED_DAYS. */
-export const shippedLately = (task: AgendaTask, now: Date): boolean => shippedAt(task) >= now.getTime() - SHIPPED_DAYS * DAY_MS;
-
-/** Newest first. */
-export const sortShipped = (tasks: readonly AgendaTask[]): AgendaTask[] => [...tasks].sort((a, b) => shippedAt(b) - shippedAt(a));
+const shippedLately = (task: AgendaTask, now: Date): boolean => shippedAt(task) >= now.getTime() - SHIPPED_DAYS * DAY_MS;
 
 /** Superfocus first, then Focus in its dragged order, then the chosen sort. */
 function sortCards(cards: AgendaCard[], sortBy: AgendaFilter['sortBy']): AgendaCard[] {

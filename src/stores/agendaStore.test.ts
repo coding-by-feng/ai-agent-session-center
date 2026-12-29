@@ -449,6 +449,25 @@ describe('the board’s columns (Dec 29 2026)', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(body(1)).toEqual({ completed: false, focused: false, started: true, reviewing: true, statusNote: 'Check me' });
   });
+  it('Undo after a Retry still knows what the task was', async () => {
+    has({ startedAt: 's', statusNote: 'which plan?', focusedAt: 'f', order: 7 });
+    fetchMock.mockRejectedValueOnce(new Error('offline'));
+    await S().setColumn('a', 'shipped');
+    const retry = lastAction();
+    // The first try had reached the server after all.
+    useAgendaStore.setState({ tasks: new Map([['a', t('a', { completed: true })]]) });
+    fetchMock.mockResolvedValue(ok(t('a', { completed: true })));
+    retry?.onClick();
+    await vi.advanceTimersByTimeAsync(0);
+    lastAction()?.onClick();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1].body))).toEqual({ completed: false, focused: true, started: true, statusNote: 'which plan?', order: 7 });
+  });
+  it('a server that knows no In progress says so on a move to Working', async () => {
+    fetchMock.mockResolvedValueOnce(ok(t('a')));
+    await S().setColumn('a', 'working');
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining('does not support In progress'), 'error', expect.any(Number));
+  });
   it('an older server that ignores Reviewing gets an explanation', async () => {
     fetchMock.mockResolvedValueOnce(ok(t('a', { startedAt: 's' })));
     await S().setColumn('a', 'reviewing');

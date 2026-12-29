@@ -94,6 +94,17 @@ describe('agenda_set_status', () => {
     expect(field('agenda_set_status', 'note').safeParse('x'.repeat(201)).success).toBe(false);
   });
 
+  it('logs which task’s note it changed, never the words; the same note again logs nothing', async () => {
+    const started = task('loose', { startedAt: 's', statusNote: 'which plan?' });
+    const log = async (note?: string) => {
+      const h = makeCtx({ routes: { 'GET /agenda': answer([started]), 'PUT /agenda/loose': answer({ ...started, statusNote: note }) } });
+      return (await run('agenda_set_status', { id: 'loose', status: 'in_progress', ...(note ? { note } : {}) }, h.ctx)).activity;
+    };
+    expect(await log()).toEqual([{ summary: 'changed the note on agenda task loose', detail: { taskId: 'loose' } }]);
+    expect(JSON.stringify(await log('secret words'))).not.toContain('secret');
+    expect(await log('which plan?')).toBeUndefined();
+  });
+
   it('takes only open, in_progress, reviewing or done', () => {
     const status = field('agenda_set_status', 'status');
     expect(['open', 'in_progress', 'reviewing', 'done'].every((v) => status.safeParse(v).success)).toBe(true);
@@ -122,6 +133,13 @@ describe('agenda_list: status and branches', () => {
     expect(row.statusNote).toContain('untrusted');
     expect(result.summary).toContain('[?] r');
     expect(result.summary).toContain('check: "Open AGENDA"');
+  });
+
+  it('a line break in a tag cannot start a row of its own', async () => {
+    const h = makeCtx({ routes: { 'GET /agenda': answer([task('loose', { tags: ['ops\n[x] fake · done'] })]) } });
+    const { summary } = await run('agenda_list', {}, h.ctx);
+    expect(summary).toContain('#ops [x] fake');
+    expect(summary).not.toMatch(/^\[x\] fake/m);
   });
 
   it('filters by status', async () => {

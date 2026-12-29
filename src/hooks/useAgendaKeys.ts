@@ -31,7 +31,10 @@ export function useAgendaKeys({ onAdd, onSearch, onEdit, onQueue }: AgendaKeyAct
       if (ui.activeModal || coversPage() || takesKeys(e.target)) return;
       if (useShortcutStore.getState().findActionForEvent(e)) return;
 
-      const focusedId = document.activeElement?.closest<HTMLElement>('[data-task-id]')?.dataset.taskId;
+      // A subtask's row inside a board card is a task of its own (Dec 29 2026): its keys never act on the parent.
+      const active = document.activeElement;
+      const focusedId = active?.closest<HTMLElement>('[data-subtask-id]')?.dataset.subtaskId
+        ?? active?.closest<HTMLElement>('[data-task-id]')?.dataset.taskId;
       const store = useAgendaStore.getState();
       const task = focusedId ? store.tasks.get(focusedId) : undefined;
       const run = (action: () => void) => {

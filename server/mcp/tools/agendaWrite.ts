@@ -251,11 +251,18 @@ const agendaSetStatus = defineTool({
     const was = statusOfTask(before);
     const moved = was !== facts.status;
     const words = STATUS_WORDS[facts.status];
+    const noteChanged = (args.status === 'in_progress' || args.status === 'reviewing') && (str(before.statusNote) ?? '') !== (args.note ?? '');
     const tail = args.status === 'done' && openSubtasks > 0 ? ` ${openSubtasks} subtask${openSubtasks === 1 ? ' is' : 's are'} still open under it.` : '';
     return {
       data: { ...facts, previous: was, openSubtasks },
       summary: `Agenda task ${plain(facts.id, 80)} is ${words}${moved ? '' : ' (it already was)'}${noted ? ', with your note' : ''}.${tail}`,
-      ...(moved ? { activity: [{ summary: `set agenda task ${plain(facts.id, 80)} ${words}`, detail: { taskId: facts.id } }] } : {}),
+      // A changed note may be another session's: the log says which task, never the words.
+      ...(moved || noteChanged ? {
+        activity: [{
+          summary: moved ? `set agenda task ${plain(facts.id, 80)} ${words}` : `changed the note on agenda task ${plain(facts.id, 80)}`,
+          detail: { taskId: facts.id },
+        }],
+      } : {}),
     };
   },
 });

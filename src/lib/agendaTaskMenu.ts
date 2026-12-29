@@ -1,6 +1,6 @@
 /** agendaTaskMenu — a task's ⋯ menu, shared by the board's cards and the Cards / List ones, and its priority's class. */
 import type { MenuSection } from '@/components/ui/Menu';
-import { AGENDA_COLUMNS, COLUMN_LABELS, columnOf } from '@/lib/agendaColumns';
+import { AGENDA_COLUMNS, COLUMN_LABELS, columnOf, type AgendaColumn } from '@/lib/agendaColumns';
 import { localDate } from '@/lib/agendaBoard';
 import { focusAfterRemoval } from '@/lib/agendaCards';
 import { PRIORITY_LABELS, PRIORITY_ORDER } from '@/lib/agendaTasks';
@@ -26,13 +26,16 @@ export function agendaMenuSections(task: AgendaTask, now: Date, { onLink, board 
     id, label, kind: 'radio' as const, checked: (task.dueDate ?? null) === dueDate, onSelect: () => void updateTask(task.id, { dueDate }),
   });
   const action = (id: string, label: string, onSelect: () => void) => ({ id, label, kind: 'action' as const, onSelect });
+  // In Cards and List a started task keeps its place; only shipping (or reopening) takes it away.
+  const goes = (c: AgendaColumn) => c !== columnOf(task) && (!!board || c === 'shipped' || task.completed);
   const leave = (then: () => void) => () => { focusAfterRemoval(task.id); then(); };
   return [
     {
       id: 'column',
       title: 'Move to',
       items: AGENDA_COLUMNS.map((c) => ({
-        id: c, label: COLUMN_LABELS[c], kind: 'radio' as const, checked: columnOf(task) === c, onSelect: leave(() => void setColumn(task.id, c)),
+        id: c, label: COLUMN_LABELS[c], kind: 'radio' as const, checked: columnOf(task) === c,
+        onSelect: goes(c) ? leave(() => void setColumn(task.id, c)) : () => void setColumn(task.id, c),
       })),
     },
     {
