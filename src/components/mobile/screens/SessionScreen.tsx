@@ -6,6 +6,7 @@
  *      Working · Opus 5.5 · high
  *   2 more need you ›                     only while other sessions wait
  *   [ Chat │ Changes │ Project │ Prompts │ Agents │ Commands │ Notes ] a plain shell: [ Terminal │ Project │ Commands │ Notes ]
+ *                                         OpenCode, Antigravity: those, with Prompts
  *                                         (the row scrolls sideways when it does not fit)
  *   …the segment…
  *
@@ -54,7 +55,7 @@ import { useChatStore } from '@/stores/chatStore';
 import { usePhoneNavStore } from '@/stores/phoneNavStore';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { sessionSubtitle } from '@/lib/chat/phoneStatus';
-import { detectCli } from '@/lib/cliDetect';
+import { detectAgentKind, detectCli } from '@/lib/cliDetect';
 import type { PeekPrompt } from '@/lib/promptPeek';
 import { countLiveAgents } from '@/lib/agentFlow';
 import { nextWaitingSession, waitingSessions } from '@/lib/chat/inboxModel';
@@ -87,7 +88,7 @@ const LABELS: Record<SessionSegment, string> = {
 };
 
 /** The session's tabs, with how many files changed on Changes ("Changes 12") and how many agents work on Agents ("Agents 2") and how many notes it has. */
-function useSegments(sessionId: string, hasChat: boolean) {
+function useSegments(sessionId: string, hasChat: boolean, hasPrompts: boolean) {
   const total = useSessionChangesTotal(sessionId);
   const added = total?.added ?? 0;
   const removed = total?.removed ?? 0;
@@ -97,13 +98,13 @@ function useSegments(sessionId: string, hasChat: boolean) {
   // The count is right before the tab is opened, as on the desktop.
   useEffect(() => { void useNotesStore.getState().loadNotes(sessionId); }, [sessionId]);
   return useMemo(
-    () => segmentsFor(hasChat).map((value) => {
+    () => segmentsFor(hasChat, hasPrompts).map((value) => {
       if (value === 'changes' && files > 0) return { value, label: LABELS[value], badge: <ChangesBadge total={{ added, removed, files }} /> };
       if (value === 'agents' && agents > 0) return { value, label: LABELS[value], badge: <CountBadge count={agents} words={`${agents === 1 ? 'agent' : 'agents'} working`} /> };
       if (value === 'notes' && notes > 0) return { value, label: LABELS[value], badge: <CountBadge count={notes} words={notes === 1 ? 'note' : 'notes'} /> };
       return { value, label: LABELS[value] };
     }),
-    [hasChat, added, removed, files, agents, notes],
+    [hasChat, hasPrompts, added, removed, files, agents, notes],
   );
 }
 
@@ -222,7 +223,9 @@ function SessionFrame({ session, segment }: { session: Session; segment: Session
   // The prompt the recent list asked the Prompts tab to open (a new object per tap, so a second tap reopens it).
   const [promptToOpen, setPromptToOpen] = useState<PeekPrompt | null>(null);
   const hasChat = sessionHasChat(detectCli(session));
-  const shown = shownSegment(segment, hasChat);
+  // Any agent's prompts are on the Mac, OpenCode's and Antigravity's too; a plain shell has none.
+  const hasPrompts = detectAgentKind(session) !== null;
+  const shown = shownSegment(segment, hasChat, hasPrompts);
   const terminalScreen = hasChat && shown === 'terminal';
   // The Chat read full screen (Oct 21 2026: in landscape the conversation got a thin strip
   // between the bar, the tabs and the box): no bar, no tabs, no footer; ⤡ or Back leaves it.
@@ -234,7 +237,7 @@ function SessionFrame({ session, segment }: { session: Session; segment: Session
   useEffect(() => (full && onTop ? openBackLayer(() => setChatFull(false)) : undefined), [full, onTop]);
   // The footer (and its waiting card) is hidden: the way out says when the agent waits on you.
   const needsYou = session.status === 'approval' || session.status === 'input';
-  const segments = useSegments(sessionId, hasChat);
+  const segments = useSegments(sessionId, hasChat, hasPrompts);
   useChatUnderTerminal(sessionId, terminalScreen);
   useCommandsBeforeTheyAreTyped(session);
   useFileLinksToProject(session, hasChat, shown === 'terminal');
@@ -259,11 +262,12 @@ function SessionFrame({ session, segment }: { session: Session; segment: Session
   }, [shown, show, sessionId]);
   // A file the chat names opens in the Project tab, whose browser takes the request (as from the terminal).
   const { projectPath } = session;
-  // "Use again" in Prompts: the text back in this session's composer (never sent), on Chat.
+  // "Use again" in Prompts: the text back in this session's composer (never sent), on Chat; without a Chat, in the
+  // Terminal's own line (SessionTerminal takes the draft).
   const useAgain = useCallback((text: string) => {
     useComposerDraftStore.getState().setDraft(sessionId, text);
-    show('chat');
-  }, [sessionId, show]);
+    show(hasChat ? 'chat' : 'terminal');
+  }, [sessionId, show, hasChat]);
   const openPrompt = useCallback((prompt: PeekPrompt) => {
     setRecentOpen(false);
     setPromptToOpen({ ...prompt });
@@ -300,8 +304,8 @@ function SessionFrame({ session, segment }: { session: Session; segment: Session
       backLabel={terminalScreen ? 'Back to Chat' : 'Back to the list'}
       onTitlePress={() => push(infoPath(sessionId))}
       // A plain shell has no Prompts tab and no prompts: no hold.
-      onTitleLongPress={hasChat ? () => setRecentOpen(true) : undefined}
-      titleLongPressHint={hasChat ? 'Hold for recent prompts' : undefined}
+      onTitleLongPress={hasPrompts ? () => setRecentOpen(true) : undefined}
+      titleLongPressHint={hasPrompts ? 'Hold for recent prompts' : undefined}
       scroll={false}
       chrome={!full}
       testId={terminalScreen ? 'phone-session-terminal' : 'phone-session'}

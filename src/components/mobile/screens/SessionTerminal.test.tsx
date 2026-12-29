@@ -80,6 +80,7 @@ vi.mock('@/stores/wsStore', async (importOriginal) => {
 });
 
 import SessionTerminal from './SessionTerminal';
+import { useComposerDraftStore } from '@/stores/composerDraftStore';
 import { usePresenceStore } from '@/stores/presenceStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { phoneTerminalTheme } from '@/lib/phoneThemes';
@@ -338,5 +339,23 @@ describe('SessionTerminal: the hold-to-talk mic', () => {
     render(<SessionTerminal session={session} />);
     expect(screen.getByTestId('raw-input')).not.toBeDisabled();
     expect(screen.getByTestId('dictate-button')).not.toBeDisabled();
+  });
+});
+
+describe('a prompt brought back with "Use again" (Dec 29 2026)', () => {
+  it('fills the line of an agent without a Chat, on one line, unsent, and only once', () => {
+    const calls = writes();
+    useComposerDraftStore.setState({ drafts: { s1: 'run the tests\nthen commit' } });
+    render(<SessionTerminal session={{ ...session, cliSource: 'opencode' } as Session} />);
+    expect(screen.getByLabelText('Type into the terminal')).toHaveValue('run the tests then commit');
+    expect(calls).toEqual([]);
+    expect(useComposerDraftStore.getState().drafts.s1).toBeUndefined();
+  });
+
+  it('leaves a Claude session’s draft to its Chat', () => {
+    useComposerDraftStore.setState({ drafts: { s1: 'half a thought' } });
+    render(<SessionTerminal session={session} />);
+    expect(screen.getByLabelText('Type into the terminal')).toHaveValue('');
+    expect(useComposerDraftStore.getState().drafts.s1).toBe('half a thought');
   });
 });

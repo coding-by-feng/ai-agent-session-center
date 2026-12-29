@@ -61,3 +61,17 @@ describe('AutocompleteTextarea commandMenu', () => {
     expect(screen.getByText('a.ts')).toBeInTheDocument();
   });
 });
+
+// Dec 29 2026: AASC has no command list for these agents, and offered them Claude's.
+describe('AutocompleteTextarea on an OpenCode or Antigravity session', () => {
+  it.each(['opencode', 'antigravity'])('%s: suggests no Claude command, and still lists files', async (cliSource) => {
+    useSessionStore.setState({ sessions: new Map([['s1', { sessionId: 's1', cliSource, model: 'claude-sonnet-5-6' } as unknown as Session]]) });
+    render(<Box />);
+    await userEvent.type(screen.getByLabelText('prompt'), '/cl');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fetchCommandIndex).not.toHaveBeenCalled();
+    expect(screen.queryByText(FOOTER)).toBeNull();
+    await userEvent.type(screen.getByLabelText('prompt'), ' @a');
+    await waitFor(() => expect(screen.getByText(FOOTER)).toBeInTheDocument(), { timeout: 2000 });
+  });
+});

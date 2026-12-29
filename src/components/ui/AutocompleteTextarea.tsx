@@ -43,7 +43,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchCommandIndex } from '@/lib/commandIndex';
 import { buildCommandMenu, type CommandMenuItem } from '@/lib/commandMenu';
 import { parseTrigger, type TriggerType } from '@/lib/autocompleteTrigger';
-import { detectCli } from '@/lib/cliDetect';
+import { commandCliOf } from '@/lib/cliDetect';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useSkillNotesStore } from '@/stores/skillNotesStore';
 import CommandMenuDropdown from './CommandMenuDropdown';
@@ -90,13 +90,6 @@ interface AutocompleteTextareaProps {
 }
 
 const DROPDOWN_MIN_DOWN_HEIGHT = 220;
-
-function sessionCli(sessionId: string): 'claude' | 'codex' {
-  const session = useSessionStore.getState().sessions.get(sessionId);
-  if (!session) return 'claude';
-  const cli = detectCli(session);
-  return cli ?? 'claude';
-}
 
 export default function AutocompleteTextarea({
   value,
@@ -155,10 +148,11 @@ export default function AutocompleteTextarea({
           setAcMenu(null);
           return;
         }
-        const cli = sessionCli(sessionId);
+        // Null: an agent whose commands AASC doesn't list, so nothing to offer.
+        const cli = commandCliOf(useSessionStore.getState().sessions.get(sessionId));
         // Codex is the only CLI with a `$skill` syntax. Elsewhere a `$` is
         // ordinary prompt text (`$HOME`, `$1`, a price) — leave it alone.
-        if (trigger.type === 'skill' && cli !== 'codex') {
+        if (!cli || (trigger.type === 'skill' && cli !== 'codex')) {
           setAcMenu(null);
           return;
         }

@@ -81,3 +81,13 @@ describe('PromptSkillChips', () => {
   });
 });
 
+
+// Dec 29 2026: `/simplify` is a Claude command, so on an OpenCode row it is only text.
+it('marks no Claude command on an OpenCode session', async () => {
+  useSessionStore.setState({ sessions: new Map([['o', session('o', 'opencode')]]) });
+  const { container } = render(<PromptTokens text="then /simplify" sessionId="o" />);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(marked(container)).toEqual([]);
+  expect(container.textContent).toBe('then /simplify');
+  expect(fetch).not.toHaveBeenCalled();
+});

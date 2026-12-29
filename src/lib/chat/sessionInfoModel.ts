@@ -8,7 +8,8 @@
 import type { Session } from '@/types';
 import { restartNeedsConfirm } from '@/lib/restartSession';
 import { formatModelLabel } from '@/lib/modelLabel';
-import { detectAgentKind, detectCli } from '@/lib/cliDetect';
+import { agentLabel } from '@/lib/agentKinds';
+import { detectAgentKind } from '@/lib/cliDetect';
 import { faultMark, isCompacting, isFinishingUp, phoneStatus } from './phoneStatus';
 import { describeUsage } from './usageModel';
 import { diskTone, formatBytes, usedPercent, type DiskReading } from '@/lib/diskUsage';
@@ -49,15 +50,10 @@ export function formatRunTime(session: Pick<Session, 'startedAt' | 'endedAt'>, n
   return `${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
-function cliName(session: Session): string | null {
-  const cli = detectCli(session);
-  return cli === 'claude' ? 'Claude Code' : cli === 'codex' ? 'Codex' : null;
-}
-
 /** "Claude Code · Working · 1h 12m": the Info screen's line under the title. */
 export function infoSubtitle(session: Session, now: number): string {
   const { label } = phoneStatus(session.status, faultMark(session), isCompacting(session), isFinishingUp(session, now));
-  return [cliName(session), label, formatRunTime(session, now)].filter(Boolean).join(' · ');
+  return [agentLabel(detectAgentKind(session)), label, formatRunTime(session, now)].filter(Boolean).join(' · ');
 }
 
 /** Why the model can't be changed from here, or null. */

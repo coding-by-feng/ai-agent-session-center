@@ -22,6 +22,7 @@ function str(val: unknown): string {
 }
 import { findClaudeProcess, killSession, archiveSession, setSessionTitle, setSessionCentralName, setSessionRemark, setSessionPinned, setPinnedOrder, setSessionRecap, setSessionRemoteVisible, setSessionAiPopupEnabled, setSessionHookLevel, setSessionAlertLevel, setSessionCardEffect, setSessionAccentColor, setSessionCharacterModel, setSummary, getSession, getAllSessions, detectSessionSource, createTerminalSession, findActiveSessionByConfig, deleteSessionFromMemory, clearAllSessions, resumeSession, reconnectSessionTerminal, reconnectOpsTerminal, registerSessionAlias, resolveSessionId, resumeQueueAfterCancel, syncPlanUsage, getSessionIdByTerminalId, clearSessionCentral, hasSplitTwin, healSplitCard, setLaunchResumeId, resumableIdOf, setSessionAgent } from './sessionStore.js';
 import { planSwitch, prepareHandoff, switchRefusal } from './agentSwitch.js';
+import { noSessionIdError, relaunchLosesNothing } from './restartGuard.js';
 import { config as serverConfig, CONFIG_PATH as SERVER_CONFIG_PATH, CONFIG_DIR as SERVER_DATA_DIR } from './serverConfig.js';
 import { saveServerConfigKeys } from './mobile/accountEnrollSetting.js';
 import { getLocalIP } from './networkInfo.js';
@@ -1893,14 +1894,10 @@ router.post('/sessions/:id/restart-terminal', async (req: Request, res: Response
     : (commandStartsWithCli(launchCommand, 'claude') || commandStartsWithCli(launchCommand, 'codex'))
       && !CLAUDE_SESSION_UUID_RE.test(resumeId);
   // A Codex with no prompts yet has no conversation to lose (its first prompt sends a hook), so a fresh relaunch is
-  // the same session (Dec 11 2026: the Formatted view's start card restarts a Codex that failed to start). A Claude
-  // card without hooks may still hold one AASC never heard about, so it stays refused.
-  const freshCodex = commandStartsWithCli(launchCommand, 'codex') && (session.promptHistory?.length ?? 0) === 0;
-  if (noResumableId && !freshCodex) {
-    res.status(409).json({
-      ok: false,
-      error: 'This session has not reported its Claude session id yet (no hook has arrived), so a restart could not bring its conversation back',
-    });
+  // the same session (Dec 11 2026: the Formatted view's start card restarts a Codex that failed to start). So has a
+  // new OpenCode or Antigravity whose hooks reach this card; a Claude card stays refused (restartGuard.ts).
+  if (noResumableId && !relaunchLosesNothing(session, launchCommand, { enabledClis: readEnabledClis(), isLocalHost })) {
+    res.status(409).json({ ok: false, error: noSessionIdError(restartKind) });
     return;
   }
 

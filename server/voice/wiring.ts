@@ -9,7 +9,7 @@ import { Router } from 'express';
 import type { Session } from '../../src/types/session.js';
 import type { SessionCentralMarker } from '../../src/types/central.js';
 import { sessionDisplayTitle } from '../../src/lib/sessionDisplayTitle.js';
-import { isCodexSession } from '../sessionKillPolicy.js';
+import { agentKindOfSession } from '../agentCli.js';
 import { getAllSessions, getSession, resolveSessionId } from '../sessionStore.js';
 import { onBroadcast } from '../wsManager.js';
 import { onTerminalHook } from '../hookSignals.js';
@@ -23,11 +23,8 @@ import { createServerPromptSubmitter } from '../promptWiring.js';
 import { centrals, resolveCentralSession } from '../mcp/centrals.js';
 import { isMcpEnabled } from '../mcp/runtime.js';
 import { serverBuiltinSeats } from '../mcp/builtinSeatsWiring.js';
-import { locateTranscript } from '../chat/transcriptLocator.js';
-import { readClaudeChatPage } from '../chat/claudeTranscript.js';
-import { readCodexChatPage } from '../chat/codexTranscript.js';
-import { ASSISTANT_TEXT_CAP_MAX } from '../chat/chatEntries.js';
 import { createBrain, callableCentrals, findBrain, type BrainDeps, type BrainEntry, type BrainSession } from './brain.js';
+import { readBrainEntries } from './brainEntries.js';
 import { createCallManager, mayControl, type CallManager, type CallOwner } from './callManager.js';
 import { collectCallProgress, waitingOf, type CollectSession } from './callProgress.js';
 import { createAskWindows, type AskWindows } from './askWindows.js';
@@ -82,15 +79,10 @@ function toBrainSession(s: Session, centralId: string): BrainSession {
   };
 }
 
-/** A session's transcript entries, newest last (the same readers as the phone Chat). */
+/** What a session said, newest last (brainEntries.ts). */
 async function readEntries(b: BrainSession): Promise<readonly BrainEntry[] | null> {
   const session = getSession(b.sessionId);
-  if (!session) return null;
-  const location = await locateTranscript(session);
-  if (!location) return null;
-  const read = location.cli === 'codex' ? readCodexChatPage : readClaudeChatPage;
-  const page = await read(location.path, { assistantCap: ASSISTANT_TEXT_CAP_MAX });
-  return page.entries;
+  return session ? readBrainEntries(session) : null;
 }
 
 const isCleanupSeat = (centralId: string): boolean => serverBuiltinSeats().seatOf(centralId) === 'cleanup';
@@ -279,7 +271,7 @@ const toProgressSession = (s: Session): ProgressSession => ({
   title: sessionDisplayTitle(s),
   status: s.status,
   toolLog: s.toolLog ?? [],
-  cli: isCodexSession(s) ? 'codex' : 'claude',
+  cli: agentKindOfSession(s) ?? 'claude',
   card: s,
 });
 

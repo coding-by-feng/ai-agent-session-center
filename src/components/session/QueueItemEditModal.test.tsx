@@ -368,3 +368,15 @@ describe('QueueItemEditModal — predefined model steps', () => {
     expect(screen.queryByRole('button', { name: /set model/i })).toBeNull();
   });
 });
+
+// Dec 29 2026: `/effort` and `/model <name>` are Claude Code's; the other agents were offered them too.
+describe('QueueItemEditModal — an agent other than Claude', () => {
+  afterEach(() => useSessionStore.setState({ sessions: new Map() }));
+
+  it.each(['codex', 'opencode', 'antigravity'])('%s: offers no effort or model step', (cliSource) => {
+    useSessionStore.setState({ sessions: new Map([['sess', { sessionId: 'sess', cliSource } as unknown as Session]]) });
+    renderModal(mkItem());
+    expect(screen.queryByRole('button', { name: /set effort/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /set model/i })).toBeNull();
+  });
+});

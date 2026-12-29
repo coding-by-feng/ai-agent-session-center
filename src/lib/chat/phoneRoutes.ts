@@ -325,24 +325,28 @@ export function defaultSegment(cli: string | null): SessionSegment {
 // Segments and the terminal (AASC-56)
 // ---------------------------------------------------------------------------
 
-/** Claude Code and Codex sessions have a transcript, so a Chat; anything else is a shell to the phone. */
+/** Claude Code and Codex sessions have a transcript, so a Chat; anything else shows its terminal. */
 export function sessionHasChat(cli: string | null): boolean {
   return defaultSegment(cli) === 'chat';
 }
 
-/** The tabs a session shows: Chat · Changes · Project · Prompts · Agents · Commands · Notes, or Terminal · Project · Commands · Notes for a shell. */
-export function segmentsFor(hasChat: boolean): readonly SessionSegment[] {
-  return hasChat ? ['chat', 'changes', 'project', 'prompts', 'agents', 'commands', 'notes'] : ['terminal', 'project', 'commands', 'notes'];
+/**
+ * The tabs a session shows: Chat · Changes · Project · Prompts · Agents · Commands · Notes, or Terminal · Project ·
+ * Commands · Notes for a shell. OpenCode and Antigravity have no Chat but do have prompts (`hasPrompts`, Dec 29 2026):
+ * the shell's tabs and Prompts.
+ */
+export function segmentsFor(hasChat: boolean, hasPrompts = hasChat): readonly SessionSegment[] {
+  if (hasChat) return ['chat', 'changes', 'project', 'prompts', 'agents', 'commands', 'notes'];
+  return hasPrompts ? ['terminal', 'project', 'prompts', 'commands', 'notes'] : ['terminal', 'project', 'commands', 'notes'];
 }
 
 /**
- * What a session screen at `segment` shows. A shell has no Chat, Changes, Prompts or Agents, so a
- * path to one (a selection that opened Chat, a link) shows its Terminal; a
+ * What a session screen at `segment` shows. A shell has no Chat, Changes, Prompts or Agents (an agent
+ * without a Chat has Prompts), so a path to one (a selection that opened Chat, a link) shows its Terminal; a
  * chat session's `terminal` is its pushed terminal screen, not a tab.
  */
-export function shownSegment(segment: SessionSegment, hasChat: boolean): SessionSegment {
-  if (hasChat) return segment;
-  return segment === 'chat' || segment === 'changes' || segment === 'prompts' || segment === 'agents' ? 'terminal' : segment;
+export function shownSegment(segment: SessionSegment, hasChat: boolean, hasPrompts = hasChat): SessionSegment {
+  return segment === 'terminal' || segmentsFor(hasChat, hasPrompts).includes(segment) ? segment : 'terminal';
 }
 
 /** The screens that open a session on `segment`, above whatever is under them. */

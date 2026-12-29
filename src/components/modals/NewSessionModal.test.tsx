@@ -4,6 +4,7 @@ import NewSessionModal from './NewSessionModal';
 import { useMcpStore } from '@/stores/mcpStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { useSessionStore } from '@/stores/sessionStore';
+import { useEnabledAgentsStore } from '@/stores/enabledAgentsStore';
 import { useFullControlStore } from '@/stores/fullControlStore';
 import { useUiStore } from '@/stores/uiStore';
 import { showToast } from '@/components/ui/ToastContainer';
@@ -224,6 +225,53 @@ describe('NewSessionModal in the phone app', () => {
       vi.mocked(useFullControlStore.getState().ask).mockResolvedValue(true);
       fireEvent.click(screen.getByText('CREATE'));
       await waitFor(() => expect(sent(fetchMock)[0]).toMatchObject({ command: 'claude', permissionMode: 'bypassPermissions' }));
+    });
+
+    // Dec 29 2026: OpenCode and Antigravity could only be started in Default from a phone.
+    describe('OpenCode and Antigravity', () => {
+      beforeEach(() => useEnabledAgentsStore.setState({ enabledClis: ['claude', 'codex', 'opencode', 'antigravity'] }));
+      afterEach(() => useEnabledAgentsStore.setState({ enabledClis: null }));
+      const options = () => screen.getAllByRole('option').map((o) => o.textContent);
+      const pick = (name: string) => {
+        fireEvent.click(screen.getByTitle('Run mode'));
+        fireEvent.mouseDown(screen.getByRole('option', { name }));
+      };
+
+      it('offers each its own modes, back on Default when the agent changes', () => {
+        setUp(false);
+        pick('Auto');
+        fireEvent.click(screen.getByRole('button', { name: 'OpenCode' }));
+        expect(screen.getByTitle('Run mode')).toHaveTextContent('Default');
+        fireEvent.click(screen.getByTitle('Run mode'));
+        expect(options()).toEqual(['Default', 'Auto-approve']);
+        fireEvent.mouseDown(screen.getByRole('option', { name: 'Auto-approve' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Antigravity' }));
+        expect(screen.getByTitle('Run mode')).toHaveTextContent('Default');
+        fireEvent.click(screen.getByTitle('Run mode'));
+        expect(options()).toEqual(['Default', 'Accept edits', 'Plan', 'Auto', 'Bypass permissions']);
+      });
+
+      it('starts Antigravity in Plan without Full control', async () => {
+        const fetchMock = setUp(false);
+        fireEvent.click(screen.getByRole('button', { name: 'Antigravity' }));
+        pick('Plan');
+        fireEvent.click(screen.getByText('CREATE'));
+        await waitFor(() => expect(sent(fetchMock)[0]).toMatchObject({ command: 'agy', permissionMode: 'plan' }));
+        expect(useFullControlStore.getState().ask).not.toHaveBeenCalled();
+      });
+
+      it.each([['OpenCode', 'Auto-approve', 'opencode'], ['Antigravity', 'Auto', 'agy']])('starts %s in %s only once it is open', async (agent, mode, command) => {
+        const fetchMock = setUp(false);
+        fireEvent.click(screen.getByRole('button', { name: agent }));
+        pick(mode);
+        expect(screen.getByText(/Needs Full control/)).toBeInTheDocument();
+        fireEvent.click(screen.getByText('CREATE'));
+        await waitFor(() => expect(useFullControlStore.getState().ask).toHaveBeenCalled());
+        expect(sent(fetchMock)).toEqual([]);
+        vi.mocked(useFullControlStore.getState().ask).mockResolvedValue(true);
+        fireEvent.click(screen.getByText('CREATE'));
+        await waitFor(() => expect(sent(fetchMock)[0]).toMatchObject({ command, permissionMode: 'auto' }));
+      });
     });
 
     it('keeps the other ways closed without it', async () => {

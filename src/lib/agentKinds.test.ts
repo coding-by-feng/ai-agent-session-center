@@ -83,6 +83,13 @@ describe('agentKinds', () => {
       }
     });
 
+    it('drops an AI popup’s opening prompt, so reopening it never asks again', () => {
+      const id = 'd291a3f2-c43a-4537-a7e8-3a1033272cef';
+      expect(extraAgentResumeLine('antigravity', id, 'agy --mode plan --prompt-interactive Explain this; rm x')).toBe(`agy --mode plan --conversation ${id}`);
+      expect(extraAgentResumeLine('antigravity', id, 'agy -i Explain this')).toBe(`agy --conversation ${id}`);
+      expect(extraAgentResumeLine('antigravity', id, `agy -r ${id} --resume ${id}`)).toBe(`agy --conversation ${id}`);
+    });
+
     it('uses the bare command when the stored line is another agent’s', () => {
       expect(extraAgentResumeLine('opencode', 'ses_abcdefgh123', 'claude --resume x')).toBe('opencode -s ses_abcdefgh123');
     });

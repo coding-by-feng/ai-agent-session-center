@@ -5,6 +5,7 @@ import {
   canRestartSession,
   formatRunTime,
   infoGauges,
+  infoSubtitle,
   killMessage,
   modelWords,
   restartBlocker,
@@ -103,5 +104,20 @@ describe('sendSessionCommand', () => {
     await expect(sendSessionCommand('s1', '/model opus')).resolves.toEqual({ ok: false, error: 'Your Mac refused it (HTTP 500)' });
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     await expect(sendSessionCommand('s1', '/model opus')).resolves.toEqual({ ok: false, error: 'Couldn’t reach your Mac.' });
+  });
+});
+
+describe('the line under Info’s title', () => {
+  it.each([
+    ['claude', 'Claude Code · '],
+    ['codex', 'Codex · '],
+    ['opencode', 'OpenCode · '],
+    ['antigravity', 'Antigravity · '],
+  ])('starts with the agent’s name: %s', (cliSource, start) => {
+    expect(infoSubtitle(s({ cliSource, startedAt: 0 } as Partial<Session>), 60_000).startsWith(start)).toBe(true);
+  });
+
+  it('names no agent for a plain shell', () => {
+    expect(infoSubtitle(s({ startedAt: 0 }), 60_000).split(' · ')).toHaveLength(2);
   });
 });

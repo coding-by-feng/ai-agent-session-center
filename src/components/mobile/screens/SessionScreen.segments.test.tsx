@@ -273,6 +273,28 @@ describe('a plain shell session (no chat)', () => {
   });
 });
 
+// Dec 29 2026: these agents' prompts were on the Mac all along, but the phone sent "All prompts" to the terminal.
+describe('an OpenCode or Antigravity session (no chat, but prompts)', () => {
+  const opencode = { ...base, sessionId: 'oc', title: 'oc', cliSource: 'opencode' } as unknown as Session;
+  beforeEach(() => useSessionStore.setState({ sessions: new Map([['oc', opencode]]) }));
+
+  it('has a Prompts tab beside its Terminal', async () => {
+    show(opencode, 'prompts');
+    expect(tabNames()).toEqual(['Terminal', 'Project', 'Prompts', 'Commands', 'Notes']);
+    expect(screen.getByRole('tab', { name: 'Prompts' })).toHaveAttribute('aria-selected', 'true');
+    expect((await screen.findByTestId('prompts')).textContent).toBe('oc');
+  });
+
+  it('"Use again" goes to the Terminal, whose line takes the words', async () => {
+    const user = userEvent.setup();
+    useComposerDraftStore.setState({ drafts: {} });
+    show(opencode, 'prompts');
+    await user.click(await screen.findByTestId('prompts'));
+    expect(useComposerDraftStore.getState().drafts.oc).toBe('run it again');
+    expect(stack()).toEqual(['/sessions', '/sessions/oc/terminal']);
+  });
+});
+
 // Oct 21 2026: in landscape the conversation got a thin strip between the bar, the tabs and the box.
 describe('reading the chat full screen', () => {
   const chrome = () => ({
