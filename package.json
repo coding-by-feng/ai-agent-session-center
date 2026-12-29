@@ -89,7 +89,6 @@
     "@agentclientprotocol/sdk": "^2.15.0",
     "@hookform/resolvers": "^5.2.2",
     "@modelcontextprotocol/sdk": "^1.32.1",
-    "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.5.0",
     "@simplewebauthn/browser": "^14.2.0",
     "@simplewebauthn/server": "^14.2.1",

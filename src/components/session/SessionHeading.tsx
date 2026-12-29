@@ -15,9 +15,9 @@ import DiskChip from './DiskChip';
 import { IS_LITE } from '@/lib/edition';
 import SessionRuntimeChip from './SessionRuntimeChip';
 import { resolveRuntimeDisplay } from '@/lib/sessionRuntime';
-import AgendaPanelButton from './AgendaPanelButton';
+import PanelButtons, { MinimizeButton } from './PanelButtons';
 import IconButton from '@/components/ui/IconButton';
-import { CollapseRailIcon, EditIcon, MinimizeIcon, PinIcon, SkullIcon } from '@/components/ui/icons';
+import { EditIcon, PinIcon, SkullIcon } from '@/components/ui/icons';
 import { KILL_MODAL_ID } from './KillConfirmModal';
 import { useShortcutStore } from '@/stores/shortcutStore';
 import { keyComboToString } from '@/lib/shortcutKeys';
@@ -29,7 +29,6 @@ import { PEEK_HOVER_DELAY_MS } from '@/lib/promptPeek';
 import { tooltips } from '@/lib/tooltips';
 import { ASLEEP, statusOrCompacting } from '@/lib/sessionStatusStyle';
 import StatusBadge from './StatusBadge';
-import { isPopoutWindow } from '@/lib/windowRole';
 import styles from '@/styles/modules/DetailPanel.module.css';
 
 interface Props {
@@ -38,6 +37,8 @@ interface Props {
   index: number;
   /** In the left rail (stacked), not the top bar. */
   isVertical: boolean;
+  /** The wide layout: the panel's own buttons are over the list, not here. */
+  wideRail?: boolean;
   statusLabel?: string;
   duration?: string;
   isDisconnected?: boolean;
@@ -49,11 +50,10 @@ interface Props {
 }
 
 export default function SessionHeading({
-  session: currentSession, index: currentIndex, isVertical,
+  session: currentSession, index: currentIndex, isVertical, wideRail = false,
   statusLabel, duration, isDisconnected,
   onClose, controls, model, listActions,
 }: Props) {
-  const toggleNavRailCollapsed = useUiStore((s) => s.toggleNavRailCollapsed);
   const primaryName = currentSession.title || currentSession.projectName || '(untitled)';
   const secondaryName = currentSession.title && currentSession.projectName && currentSession.title !== currentSession.projectName
     ? currentSession.projectName
@@ -148,26 +148,6 @@ export default function SessionHeading({
     setHeaderEditing(false);
   }
 
-  // Fold the left rail to a thin strip (left dock only).
-  const collapseRail = isVertical ? (
-    <span className={styles.switcherCollapseBtn}>
-      <IconButton size="sm" label="Collapse session panel" onClick={toggleNavRailCollapsed}>
-        <CollapseRailIcon />
-      </IconButton>
-    </span>
-  ) : null;
-  // Only where useAgendaToggle answers the button: no AGENDA in Lite or in a pop-out window.
-  const showAgendaButton = !IS_LITE && !isPopoutWindow();
-  const minimizeButton = onClose ? (
-    // switcherMinimizeBtn: the phone breakpoint pulls it to the FRONT of the
-    // wrap order (it is how you get back to the session list). On the wrapper:
-    // Tooltip wraps the button in a span, and that span is the flex item.
-    <span className={styles.switcherMinimizeBtn}>
-      <IconButton size="sm" label="Minimize" ariaLabel="Minimize session panel" onClick={onClose}>
-        <MinimizeIcon />
-      </IconButton>
-    </span>
-  ) : null;
   const sessionIcons = (
     <>
       <IconButton size="sm" label="Rename session" className={styles.switcherRenameBtn} onClick={beginHeaderEdit}>
@@ -208,12 +188,7 @@ export default function SessionHeading({
             <PlanUsageChip session={currentSession} />
             {/* The disk this session works on (Nov 26 2026): room left, amber when low, red near full. */}
             {!IS_LITE && <DiskChip sessionId={currentSession.sessionId} compact />}
-            <span className={styles.switcherPanelButtons}>
-              {/* Agenda (Dec 5 2026): app-level, so it sits with the panel's own buttons, not the session's. */}
-              {showAgendaButton && <AgendaPanelButton />}
-              {collapseRail}
-              {minimizeButton}
-            </span>
+            {!wideRail && <PanelButtons onMinimize={onClose} />}
           </div>
         ) : (
           <>
@@ -377,7 +352,7 @@ export default function SessionHeading({
           )}
         </div>
         {!isVertical && listActions}
-        {!isVertical && minimizeButton}
+        {!isVertical && onClose && <MinimizeButton onClick={onClose} />}
       </div>
     </div>
   );

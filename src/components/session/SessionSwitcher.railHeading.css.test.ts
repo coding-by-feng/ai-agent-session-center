@@ -1,6 +1,5 @@
-// The rail heading `Sessions [List|Card] 📞N 🔔 View +` stays on one line down to the narrowest rail (Dec 24 2026): the user chose
-// the compact + so this row never wraps, and the 📞N added that day wrapped VIEW and + below ~330px. The label gives way
-// (ellipsis) before any control moves; the controls are the bell's 28px squares, 📞's count a corner badge like the
+// The rail heading `☑N « −  [List|Card] 📞N 🔔 View +` stays on one line down to the narrowest rail (Dec 24 2026): the user chose
+// the compact + so this row never wraps, and the 📞N added that day wrapped VIEW and + below ~330px. The controls are the bell's 28px squares, 📞's count a corner badge like the
 // bell's. No unit test lays out CSS, so the stylesheets are read here; the rendered check measures it.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -35,15 +34,22 @@ describe('rail heading row', () => {
     expect(rule(panel, '.railHeading')).toMatch(/flex-wrap:\s*nowrap/);
     expect(rule(panel, '.railHeading')).not.toMatch(/flex-wrap:\s*wrap/);
   });
-  it('lets the Sessions label shrink to an ellipsis first', () => {
-    const label = rule(panel, '.railHeading strong');
-    expect(label).toMatch(/min-width:\s*0/);
-    expect(label).toMatch(/overflow:\s*hidden/);
-    expect(label).toMatch(/text-overflow:\s*ellipsis/);
-    expect(label).toMatch(/white-space:\s*nowrap/);
+  // Dec 29 2026: the panel's Agenda, « and − took the place of the word "Sessions" in the wide layout.
+  it('puts the panel buttons at the left end, the list\'s own at the right', () => {
+    expect(rule(panel, '.railHeading')).toMatch(/justify-content:\s*flex-end/);
+    expect(rule(panel, '.railHeading > .switcherPanelButtons')).toMatch(/margin:\s*0 auto 0 0/);
+  });
+  it('moves the open count to the Agenda icon\'s corner when the list is narrow', () => {
+    const from = panel.search(/@container \(max-width: 265px\)/);
+    expect(from).toBeGreaterThan(0);
+    expect(rule(containerBlock(panel.slice(from))!.body, '.railHeading .switcherAgendaCount')).toMatch(/position:\s*absolute/);
+  });
+  it('moves the buttons exactly where the stylesheet gives the list its own column', () => {
+    const query = /WIDE_RAIL_QUERY = '([^']+)'/.exec(read('src/components/session/DetailPanel.tsx'))![1];
+    expect(panel).toContain(`@media ${query} {\n  .panelInnerLeft:has(> .switcherBarVertical > .sessionRail)`);
   });
   it('keeps every control at its own size', () => {
-    expect(rule(panel, '.railHeading > :not(strong)')).toMatch(/flex:\s*none/);
+    expect(rule(panel, '.railHeading > *')).toMatch(/flex:\s*none/);
   });
   it('makes 📞 a 28px square like the bell, its count a corner badge', () => {
     // Outranks .headerIconBtn's 32px (another module, which may load later).
@@ -54,7 +60,7 @@ describe('rail heading row', () => {
     expect(rule(voice, '.railCallsCount')).toMatch(/position:\s*absolute/);
   });
 
-  // Dec 27 2026: List | Card joined the row. "Sessions" still shows whole at the default 230px: View is always its icon
+  // Dec 27 2026: List | Card joined the row. View is always its icon
   // alone (28px, 44px on touch), and a narrow rail draws only the look you can switch to.
   it('keeps View an icon, and draws one half of List | Card in a narrow rail', () => {
     expect(rule(panel, '.railHeading')).toMatch(/container-type:\s*inline-size/);

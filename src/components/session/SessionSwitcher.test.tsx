@@ -2567,6 +2567,31 @@ describe('SessionSwitcher — start a session without leaving the panel', () => 
     }
   });
 
+  // Dec 29 2026: with the list in its own column, the three lead its heading, where the word "Sessions" was.
+  it('in the wide layout, Agenda, « and − lead the list heading and the session header has none', () => {
+    const prev = useUiStore.getState().navPosition;
+    useUiStore.setState({ navPosition: 'left' });
+    const onClose = vi.fn();
+    try {
+      const { container } = render(
+        <SessionSwitcher currentSession={session} sessions={new Map([[session.sessionId, session]])} onSwitch={vi.fn()} onClose={onClose} wideRail />,
+      );
+      expect(container.querySelector('[class*="switcherUsageLine"] [class*="switcherPanelButtons"]')).toBeNull();
+      const names = [...container.querySelectorAll('[class*="railHeading"] button')].map((b) => b.getAttribute('aria-label'));
+      expect(names[0]).toMatch(/^Agenda/);
+      expect(names.slice(1, 3)).toEqual(['Collapse session panel', 'Minimize session panel']);
+      expect(names[names.length - 1]).toBe('New session or room');
+      // The word is for screen readers only.
+      expect(container.querySelector('[class*="railHeading"] strong')!.className).toMatch(/srOnly/);
+      fireEvent.click(screen.getByRole('button', { name: 'Minimize session panel' }));
+      expect(onClose).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse session panel' }));
+      expect(useUiStore.getState().navRailCollapsed).toBe(true);
+    } finally {
+      act(() => useUiStore.setState({ navPosition: prev, navRailCollapsed: false }));
+    }
+  });
+
   it('in the top bar there is no «', () => {
     const { container } = renderSwitcher();
     expect(container.querySelector('[class*="switcherBarVertical"]')).toBeNull();

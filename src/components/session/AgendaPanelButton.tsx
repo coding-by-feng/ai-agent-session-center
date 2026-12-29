@@ -1,6 +1,6 @@
 /**
  * AgendaPanelButton — the session panel's Agenda button (Dec 5 2026), first of the panel's own buttons on its
- * top line (« fold · PINNED · − minimize). App-level, not the session's: it opens the AGENDA tab exactly as the
+ * buttons (PanelButtons: Agenda · « fold · − minimize). App-level, not the session's: it opens the AGENDA tab exactly as the
  * toggleAgenda shortcut does (useAgendaToggle answers AGENDA_TOGGLE_EVENT), so pressing the shortcut there comes
  * back to this panel. The badge is the open-task count the NavBar AGENDA tab shows.
  *

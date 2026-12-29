@@ -19,6 +19,7 @@ import { useFinishedCleared } from '@/hooks/useFinishedSeen';
 import { unseenFinishIds } from '@/lib/attentionInbox';
 import { useAttentionStore } from '@/stores/attentionStore';
 import { IS_LITE } from '@/lib/edition';
+import PanelButtons from './PanelButtons';
 import RailAttentionBell from './RailAttentionBell';
 import RailCallsButton from '@/components/voice/RailCallsButton';
 import RailCallsFrame from '@/components/voice/RailCallsFrame';
@@ -29,7 +30,6 @@ import IconButton from '@/components/ui/IconButton';
 import { ExpandRailIcon } from '@/components/ui/icons';
 import { useShortcutStore } from '@/stores/shortcutStore';
 import { keyComboToGlyphs } from '@/lib/shortcutKeys';
-import chipStyles from '@/styles/modules/Chip.module.css';
 import { isPopoutWindow } from '@/lib/windowRole';
 import RemoteComputerFrames from './RemoteComputerFrames';
 import ComputerScopeRow from './ComputerScopeRow';
@@ -45,6 +45,7 @@ import { frameSwitchItems, orderSwitchItems } from '@/lib/sessionSwitchItems';
 import { useRemoteStripData } from '@/hooks/useRemoteStripData';
 import { useComputerFilterStore } from '@/stores/remoteChecksStore';
 import { buildRemoteFrames, resolveComputerFilter, showsLocal, type RemoteFrame } from '@/lib/remoteStrip';
+import chipStyles from '@/styles/modules/Chip.module.css';
 import styles from '@/styles/modules/DetailPanel.module.css';
 import SessionHeading from './SessionHeading';
 import RailFrames from './RailFrames';
@@ -58,6 +59,8 @@ interface Props {
   duration?: string;
   isDisconnected?: boolean;
   onClose?: () => void;
+  /** The list has its own column beside the open session (DetailPanel): the panel's buttons lead its heading. */
+  wideRail?: boolean;
   controls?: React.ReactNode;
   model?: string;
 }
@@ -86,7 +89,7 @@ function openRemoteMatch(frame: RemoteFrame | undefined, control: ComputerContro
 export default function SessionSwitcher({
   currentSession, sessions, onSwitch,
   statusLabel, duration, isDisconnected,
-  onClose,
+  onClose, wideRail = false,
   controls, model,
 }: Props) {
   // Sessions that finished work (transitioned to "waiting") but haven't been viewed
@@ -364,6 +367,7 @@ export default function SessionSwitcher({
         session={currentSession}
         index={currentIndex}
         isVertical={isVertical}
+        wideRail={wideRail}
         statusLabel={statusLabel}
         duration={duration}
         isDisconnected={isDisconnected}
@@ -376,7 +380,8 @@ export default function SessionSwitcher({
       <div className={styles.sessionRail}>
       {isVertical && (
         <div className={styles.railHeading}>
-          <strong>{t('phone.tab.sessions')}</strong>
+          <strong className={chipStyles.srOnly}>{t('phone.tab.sessions')}</strong>
+          {wideRail && <PanelButtons onMinimize={onClose} />}
           {listActions}
         </div>
       )}

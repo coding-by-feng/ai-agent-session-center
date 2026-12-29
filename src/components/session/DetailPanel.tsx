@@ -13,12 +13,16 @@ import { useWsStore } from '@/stores/wsStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { useMcpStore } from '@/stores/mcpStore';
 import { callOfSession, useVoiceCallStore } from '@/stores/voiceCallStore';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useSessionHasCall } from '@/hooks/useSessionCallView';
 import { callHistoryKey, useCallHistory, useVoiceCentralId } from '@/hooks/useCallHistory';
 import { useWakeAsleepSession } from '@/hooks/useWakeAsleepSession';
 import ResizablePanel from '@/components/ui/ResizablePanel';
 import DetailTabs from './DetailTabs';
 import ConversationView from './ConversationView';
+/** Where DetailPanel.module.css gives the list its own column beside the open session; keep the two the same. */
+const WIDE_RAIL_QUERY = '(min-width: 960px) and (pointer: fine)';
+
 // AI POPUPS is an on-demand tab, but a static import still put its
 // react-markdown/remark dependency (via PopupResponse) in the eager entry chunk.
 const AiPopupHistory = lazy(() => import('./AiPopupHistory'));
@@ -553,6 +557,7 @@ export default function DetailPanel() {
   const navPosition = useUiStore((s) => s.navPosition);
   const maximized = useUiStore((s) => s.maximized);
   const setMaximized = useUiStore((s) => s.setMaximized);
+  const wideWindow = useMediaQuery(WIDE_RAIL_QUERY);
 
   const session: Session | undefined = selectedSessionId
     ? sessions.get(selectedSessionId)
@@ -913,6 +918,7 @@ export default function DetailPanel() {
       duration={durText}
       isDisconnected={isDisconnected}
       onClose={minimizeDetailPanel}
+      wideRail={wideWindow && navLeft && !remote}
       model={displaySession.model}
       controls={
         // This session's own controls (kill, restart, share…) would act on it, not on the one shown from another computer.
