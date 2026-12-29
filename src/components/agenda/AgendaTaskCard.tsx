@@ -10,80 +10,24 @@
  * With `draggable`, a ⠿ handle before the checkbox moves the card (AgendaReorderList does the dragging).
  */
 import { memo, type MouseEvent } from 'react';
-import Chip from '@/components/ui/Chip';
 import IconButton from '@/components/ui/IconButton';
-import Menu, { type MenuSection } from '@/components/ui/Menu';
+import Menu from '@/components/ui/Menu';
 import { MoreActionsIcon } from '@/components/ui/icons';
 import AgendaSessionChips from '@/components/agenda/AgendaSessionChips';
 import TaskText from '@/components/agenda/TaskText';
 import AgendaCardMedia from '@/components/agenda/AgendaCardMedia';
 import { detailsSnippet } from '@/lib/agendaMarkdown';
 import { FocusIcon, GripIcon, QueueInIcon, StartIcon, StopIcon, SubtaskIcon } from '@/components/agenda/agendaIcons';
-import { ageLabel, formatDueDate, inProgressLabel, inProgressParts, localDate } from '@/lib/agendaBoard';
+import AgendaDueChip from '@/components/agenda/AgendaDueChip';
+import AgendaStepLine from '@/components/agenda/AgendaStepLine';
+import { ageLabel, elapsedLabel } from '@/lib/agendaBoard';
+import { PRIORITY_CLASS, agendaMenuSections } from '@/lib/agendaTaskMenu';
 import { focusAfterRemoval } from '@/lib/agendaCards';
-import { PRIORITY_LABELS, PRIORITY_ORDER } from '@/lib/agendaTasks';
+import { PRIORITY_LABELS } from '@/lib/agendaTasks';
 import { isUnsavedTask, useAgendaStore } from '@/stores/agendaStore';
-import { useRoomStore } from '@/stores/roomStore';
-import { useAgendaViewStore } from '@/stores/agendaViewStore';
-import { agendaRoomLabel } from '@/lib/agendaRooms';
-import type { AgendaPriority, AgendaTask } from '@/types';
+import AgendaRoomLabel from '@/components/agenda/AgendaRoomLabel';
+import type { AgendaTask } from '@/types';
 import styles from '@/styles/modules/Agenda.module.css';
-
-const PRIORITY_CLASS: Record<AgendaPriority, string> = {
-  urgent: styles.priorityUrgent,
-  high: styles.priorityHigh,
-  medium: styles.priorityMedium,
-  low: styles.priorityLow,
-};
-
-function DueChip({ task, now }: { task: AgendaTask; now: Date }) {
-  if (!task.dueDate) return null;
-  const today = localDate(now);
-  const overdue = !task.completed && task.dueDate < today;
-  const dueToday = !task.completed && task.dueDate === today;
-  return (
-    <Chip tone={overdue ? 'danger' : dueToday ? 'warning' : 'neutral'}>
-      {dueToday ? 'Today' : `${overdue ? 'Overdue · ' : ''}${formatDueDate(task.dueDate, now)}`}
-    </Chip>
-  );
-}
-
-function menuSections(task: AgendaTask, now: Date, onLink: (id: string) => void): MenuSection[] {
-  const { updateTask, deleteTask, setSuperfocus } = useAgendaStore.getState();
-  const day = (offset: number) => localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset));
-  const due = (id: string, label: string, dueDate: string | null) => ({
-    id,
-    label,
-    kind: 'radio' as const,
-    checked: (task.dueDate ?? null) === dueDate,
-    onSelect: () => void updateTask(task.id, { dueDate }),
-  });
-  return [
-    {
-      id: 'priority',
-      title: 'Priority',
-      items: PRIORITY_ORDER.map((p) => ({
-        id: p, label: PRIORITY_LABELS[p], kind: 'radio', checked: task.priority === p, onSelect: () => void updateTask(task.id, { priority: p }),
-      })),
-    },
-    { id: 'due', title: 'Due', items: [due('today', 'Today', day(0)), due('tomorrow', 'Tomorrow', day(1)), due('week', 'In a week', day(7)), due('none', 'No date', null)] },
-    // Superfocus (Dec 15 2026): the one task now; "Back to Focus" lets it go, keeping Focus.
-    ...(task.completed ? [] : [{
-      id: 'superfocus',
-      items: [{
-        id: 'superfocus', label: task.superfocusedAt ? 'Back to Focus' : 'Superfocus', kind: 'action' as const,
-        onSelect: () => void setSuperfocus(task.id, !task.superfocusedAt),
-      }],
-    }]),
-    { id: 'link', items: [{ id: 'link', label: 'Link session…', kind: 'action', onSelect: () => onLink(task.id) }] },
-    {
-      id: 'delete',
-      items: [{
-        id: 'delete', label: 'Delete', kind: 'action', onSelect: () => { focusAfterRemoval(task.id); void deleteTask(task.id); },
-      }],
-    },
-  ];
-}
 
 /** Where a task sits among its subtasks (Dec 19 2026, agendaTree.ts). */
 export interface AgendaNest {
@@ -140,7 +84,7 @@ function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink, 
   }
 
   const className = [
-    styles.card, PRIORITY_CLASS[task.priority], layout === 'list' && styles.row,
+    styles.card, styles[PRIORITY_CLASS[task.priority]], layout === 'list' && styles.row,
     task.completed && styles.completed, unsaved && styles.unsaved, started && styles.inProgress,
     draggable && !unsaved && styles.canDrag,
   ].filter(Boolean).join(' ');
@@ -194,22 +138,23 @@ function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink, 
           <div className={styles.title}><TaskText text={task.title} /></div>
           {parentShown && <div className={styles.parentLine} title={`Subtask of “${parentShown}”`}>{`↳ in “${parentShown}”`}</div>}
           {task.description && detailsSnippet(task.description) && <div className={styles.description}><TaskText text={detailsSnippet(task.description)} /></div>}
+          {task.statusNote && <AgendaStepLine task={task} now={now} />}
           <AgendaCardMedia taskId={task.id} />
           {!unsaved && <AgendaSessionChips task={task} />}
         </div>
       </div>
       <div className={styles.cardFoot}>
         <div className={styles.meta} data-task-meta="">
-          {started && task.startedAt && <ProgressChip startedAt={task.startedAt} now={now} />}
+          {started && <ProgressChip task={task} now={now} />}
           {nest && nest.total > 0 && (
             <span className={styles.subtaskCount} title={`${nest.done} of ${nest.total} subtasks done`} aria-label={`${nest.done} of ${nest.total} subtasks done`}>
               {`${nest.done}/${nest.total}`}
             </span>
           )}
           <span className={styles.srOnly}>{`${PRIORITY_LABELS[task.priority]} priority`}</span>
-          <DueChip task={task} now={now} />
+          <AgendaDueChip task={task} now={now} />
           {task.tags.map((tag) => <span key={tag} className={styles.tag}>#{tag}</span>)}
-          <RoomLabel task={task} />
+          <AgendaRoomLabel task={task} />
           {age && <span className={styles.age} title={`Unchanged for ${age}`}>{age}</span>}
         </div>
         {!unsaved && (
@@ -243,7 +188,7 @@ function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink, 
                 )}
               </>
             )}
-            <Menu label={`Actions for ${named}`} triggerLabel="More" triggerIcon={<MoreActionsIcon />} size="md" align="end" sections={menuSections(task, now, onLink)} />
+            <Menu label={`Actions for ${named}`} triggerLabel="More" triggerIcon={<MoreActionsIcon />} size="md" align="end" sections={agendaMenuSections(task, now, { onLink })} />
           </div>
         )}
       </div>
@@ -252,11 +197,12 @@ function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink, 
 }
 
 /** Cut short in a narrow card: the words give way first ("In prog…"), the time never. */
-function ProgressChip({ startedAt, now }: { startedAt: string; now: Date }) {
-  const { label, time } = inProgressParts(startedAt, now);
-  const full = inProgressLabel(startedAt, now);
+function ProgressChip({ task, now }: { task: AgendaTask; now: Date }) {
+  const label = task.reviewAt ? 'Reviewing' : 'In progress';
+  const time = elapsedLabel(task.reviewAt ?? task.startedAt, now);
+  const full = time ? `${label} · ${time}` : label;
   return (
-    <span className={styles.progressChip} title={full} aria-label={full}>
+    <span className={`${styles.progressChip}${task.reviewAt ? ` ${styles.reviewChip}` : ''}`} title={full} aria-label={full}>
       <span className={styles.progressLabel} aria-hidden="true">{label}</span>
       {time && <span className={styles.progressTime} aria-hidden="true">{`· ${time}`}</span>}
     </span>
@@ -264,11 +210,3 @@ function ProgressChip({ startedAt, now }: { startedAt: string; now: Date }) {
 }
 
 export default memo(AgendaTaskCard);
-
-/** The room it is filed under (Dec 18 2026), as it is now; nothing for Ungrouped, or when the board groups by room. */
-function RoomLabel({ task }: { task: AgendaTask }) {
-  const label = useRoomStore((s) => agendaRoomLabel(s.rooms, task.room));
-  const byRoom = useAgendaViewStore((s) => s.groupBy === 'room');
-  if (!label || byRoom) return null;
-  return <span className={styles.roomLabel} title={`Room: ${label}`}>{label}</span>;
-}

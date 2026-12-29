@@ -879,6 +879,9 @@ const agendaUpdateSchema = z.object({
   superfocused: z.boolean().optional(),
   // In progress and the dragged place (Dec 8 2026): see agendaTaskChanges.ts.
   started: z.boolean().optional(),
+  // Reviewing and the line about its step (Dec 29 2026): see agendaTaskChanges.ts.
+  reviewing: z.boolean().optional(),
+  statusNote: z.string().max(200).nullable().optional(),
   order: z.number().finite().nullable().optional(),
   // Session links (Dec 2 2026), one at a time: see agendaTaskChanges.ts.
   // Another paired computer's session (Dec 8 2026): its computer's id and name come with it.

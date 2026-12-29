@@ -49,6 +49,6 @@ describe('the stored parent', () => {
     const local = { ...task('b', 'a'), createdAt: NOW, updatedAt: NOW };
     const body = taskToBody(local);
     expect(body).not.toHaveProperty('parentId');
-    expect(bodyToTask('b', { ...body, title: 'Renamed' }, undefined, undefined, undefined, local.parentId)).toMatchObject({ title: 'Renamed', parentId: 'a' });
+    expect(bodyToTask('b', { ...body, title: 'Renamed' }, { parentId: local.parentId })).toMatchObject({ title: 'Renamed', parentId: 'a' });
   });
 });

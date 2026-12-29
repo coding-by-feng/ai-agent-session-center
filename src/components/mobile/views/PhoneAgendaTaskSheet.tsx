@@ -1,11 +1,12 @@
 /**
  * PhoneAgendaTaskSheet — one agenda task full screen on a phone (AASC-20; desktop features Dec 9 2026).
  *
- *   [▶ Start] [★ Focus] [↑ Move up] [↓ Move down]      ← applied at once, like the desktop card's icons
+ *   Move to  [Pending] [Working] [Reviewing] [Shipped]  ← the board's columns (Dec 29 2026), applied at once
+ *   [★ Focus] [↑ Move up] [↓ Move down]      ← applied at once, like the desktop card's icons
  *   Title · Priority · Due · Tags · Details             ← saved with Save
  *   Links            github.com/…/career-ops ↗          ← the addresses in the title and details, tappable
  *   Sessions         (⌁ Exmouth Dev ✕) [＋ Link a session…]
- *   [≣ Queue in a session…]  [Mark done]
+ *   [≣ Queue in a session…]
  *   [Delete]                                  [Save]
  *
  * Move up / down step through the section the row sits in (Focus, or the Manual-sorted group), as the desktop's
@@ -18,6 +19,7 @@ import { showToast } from '@/components/ui/ToastContainer';
 import { useAgendaStore } from '@/stores/agendaStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { AGENDA_PRIORITY_OPTIONS, parseTags } from '@/lib/agendaTasks';
+import { AGENDA_COLUMNS, COLUMN_LABELS, columnOf } from '@/lib/agendaColumns';
 import { orderForMove, type AgendaOrderSection } from '@/lib/agendaOrder';
 import { taskLinks } from '@/lib/agendaRowMeta';
 import { appendPromptToQueue, canQueuePromptFor } from '@/lib/queueAppend';
@@ -71,7 +73,6 @@ export default function PhoneAgendaTaskSheet({ task, move, onClose, onOpenTask }
   const createTask = useAgendaStore((s) => s.createTask);
   const updateTask = useAgendaStore((s) => s.updateTask);
   const deleteTask = useAgendaStore((s) => s.deleteTask);
-  const toggleTask = useAgendaStore((s) => s.toggleTask);
   const [title, setTitle] = useState(task?.title ?? '');
   const [priority, setPriority] = useState<AgendaPriority>(task?.priority ?? 'medium');
   const [dueDate, setDueDate] = useState(task?.dueDate ?? '');
@@ -116,6 +117,7 @@ export default function PhoneAgendaTaskSheet({ task, move, onClose, onOpenTask }
       <BottomSheet open onClose={onClose} title={task ? 'Task' : 'New task'} fullHeight className={styles.dress}>
         <form className={styles.detail} onSubmit={save} aria-label={task ? `Edit "${task.title}"` : 'Add a task'}>
           <div className={`${styles.detailScroll} ${styles.form}`}>
+            {task && <TaskColumn task={task} />}
             {task && !task.completed && <TaskActions task={task} move={move ?? null} />}
             <Field label="Title" className={styles.sheetField}>
               <TextInput value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={500} enterKeyHint="done" />
@@ -139,12 +141,9 @@ export default function PhoneAgendaTaskSheet({ task, move, onClose, onOpenTask }
             {task && <TaskLinks task={task} />}
             {task && onOpenTask && <TaskSubtasks task={task} onOpenTask={onOpenTask} />}
             {task && <TaskSessions task={task} onLink={() => setPicker('link')} />}
-            {task && (
+            {task && !task.completed && (
               <div className={own.sheetButtons}>
-                {!task.completed && <Button onClick={() => setPicker('queue')}>Queue in a session…</Button>}
-                <Button pressed={task.completed} onClick={() => { void toggleTask(task.id); onClose(); }}>
-                  {task.completed ? 'Done — mark not done' : 'Mark done'}
-                </Button>
+                <Button onClick={() => setPicker('queue')}>Queue in a session…</Button>
               </div>
             )}
           </div>
@@ -173,14 +172,29 @@ export default function PhoneAgendaTaskSheet({ task, move, onClose, onOpenTask }
   );
 }
 
-/** ▶ Start / ⏸ Pause, ★ Focus, ↑ / ↓: applied at once, as on the desktop card. */
+/** Move to: the board's four columns, the task's own pressed; under it, what a session said about the step. */
+function TaskColumn({ task }: { task: AgendaTask }) {
+  const setColumn = useAgendaStore((s) => s.setColumn);
+  const at = columnOf(task);
+  return (
+    <section className={own.block} aria-label="Move to">
+      <h3 className={own.blockLabel}>Move to</h3>
+      <div className={own.columnButtons} role="group" aria-label="Column">
+        {AGENDA_COLUMNS.map((c) => (
+          <Button key={c} pressed={at === c} onClick={() => void setColumn(task.id, c)}>{COLUMN_LABELS[c]}</Button>
+        ))}
+      </div>
+      {task.statusNote && <p className={own.stepNote}>{at === 'reviewing' ? `Check: ${task.statusNote}` : `⚠ Needs you: ${task.statusNote}`}</p>}
+    </section>
+  );
+}
+
+/** ★ Focus, ↑ / ↓: applied at once, as on the desktop card. */
 function TaskActions({ task, move }: { task: AgendaTask; move: MoveContext | null }) {
-  const setStarted = useAgendaStore((s) => s.setStarted);
   const setFocused = useAgendaStore((s) => s.setFocused);
   const setSuperfocus = useAgendaStore((s) => s.setSuperfocus);
   const superfocused = !!task.superfocusedAt;
   const moveTask = useAgendaStore((s) => s.moveTask);
-  const started = !!task.startedAt;
   const focused = !!task.focusedAt;
   const at = move ? move.shown.findIndex((t) => t.id === task.id) : -1;
   const step = (delta: -1 | 1) => {
@@ -190,7 +204,6 @@ function TaskActions({ task, move }: { task: AgendaTask; move: MoveContext | nul
   };
   return (
     <div className={own.actions} role="group" aria-label="Task actions">
-      <Button pressed={started} onClick={() => void setStarted(task.id, !started)}>{started ? '⏸ Pause' : '▶ Start'}</Button>
       <Button pressed={focused} onClick={() => void setFocused(task.id, !focused)}>{focused ? '★ In Focus' : '☆ Focus'}</Button>
       {/* Superfocus (Dec 15 2026): the one task now. */}
       <Button pressed={superfocused} onClick={() => void setSuperfocus(task.id, !superfocused)}>{superfocused ? '◉ Back to Focus' : '◉ Superfocus'}</Button>

@@ -209,7 +209,7 @@ export function createAgendaSync(deps: AgendaSyncDeps): AgendaSync {
         return;
       }
       if (!local || !sameBody(taskToBody(local), record.task)) {
-        tasks.upsert(bodyToTask(record.id, record.task, local?.sessions, local?.superfocusedAt, local?.room, local?.parentId));
+        tasks.upsert(bodyToTask(record.id, record.task, local ?? undefined));
         r.changed = true;
       }
       store.put({ id: record.id, version: record.version, base: record.task, dirty: false, gen: row?.gen ?? 0, deleted: false, localOnly: false });
@@ -234,7 +234,7 @@ export function createAgendaSync(deps: AgendaSyncDeps): AgendaSync {
       return;
     }
     const { merged, lost } = mergeAgendaBodies(row.base, taskToBody(local), record.task);
-    if (!sameBody(taskToBody(local), merged)) { tasks.upsert(bodyToTask(record.id, merged, local.sessions, local.superfocusedAt, local.room, local.parentId)); r.changed = true; }
+    if (!sameBody(taskToBody(local), merged)) { tasks.upsert(bodyToTask(record.id, merged, local)); r.changed = true; }
     if (Object.keys(lost).length > 0) r.conflicts.push({ taskId: record.id, title: merged.title, lost });
     store.put({ ...row, version: record.version, base: record.task, dirty: !sameBody(merged, record.task), deleted: false });
   }

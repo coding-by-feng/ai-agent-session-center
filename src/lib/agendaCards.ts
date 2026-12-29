@@ -8,8 +8,10 @@ function openButtons(): HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>(`[data-testid="agenda-view"] ${OPEN_SELECTOR}`)];
 }
 
-export function focusCard(taskId: string): void {
-  openButtons().find((b) => b.closest<HTMLElement>('[data-task-id]')?.dataset.taskId === taskId)?.focus();
+/** `part`: something else in the card to focus (the board's ⠿ after a keyboard move). */
+export function focusCard(taskId: string, part?: string): void {
+  const open = openButtons().find((b) => b.closest<HTMLElement>('[data-task-id]')?.dataset.taskId === taskId);
+  (part ? open?.closest('[data-task-id]')?.querySelector<HTMLElement>(part) ?? open : open)?.focus();
 }
 
 /** Call while the card is still there: focus goes to the next one, else the previous, else the new-task box. */
@@ -37,6 +39,11 @@ function step(key: ArrowKey): void {
     all[0]?.focus();
     return;
   }
+  const column = all[at].closest<HTMLElement>('[data-agenda-column]');
+  if (column) {
+    stepOnBoard(key, all, at, column);
+    return;
+  }
   if (key === 'ArrowLeft' || key === 'ArrowRight') {
     all[at + (key === 'ArrowRight' ? 1 : -1)]?.focus();
     return;
@@ -49,4 +56,24 @@ function step(key: ArrowKey): void {
   const nearest = Math.min(...rows.map(({ rect }) => Math.abs(rect.top - here.top)));
   const row = rows.filter(({ rect }) => Math.abs(Math.abs(rect.top - here.top) - nearest) < 2);
   row.sort((a, b) => Math.abs(a.rect.left - here.left) - Math.abs(b.rect.left - here.left))[0]?.el.focus();
+}
+
+/** The board (Dec 29 2026): up and down stay in the column; left and right go to the level card of the next one that has any. */
+function stepOnBoard(key: ArrowKey, all: HTMLElement[], at: number, column: HTMLElement): void {
+  const inColumn = (el: Element | null) => all.filter((b) => b.closest('[data-agenda-column]') === el);
+  if (key === 'ArrowUp' || key === 'ArrowDown') {
+    const mine = inColumn(column);
+    mine[mine.indexOf(all[at]) + (key === 'ArrowDown' ? 1 : -1)]?.focus();
+    return;
+  }
+  const columns = [...document.querySelectorAll('[data-testid="agenda-view"] [data-agenda-column]')];
+  const step = key === 'ArrowRight' ? 1 : -1;
+  const top = all[at].getBoundingClientRect().top;
+  for (let i = columns.indexOf(column) + step; i >= 0 && i < columns.length; i += step) {
+    const cards = inColumn(columns[i]);
+    if (cards.length === 0) continue;
+    const gap = (b: HTMLElement) => Math.abs(b.getBoundingClientRect().top - top);
+    cards.reduce((best, b) => (gap(b) < gap(best) ? b : best)).focus();
+    return;
+  }
 }

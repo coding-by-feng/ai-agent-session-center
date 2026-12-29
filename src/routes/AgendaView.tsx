@@ -1,7 +1,7 @@
 /**
- * AgendaView — the AGENDA tab: quick add, the Focus section, the filters, then
- * the open tasks in groups and the completed ones. What is drawn is
- * lib/agendaBoard; the dialogs and the board's keys are opened from here.
+ * AgendaView — the AGENDA tab: quick add, the filters, then the board of four columns (Dec 29 2026, AgendaBoardColumns),
+ * or, as Cards or List, the Focus section, the open tasks in groups and the completed ones. What is drawn is
+ * lib/agendaColumns and lib/agendaBoard; the dialogs and the page's keys are opened from here.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAgendaStore } from '@/stores/agendaStore';
@@ -23,6 +23,8 @@ import SectionHeader from '@/components/ui/SectionHeader';
 import EmptyState from '@/components/ui/EmptyState';
 import Button from '@/components/ui/Button';
 import { buildAgendaBoard, type AgendaBoardGroup } from '@/lib/agendaBoard';
+import AgendaBoardColumns from '@/components/agenda/AgendaBoardColumns';
+import { buildAgendaColumns } from '@/lib/agendaColumns';
 import { childrenIndex, nestRows, subtreeProgress } from '@/lib/agendaTree';
 import { IS_LITE } from '@/lib/edition';
 import { useAgendaMediaStore } from '@/stores/agendaMediaStore';
@@ -41,7 +43,7 @@ export default function AgendaView() {
   const filter = useAgendaStore((s) => s.filter);
   const fetchTasks = useAgendaStore((s) => s.fetchTasks);
   const setFilter = useAgendaStore((s) => s.setFilter);
-  const { quick, groupBy, room, layout, dialogTaskId, superfocusMode, setPrefs, setDialogTask } = useAgendaViewStore();
+  const { board: onBoard, focusOnly, quick, groupBy, room, layout, dialogTaskId, superfocusMode, setPrefs, setDialogTask } = useAgendaViewStore();
   const foldedTasks = useAgendaViewStore((s) => s.foldedTasks);
   const toggleTaskFold = useAgendaViewStore((s) => s.toggleTaskFold);
   const rooms = useRoomStore((s) => s.rooms);
@@ -79,6 +81,11 @@ export default function AgendaView() {
     [tasks, filter, quick, groupBy, room, rooms, now],
   );
 
+  const columns = useMemo(
+    () => (onBoard ? buildAgendaColumns(tasks.values(), filter, { quick, focusOnly, room, rooms }, now) : null),
+    [onBoard, tasks, filter, quick, focusOnly, room, rooms, now],
+  );
+
   // Subtasks (Dec 19 2026, agendaTree.ts): done/total under each task counts every task, not just the shown ones.
   const tree = useMemo(() => {
     const index = childrenIndex(tasks.values());
@@ -111,7 +118,7 @@ export default function AgendaView() {
 
   const clearFilters = () => {
     setFilter({ search: '', priority: 'all', tag: 'all' });
-    setPrefs({ quick: 'all', tag: 'all', room: 'all' });
+    setPrefs({ quick: 'all', tag: 'all', room: 'all', focusOnly: false });
   };
 
   // Dec 8 2026: FOCUS is always in the dragged order; the list only in the Manual sort (else the sort would undo a drop).
@@ -168,9 +175,11 @@ export default function AgendaView() {
     );
   };
 
-  const filtersActive = filter.search !== '' || filter.priority !== 'all' || filter.tag !== 'all' || quick !== 'all' || room !== 'all';
+  const filtersActive = filter.search !== '' || filter.priority !== 'all' || filter.tag !== 'all' || quick !== 'all' || room !== 'all' || (onBoard && focusOnly);
   const showCompleted = filter.showCompleted && board.completedTasks.length > 0;
-  const nothingBelow = board.groups.length === 0 && !showCompleted;
+  const nothingBelow = columns
+    ? columns.older.length === 0 && Object.values(columns.columns).every((c) => c.length === 0)
+    : board.groups.length === 0 && !showCompleted;
 
   function renderEmpty() {
     if (tasks.size === 0 && loading) return <EmptyState busy fill title="Loading tasks…" />;
@@ -207,16 +216,18 @@ export default function AgendaView() {
   return (
     <div className={styles.view} data-testid="agenda-view">
       {!onlySuperfocus && <AddTaskForm inputRef={addRef} now={now} />}
-      {/* One scroller: a tall Focus section must not squeeze the list out of a short window. */}
-      <div className={styles.scroll}>
-        {superfocus}
-        {!onlySuperfocus && board.focused.length > 0 && (
+      {/* One scroller for Cards and List (each of the board's columns has its own): a tall Focus section must not squeeze the list out of a short window. */}
+      <div className={styles.scroll} data-board={columns && !onlySuperfocus ? '' : undefined}>
+        {(!columns || onlySuperfocus) && superfocus}
+        {!onlySuperfocus && !columns && board.focused.length > 0 && (
           <AgendaFocusSection count={board.focused.length}>{list(board.focused, undefined, 'focus')}</AgendaFocusSection>
         )}
-        {!onlySuperfocus && <AgendaFilterBar board={board} searchRef={searchRef} />}
+        {!onlySuperfocus && <AgendaFilterBar counts={columns?.counts ?? board.counts} done={board.completedTasks.length} searchRef={searchRef} />}
         {!onlySuperfocus && (
           <div className={styles.body}>
-            {nothingBelow ? renderEmpty() : (
+            {nothingBelow ? renderEmpty() : columns ? (
+              <AgendaBoardColumns board={columns} now={now} onEdit={onEdit} onQueue={onQueue} onLink={onLink} onAddSubtask={onAddSubtask} />
+            ) : (
               <>
                 {board.groups.map(section)}
                 {showCompleted && section({ id: COMPLETED_GROUP, label: 'Completed', tasks: board.completedTasks })}

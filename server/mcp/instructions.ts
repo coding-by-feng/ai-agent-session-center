@@ -48,7 +48,9 @@ function selfInstructions(freehand: boolean): string {
           '- Closing or restarting a session is a central’s: tell the person.',
         ]),
     '- snippet_list and snippet_use reach the person’s saved prompts; note_add and agenda_add keep notes and tasks.',
-    '- An agenda task linked to this session: agenda_set_status in_progress as you start it, done once its work is finished.',
+    '- An agenda task linked to this session follows your work, on later prompts too: agenda_set_status in_progress when you',
+    '  take it up, reviewing (note: what to check) when you finish, done only once it is live or the person accepted it.',
+    '  Stuck on the person: in_progress with a note saying what you need.',
     P5_LINES.fence,
     P5_LINES.refusal,
   ].join('\n');
@@ -64,7 +66,7 @@ function agendaInstructions(freehand: boolean): string {
     'How to work:',
     '- Look first: agenda_list shows the tasks, their dates and which are in Focus.',
     '- Add or change only what the person asked for. agenda_update also puts a task in Focus or takes it out.',
-    '- agenda_set_status sets open, in_progress or done; subtasks nest with parentId, and agenda_list under shows a branch.',
+    '- agenda_set_status sets open, in_progress, reviewing or done; subtasks nest with parentId, and agenda_list under shows a branch.',
     '- You cannot run a task, or reach another session, the files or the web. To run one, the person queues it from the AGENDA tab.',
     P5_LINES.fence,
     freehand

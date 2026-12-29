@@ -73,16 +73,20 @@ export function ageLabel(iso: string, now: Date): string | null {
   return `${Math.floor(days / 365)} y`;
 }
 
+/** "12m", "2h 5m", "3 d" since a moment; null under a minute, or for no date. */
+export function elapsedLabel(since: string | undefined, now: Date): string | null {
+  const minutes = since ? Math.max(0, Math.floor((now.getTime() - Date.parse(since)) / 60_000)) : NaN;
+  if (!Number.isFinite(minutes) || minutes < 1) return null;
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours}h${minutes % 60 ? ` ${minutes % 60}m` : ''}`;
+  return `${Math.floor(hours / 24)} d`;
+}
+
 /** "In progress · 12m": how long it has been in progress, from the minute tick the board already redraws on. */
 /** The in-progress chip's two parts: the words, which may be cut short, and the elapsed time (null under a minute). */
 export function inProgressParts(startedAt: string, now: Date): { label: string; time: string | null } {
-  const label = 'In progress';
-  const minutes = Math.max(0, Math.floor((now.getTime() - Date.parse(startedAt)) / 60_000));
-  if (!Number.isFinite(minutes) || minutes < 1) return { label, time: null };
-  if (minutes < 60) return { label, time: `${minutes}m` };
-  const hours = Math.floor(minutes / 60);
-  if (hours < 48) return { label, time: `${hours}h${minutes % 60 ? ` ${minutes % 60}m` : ''}` };
-  return { label, time: `${Math.floor(hours / 24)} d` };
+  return { label: 'In progress', time: elapsedLabel(startedAt, now) };
 }
 
 export function inProgressLabel(startedAt: string, now: Date): string {
@@ -90,7 +94,7 @@ export function inProgressLabel(startedAt: string, now: Date): string {
   return time ? `${label} · ${time}` : label;
 }
 
-function matchesQuick(task: AgendaTask, quick: AgendaQuickFilter, today: string, now: Date): boolean {
+export function matchesQuick(task: AgendaTask, quick: AgendaQuickFilter, today: string, now: Date): boolean {
   if (quick === 'today') return task.dueDate === today;
   if (quick === 'overdue') return !!task.dueDate && task.dueDate < today;
   if (quick === 'stale') return ageDays(task.updatedAt, now) >= STALE_DAYS;

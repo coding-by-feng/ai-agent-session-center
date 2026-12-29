@@ -51,9 +51,11 @@ function StatusWord({ status }: { status: SessionStatus | undefined }) {
 interface AgendaSessionChipsProps {
   task: AgendaTask;
   readOnly?: boolean;
+  /** The board's card: names only to open, no ✕ (Edit unlinks), and no status word (AgendaStepLine says it). */
+  compact?: boolean;
 }
 
-export default function AgendaSessionChips({ task, readOnly = false }: AgendaSessionChipsProps) {
+export default function AgendaSessionChips({ task, readOnly = false, compact = false }: AgendaSessionChipsProps) {
   const sessions = useSessionStore((s) => s.sessions);
   const unlinkSession = useAgendaStore((s) => s.unlinkSession);
   const computers = useRemoteChecksStore((s) => s.computers);
@@ -87,9 +89,11 @@ export default function AgendaSessionChips({ task, readOnly = false }: AgendaSes
           <LinkIcon />
           <span className={styles.sessionName}>{label}</span>
         </button>
-        <IconButton size="sm" label="Unlink" ariaLabel={`Unlink ${name}`} className={styles.sessionRemove} onClick={() => void unlinkSession(task.id, link.sessionId, link.computerId)}>
-          ✕
-        </IconButton>
+        {!compact && (
+          <IconButton size="sm" label="Unlink" ariaLabel={`Unlink ${name}`} className={styles.sessionRemove} onClick={() => void unlinkSession(task.id, link.sessionId, link.computerId)}>
+            ✕
+          </IconButton>
+        )}
       </li>
     );
   };
@@ -121,10 +125,12 @@ export default function AgendaSessionChips({ task, readOnly = false }: AgendaSes
               <LinkIcon />
               <span className={styles.sessionName}>{label}</span>
             </button>
-            {!ended && <StatusWord status={live?.status} />}
-            <IconButton size="sm" label="Unlink" ariaLabel={`Unlink ${name}`} className={styles.sessionRemove} onClick={() => void unlinkSession(task.id, link.sessionId)}>
-              ✕
-            </IconButton>
+            {!compact && !ended && <StatusWord status={live?.status} />}
+            {!compact && (
+              <IconButton size="sm" label="Unlink" ariaLabel={`Unlink ${name}`} className={styles.sessionRemove} onClick={() => void unlinkSession(task.id, link.sessionId)}>
+                ✕
+              </IconButton>
+            )}
           </li>
         );
       })}

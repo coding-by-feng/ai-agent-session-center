@@ -35,13 +35,14 @@ function isCalendarDay(text: string): boolean {
 const DUE_DATE = z.string().refine(isCalendarDay, { message: 'a date as YYYY-MM-DD' });
 const TITLE = z.string().trim().min(1).max(TITLE_MAX);
 const DESCRIPTION = z.string().max(DESCRIPTION_MAX);
-export const AGENDA_STATUSES = ['open', 'in_progress', 'done'] as const;
+export const AGENDA_STATUSES = ['open', 'in_progress', 'reviewing', 'done'] as const;
 export type AgendaStatus = (typeof AGENDA_STATUSES)[number];
 
-/** A task's status as the Agenda tab shows it: done, else In progress (`startedAt`), else open. */
+/** A task's status, as the Agenda board's columns: done (Shipped), reviewing, in_progress (Working), else open (Pending). */
 export function statusOfTask(task: Record<string, unknown>): AgendaStatus {
   if (task.completed === true) return 'done';
-  return nonEmptyString(task.startedAt) !== null ? 'in_progress' : 'open';
+  if (nonEmptyString(task.startedAt) === null) return 'open';
+  return nonEmptyString(task.reviewAt) !== null ? 'reviewing' : 'in_progress';
 }
 const PRIORITY = z.enum(PRIORITIES);
 const TAGS = z.array(z.string().trim().min(1).max(TAG_MAX)).max(TAGS_MAX);
@@ -126,7 +127,7 @@ const agendaUpdate = defineTool({
     'dueDate (null clears the date), focused (puts an open task in Focus, or takes it out) or superfocused (makes it the ' +
     'one task being worked on now, in Focus; the one that had it stays in Focus; false: back to Focus) or roomId (file it under a room or sub-room; null: Ungrouped) or parentId (move it under another task, any depth, ' +
     'never under itself or one of its own subtasks; null: back to the top level). tags replaces the whole list (an empty list clears it); anything left out stays as ' +
-    `it is. Use agenda_set_status to mark a task open, in progress or done. ${RULES}`,
+    `it is. Use agenda_set_status to move a task between open, in progress, reviewing and done. ${RULES}`,
   risk: 'write',
   phase: 3,
   input: {
@@ -155,7 +156,7 @@ const agendaUpdate = defineTool({
       ...(args.parentId === undefined ? {} : { parentId: args.parentId }),
     };
     if (Object.keys(body).length === 0) {
-      throw new ToolError('INVALID', 'Give at least one of title, description, priority, tags, dueDate, focused, superfocused, roomId or parentId to change.', 'agenda_set_status marks a task open, in progress or done.');
+      throw new ToolError('INVALID', 'Give at least one of title, description, priority, tags, dueDate, focused, superfocused, roomId or parentId to change.', 'agenda_set_status moves a task between open, in progress, reviewing and done.');
     }
     await assertTaskInReach(ctx, args.id);
     if (typeof args.parentId === 'string') await assertParentInReach(ctx, args.parentId);
@@ -196,37 +197,49 @@ const agendaToggle = defineTool({
   },
 });
 
-/** The route body that puts a task in a status: done completes it; open and in progress reopen it. */
+/** The route body that puts a task in a status: done completes it; the others reopen it. */
 const STATUS_BODY: Record<AgendaStatus, Record<string, boolean>> = {
   open: { completed: false, started: false },
   in_progress: { completed: false, started: true },
+  reviewing: { completed: false, started: true, reviewing: true },
   done: { completed: true },
 };
-const STATUS_WORDS: Record<AgendaStatus, string> = { open: 'open', in_progress: 'in progress', done: 'done' };
+const STATUS_WORDS: Record<AgendaStatus, string> = { open: 'open', in_progress: 'in progress', reviewing: 'in review', done: 'done' };
+const NOTE_MAX = 200;
 
 const agendaSetStatus = defineTool({
   name: 'agenda_set_status',
   toolset: 'agenda',
   title: 'Set an agenda task’s status',
   description:
-    'Sets a task of the person’s agenda to open, in_progress or done, whatever it was: id as agenda_list shows it. ' +
-    'Calling it again with the same status changes nothing. done stamps when it was completed and takes it out of ' +
-    'Focus; open and in_progress reopen a done task. The answer counts the subtasks under it, any depth, that are ' +
+    'Moves a task of the person’s agenda between its board’s columns: open (Pending), in_progress (Working), reviewing ' +
+    '(Reviewing: its work is finished and the person should check it) or done (Shipped), whatever it was; id as ' +
+    `agenda_list shows it. note (up to ${NOTE_MAX} characters) is one line shown on the card: with reviewing, what to check; ` +
+    'with in_progress, what you need from the person (the card then says “Needs you”); leave it out when nothing is ' +
+    'needed, which clears an earlier one. done stamps when it was completed and takes it out of ' +
+    'Focus; the others reopen a done task. The answer counts the subtasks under it, any depth, that are ' +
     'still open, so you can say so or close them too (each one is its own call). Set your own linked task in_progress ' +
-    `when you start its work and done when you have finished it. ${RULES}`,
+    'whenever you take up its work, reviewing when you finish, and done only when the work is live (merged and ' +
+    `released, published, sent) or the person accepted it. ${RULES}`,
   risk: 'write',
   phase: 3,
   input: {
     id: TASK_ID,
-    status: z.enum(AGENDA_STATUSES).describe('open, in_progress or done.'),
+    status: z.enum(AGENDA_STATUSES).describe('open, in_progress, reviewing or done.'),
+    note: z.string().trim().max(NOTE_MAX).optional().describe('With reviewing: what to check. With in_progress: what you need from the person.'),
   },
   async run(args, ctx) {
     const all = await tasksInReach(ctx);
     const before = all.find((t) => str(t.id) === args.id);
     if (before === undefined) throw noSuchTask();
-    const answer = await ctx.client.put(`/agenda/${seg(args.id)}`, STATUS_BODY[args.status]);
+    const answer = await ctx.client.put(`/agenda/${seg(args.id)}`, {
+      ...STATUS_BODY[args.status],
+      // Said outright, so taking the work up again clears “Needs you”.
+      ...(args.status === 'in_progress' || args.status === 'reviewing' ? { statusNote: args.note || null } : {}),
+    });
     if (answer.status === 404) throw noSuchTask();
     const facts = taskFacts(unwrap<unknown>(answer), args.id);
+    const noted = (args.status === 'in_progress' || args.status === 'reviewing') && !!args.note;
     const tree = records(all).flatMap((t) => {
       const id = str(t.id);
       if (id === null || id === '') return [];
@@ -241,7 +254,7 @@ const agendaSetStatus = defineTool({
     const tail = args.status === 'done' && openSubtasks > 0 ? ` ${openSubtasks} subtask${openSubtasks === 1 ? ' is' : 's are'} still open under it.` : '';
     return {
       data: { ...facts, previous: was, openSubtasks },
-      summary: `Agenda task ${plain(facts.id, 80)} is ${words}${moved ? '' : ' (it already was)'}.${tail}`,
+      summary: `Agenda task ${plain(facts.id, 80)} is ${words}${moved ? '' : ' (it already was)'}${noted ? ', with your note' : ''}.${tail}`,
       ...(moved ? { activity: [{ summary: `set agenda task ${plain(facts.id, 80)} ${words}`, detail: { taskId: facts.id } }] } : {}),
     };
   },

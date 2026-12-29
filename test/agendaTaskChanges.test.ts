@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import type { Database } from 'better-sqlite3';
-import { applyAgendaUpdate, applyAgendaToggle, addAgendaFocusColumn, addAgendaProgressColumns, addAgendaSuperfocusColumn, supersededSuperfocus } from '../server/agendaTaskChanges.js';
+import { applyAgendaUpdate, applyAgendaToggle, addAgendaFocusColumn, addAgendaProgressColumns, addAgendaReviewColumns, addAgendaSuperfocusColumn, supersededSuperfocus } from '../server/agendaTaskChanges.js';
 import { bodyToTask, taskToBody } from '../src/types/agendaSync.js';
 import type { AgendaTask } from '../src/types/agenda.js';
 
@@ -102,9 +102,9 @@ describe('Superfocus', () => {
     const local = { ...base, focusedAt: 'f', superfocusedAt: '2026-12-01T00:00:00.000Z', createdAt: NOW, updatedAt: NOW };
     expect(taskToBody(local)).not.toHaveProperty('superfocusedAt');
     const body = taskToBody({ ...local, focusedAt: NOW });
-    expect(bodyToTask('a', body, undefined, local.superfocusedAt).superfocusedAt).toBe(local.superfocusedAt);
-    expect(bodyToTask('a', { ...body, focusedAt: null }, undefined, local.superfocusedAt)).not.toHaveProperty('superfocusedAt');
-    expect(bodyToTask('a', { ...body, completed: true }, undefined, local.superfocusedAt)).not.toHaveProperty('superfocusedAt');
+    expect(bodyToTask('a', body, { superfocusedAt: local.superfocusedAt }).superfocusedAt).toBe(local.superfocusedAt);
+    expect(bodyToTask('a', { ...body, focusedAt: null }, { superfocusedAt: local.superfocusedAt })).not.toHaveProperty('superfocusedAt');
+    expect(bodyToTask('a', { ...body, completed: true }, { superfocusedAt: local.superfocusedAt })).not.toHaveProperty('superfocusedAt');
   });
   it('the column is added once', () => {
     const db = new DatabaseSync(':memory:');
@@ -112,5 +112,49 @@ describe('Superfocus', () => {
     addAgendaSuperfocusColumn(db as unknown as Database);
     addAgendaSuperfocusColumn(db as unknown as Database);
     expect((db.prepare('PRAGMA table_info(agenda_tasks)').all() as Array<{ name: string }>).map((c) => c.name)).toEqual(['id', 'superfocused_at']);
+  });
+});
+
+describe('Reviewing and the line about a step (Dec 29 2026)', () => {
+  const working = { ...base, startedAt: 's' };
+  const review = { ...working, reviewAt: 'r', statusNote: 'Look at the board' };
+  it('hands a task over once, starting one that was not started, without making it look edited', () => {
+    expect(applyAgendaUpdate(base, { reviewing: true }, NOW)).toMatchObject({ startedAt: NOW, reviewAt: NOW, updatedAt: 'u' });
+    expect(applyAgendaUpdate(review, { reviewing: true }, NOW)).toMatchObject({ startedAt: 's', reviewAt: 'r' });
+  });
+  it('taking it up again, stopping, completing or reopening ends Reviewing', () => {
+    for (const change of [{ started: true }, { reviewing: false }, { started: false }, { completed: true }]) {
+      expect(applyAgendaUpdate(review, change, NOW)).not.toHaveProperty('reviewAt');
+    }
+    expect(applyAgendaUpdate(review, { started: true }, NOW).startedAt).toBe('s');
+    expect(applyAgendaUpdate(review, { reviewing: false }, NOW).startedAt).toBe('s');
+    expect(applyAgendaToggle(review, NOW)).not.toHaveProperty('reviewAt');
+    expect(applyAgendaToggle(review, NOW)).not.toHaveProperty('statusNote');
+  });
+  it('an ordinary edit keeps both', () => {
+    expect(applyAgendaUpdate(review, { title: 'N' }, NOW)).toMatchObject({ reviewAt: 'r', statusNote: 'Look at the board' });
+  });
+  it('the line goes with its column, and can be set, replaced and cleared', () => {
+    expect(applyAgendaUpdate(review, { started: true }, NOW)).not.toHaveProperty('statusNote');
+    expect(applyAgendaUpdate(working, { statusNote: '  Which plan?  ' }, NOW).statusNote).toBe('Which plan?');
+    expect(applyAgendaUpdate(working, { reviewing: true, statusNote: 'Check it' }, NOW).statusNote).toBe('Check it');
+    expect(applyAgendaUpdate(review, { statusNote: null }, NOW)).not.toHaveProperty('statusNote');
+    expect(applyAgendaUpdate(review, { statusNote: '  ' }, NOW)).not.toHaveProperty('statusNote');
+    expect(applyAgendaUpdate(base, { statusNote: 'Not started' }, NOW)).not.toHaveProperty('statusNote');
+  });
+  it('stays on this Mac: never sent to the cloud, kept by a pull while the task is open and started', () => {
+    const body = taskToBody(review);
+    expect(body).not.toHaveProperty('reviewAt');
+    expect(body).not.toHaveProperty('statusNote');
+    expect(bodyToTask('a', body, review)).toMatchObject({ reviewAt: 'r', statusNote: 'Look at the board' });
+    expect(bodyToTask('a', { ...body, startedAt: null }, review)).not.toHaveProperty('reviewAt');
+    expect(bodyToTask('a', { ...body, completed: true }, review)).not.toHaveProperty('statusNote');
+  });
+  it('the two columns are added to an old database once, keeping its rows', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec("CREATE TABLE agenda_tasks (id TEXT); INSERT INTO agenda_tasks VALUES ('a')");
+    addAgendaReviewColumns(db as unknown as Database);
+    addAgendaReviewColumns(db as unknown as Database);
+    expect(db.prepare('SELECT * FROM agenda_tasks').all().map((r) => ({ ...r }))).toEqual([{ id: 'a', review_at: null, status_note: null }]);
   });
 });

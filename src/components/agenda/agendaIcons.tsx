@@ -40,6 +40,20 @@ export function StopIcon() {
   return <Glyph><path d="M9 6v12M15 6v12" /></Glyph>;
 }
 
+/** → / ← Move to the next or previous column of the board (Dec 29 2026). */
+export function NextColumnIcon() {
+  return <Glyph><path d="M5 12h14M13 6l6 6-6 6" /></Glyph>;
+}
+
+export function PreviousColumnIcon() {
+  return <Glyph><path d="M19 12H5M11 6l-6 6 6 6" /></Glyph>;
+}
+
+/** ✓ Shipped. */
+export function ShipIcon() {
+  return <Glyph><path d="M5 12.5l4.5 4.5L19 7" /></Glyph>;
+}
+
 /** ⠿ The drag handle. */
 export function GripIcon() {
   return (

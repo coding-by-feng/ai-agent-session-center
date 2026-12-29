@@ -50,7 +50,7 @@ beforeEach(() => {
   localStorage.clear();
   Object.values(actions).forEach((fn) => fn.mockClear());
   actions.createTask.mockResolvedValue(true);
-  useAgendaViewStore.setState({ ...readAgendaPrefs(), draft: '', draftId: null, failedAdds: [], drafts: new Map(), dialogTaskId: null });
+  useAgendaViewStore.setState({ ...readAgendaPrefs(), board: false, draft: '', draftId: null, failedAdds: [], drafts: new Map(), dialogTaskId: null });
   useUiStore.setState({ activeModal: null, detailPanelMinimized: false });
   useSessionStore.setState({ sessions: new Map(), selectedSessionId: null });
 });

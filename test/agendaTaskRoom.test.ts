@@ -45,8 +45,8 @@ describe('cloud agenda sync and the room', () => {
     const local: AgendaTask = { ...base, room: dep, createdAt: NOW, updatedAt: NOW };
     const body = taskToBody(local);
     expect(body).not.toHaveProperty('room');
-    expect(bodyToTask('a', { ...body, title: 'Renamed elsewhere' }, undefined, undefined, local.room)).toMatchObject({ title: 'Renamed elsewhere', room: dep });
-    expect(bodyToTask('a', body, undefined, undefined, undefined)).not.toHaveProperty('room');
+    expect(bodyToTask('a', { ...body, title: 'Renamed elsewhere' }, { room: local.room })).toMatchObject({ title: 'Renamed elsewhere', room: dep });
+    expect(bodyToTask('a', body, {})).not.toHaveProperty('room');
   });
 });
 

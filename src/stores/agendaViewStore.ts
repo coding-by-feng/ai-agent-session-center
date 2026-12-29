@@ -5,13 +5,20 @@
 import { create } from 'zustand';
 import { z } from 'zod';
 import { AGENDA_GROUPINGS, AGENDA_QUICK_FILTERS } from '@/lib/agendaBoard';
+import { AGENDA_COLUMNS } from '@/lib/agendaColumns';
 
 export const AGENDA_VIEW_KEY = 'aasc.agendaView';
 
 const prefsSchema = z.object({
   quick: z.enum(AGENDA_QUICK_FILTERS).catch('all'),
   groupBy: z.enum(AGENDA_GROUPINGS).catch('priority'),
+  /** The four columns (Dec 29 2026), and what AGENDA opens on; off: `layout` below. The phone always has its columns. */
+  board: z.boolean().catch(true),
   layout: z.enum(['cards', 'list']).catch('cards'),
+  /** The board shows only focused tasks. */
+  focusOnly: z.boolean().catch(false),
+  /** The column a phone shows. */
+  column: z.enum(AGENDA_COLUMNS).catch('pending'),
   focusCollapsed: z.boolean().catch(false),
   /** Superfocus mode (Dec 15 2026): only the Superfocus card shows. This device only, until left. */
   superfocusMode: z.boolean().catch(false),

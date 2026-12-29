@@ -5,11 +5,13 @@
  */
 import type { AgendaTask } from '@/types';
 import { PRIORITY_LABELS } from '@/lib/agendaTasks';
+import { agendaStep } from '@/lib/agendaColumns';
+import type { SessionStatus } from '@/types/session';
 import { ageLabel, inProgressLabel, splitLinks, type AgendaGrouping } from '@/lib/agendaBoard';
 
 export interface MetaPart {
   text: string;
-  tone?: 'progress' | 'overdue' | 'muted';
+  tone?: 'progress' | 'overdue' | 'muted' | 'attention';
 }
 
 /** "Overdue · Oct 7", "Today", "Oct 30": the date with what it means today, worded as the desktop card. */
@@ -34,11 +36,16 @@ export interface RowMetaOptions {
   groupBy?: AgendaGrouping;
   /** The row sits in Focus or Completed, which don't say the priority. */
   outsideGroups?: boolean;
+  /** A linked session's status here (agendaColumns `linkedStatus`). */
+  liveStatus?: SessionStatus;
 }
 
 export function agendaRowMeta(task: AgendaTask, opts: RowMetaOptions): MetaPart[] {
   const parts: MetaPart[] = [];
-  if (task.startedAt && !task.completed) parts.push({ text: inProgressLabel(task.startedAt, opts.now), tone: 'progress' });
+  const step = agendaStep(task, opts.now, { liveStatus: opts.liveStatus });
+  if (step?.tone === 'attention') parts.push({ text: `⚠ ${step.text}`, tone: 'attention' });
+  else if (step && step.tone !== 'muted') parts.push({ text: step.text, tone: 'progress' });
+  else if (task.startedAt && !task.completed) parts.push({ text: inProgressLabel(task.startedAt, opts.now), tone: 'progress' });
   if (opts.outsideGroups || opts.groupBy !== 'priority') parts.push({ text: PRIORITY_LABELS[task.priority] });
   const due = dueLabel(task, opts.today);
   if (due) parts.push({ text: due, tone: !task.completed && !!task.dueDate && task.dueDate < opts.today ? 'overdue' : undefined });

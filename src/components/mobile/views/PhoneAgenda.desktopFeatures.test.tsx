@@ -37,9 +37,9 @@ function setTasks(list: AgendaTask[], sortBy: 'priority' | 'manual' = 'priority'
 }
 
 beforeEach(() => {
-  actions = Object.fromEntries(['fetchTasks', 'createTask', 'updateTask', 'deleteTask', 'toggleTask', 'setStarted', 'setFocused', 'setSuperfocus', 'moveTask', 'linkSession', 'unlinkSession']
+  actions = Object.fromEntries(['fetchTasks', 'createTask', 'updateTask', 'deleteTask', 'toggleTask', 'setColumn', 'setFocused', 'setSuperfocus', 'moveTask', 'linkSession', 'unlinkSession']
     .map((k) => [k, vi.fn(async () => true)]));
-  useAgendaViewStore.setState({ quick: 'all', groupBy: 'priority', focusCollapsed: false });
+  useAgendaViewStore.setState({ quick: 'all', groupBy: 'priority', focusCollapsed: false, column: 'pending' });
   useSessionStore.setState({ sessions: new Map() });
   openScreen.mockClear();
   appendPromptToQueue.mockClear();
@@ -80,6 +80,7 @@ describe('PhoneAgenda — the desktop features', () => {
 
   it('a row shows in progress and its link shortened', () => {
     setTasks([task('p', { title: 'https://github.com/santifer/career-ops/blob/main/very/long/path/README.md', startedAt: recent })]);
+    useAgendaViewStore.setState({ column: 'working' });
     render(<PhoneAgenda />);
     const row = screen.getByRole('button', { name: /github\.com\/…\/README\.md/ });
     expect(row.textContent).toContain('In progress');
@@ -95,19 +96,21 @@ describe('PhoneAgenda — the desktop features', () => {
     expect(screen.getByRole('region', { name: /^Focus, 1 task/ }).textContent).not.toContain('Task a');
   });
 
-  it('the sheet starts, focuses, and lists the links to open', async () => {
+  it('the sheet moves, focuses, and lists the links to open', async () => {
     const user = userEvent.setup();
     setTasks([task('a', { title: 'Read https://example.com/post' })]);
     render(<PhoneAgenda />);
     await user.click(screen.getByRole('button', { name: /Read example\.com/ }));
-    await user.click(screen.getByRole('button', { name: '▶ Start' }));
-    expect(actions.setStarted).toHaveBeenCalledWith('a', true);
+    const move = screen.getByRole('group', { name: 'Column' });
+    expect(within(move).getByRole('button', { name: 'Pending' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(within(move).getByRole('button', { name: 'Reviewing' }));
+    expect(actions.setColumn).toHaveBeenCalledWith('a', 'reviewing');
     await user.click(screen.getByRole('button', { name: '☆ Focus' }));
     expect(actions.setFocused).toHaveBeenCalledWith('a', true);
     await user.click(screen.getByRole('button', { name: '◉ Superfocus' }));
     expect(actions.setSuperfocus).toHaveBeenCalledWith('a', true);
     expect(screen.getByRole('link', { name: /example\.com\/post/ })).toHaveAttribute('href', 'https://example.com/post');
-    expect(screen.queryByRole('button', { name: /Move/ })).toBeNull(); // not the Manual sort
+    expect(screen.queryByRole('button', { name: /Move (up|down)/ })).toBeNull(); // not the Manual sort
   });
 
   it('in the Manual sort, Move up / down step within the group and save one order', async () => {
@@ -150,5 +153,44 @@ describe('PhoneAgenda — the desktop features', () => {
     await user.click(within(sheet).getByRole('button', { name: 'Add to queue' }));
     expect(appendPromptToQueue).toHaveBeenCalledWith('s2', 'Fix login\n\non staging');
     expect(actions.linkSession).toHaveBeenCalledWith('a', { sessionId: 's2', title: 'KTS' });
+  });
+});
+
+describe('PhoneAgenda — the columns (Dec 29 2026)', () => {
+  const days = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+  const tab = (name: RegExp) => screen.getByRole('tab', { name });
+  it('shows one column at a time, with counts, and remembers it', async () => {
+    const user = userEvent.setup();
+    setTasks([
+      task('p'), task('w', { startedAt: recent }), task('w2', { startedAt: recent, statusNote: 'which plan?' }),
+      task('r', { startedAt: recent, reviewAt: recent, statusNote: 'try the drag' }),
+      task('s', { completed: true, completedAt: days(1) }), task('old', { completed: true, completedAt: days(30) }),
+    ]);
+    render(<PhoneAgenda />);
+    expect(tab(/^Pending/).textContent).toBe('Pending1');
+    expect(tab(/^Working/).textContent).toBe('Working2');
+    expect(screen.queryByText('Task w')).toBeNull();
+    await user.click(tab(/^Working/));
+    expect(useAgendaViewStore.getState().column).toBe('working');
+    expect(screen.getByText('Task w')).toBeInTheDocument();
+    expect(screen.getByText(/⚠ Needs you: which plan\?/)).toBeInTheDocument();
+    await user.click(tab(/^Reviewing/));
+    expect(screen.getByText(/Check: try the drag/)).toBeInTheDocument();
+    await user.click(tab(/^Shipped/));
+    expect(screen.getByText('Task s')).toBeInTheDocument();
+    expect(screen.queryByText('Task old')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /Older · 1/ }));
+    expect(screen.getByText('Task old')).toBeInTheDocument();
+  });
+  it('a subtask stays with its parent, whatever its own state', () => {
+    setTasks([task('p'), task('kid', { parentId: 'p', startedAt: recent })]);
+    render(<PhoneAgenda />);
+    expect(screen.getByText('Task kid')).toBeInTheDocument();
+    expect(tab(/^Working/).textContent).toBe('Working0');
+  });
+  it('an empty column says which one', () => {
+    setTasks([task('w', { startedAt: recent })]);
+    render(<PhoneAgenda />);
+    expect(screen.getByText('Nothing in Pending')).toBeInTheDocument();
   });
 });

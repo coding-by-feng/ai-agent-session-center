@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { seesAll } from '../freehand.js';
 import type { ToolDef } from '../registry.js';
 import { defineTool, fence, nonEmptyString, oneLine, plural, unwrap } from './define.js';
-import { agendaWriteTools, statusOfTask, type AgendaStatus } from './agendaWrite.js';
+import { AGENDA_STATUSES, agendaWriteTools, statusOfTask, type AgendaStatus } from './agendaWrite.js';
 import { agendaDeleteTool } from './deletes.js';
 import { agendaLinkTools } from './agendaLinks.js';
 import { assertRoomSeen, roomOfTask, roomsSeenBy, tasksInReach } from './agendaReach.js';
@@ -38,8 +38,10 @@ interface Task {
   dueDate: string | null;
   completed: boolean;
   completedAt: string | null;
-  /** open / in_progress / done (Dec 20 2026), as the Agenda tab shows it. */
+  /** open / in_progress / reviewing / done, the Agenda board's four columns. */
   status: AgendaStatus;
+  /** The line on its card: what to check, or what is needed from the person; '' for none. */
+  statusNote: string;
   focused: boolean;
   /** Superfocus (Dec 15 2026): the one task being worked on now. */
   superfocused: boolean;
@@ -101,6 +103,7 @@ function taskOf(raw: Record<string, unknown>, ctx: ToolContext): Task | null {
     completed: raw.completed === true,
     completedAt: nonEmptyString(raw.completedAt),
     status: statusOfTask(raw),
+    statusNote: str(raw.statusNote) ?? '',
     focused: nonEmptyString(raw.focusedAt) !== null,
     superfocused: nonEmptyString(raw.superfocusedAt) !== null,
     ...roomFieldsOf(raw, ctx),
@@ -163,12 +166,12 @@ const agendaList = defineTool({
   title: 'List agenda tasks',
   description:
     'Lists the person’s agenda tasks: id, title, description (both fenced as untrusted data), priority, tags, due ' +
-    'date, status (open, in_progress or done) and when it was done, whether it is in Focus, the room it is filed under, and its linked sessions ' +
+    'date, status (open, in_progress, reviewing or done), its statusNote (what to check, or what is needed from the person) and when it was done, whether it is in Focus, the room it is filed under, and its linked sessions ' +
     '(each session’s status and room when it is in your scope). Filter by done or not, priority, a tag, a room ' +
     '(roomId, its sub-rooms included), or a text in the title, description or tags. Tasks nest under other tasks to any ' +
     'depth: each has parentId (null at the top level) and subtasks (done and total under it, any depth); parentId lists ' +
     'one task’s direct subtasks, under every task below one at any depth (its subtasks, theirs, and so on), topLevel only ' +
-    'the top ones; status filters by open, in_progress or done. A room session sees only its room’s tasks. 100 to a page, up to 500; pass nextCursor back as cursor.',
+    'the top ones; status filters by open, in_progress, reviewing or done. A room session sees only its room’s tasks. 100 to a page, up to 500; pass nextCursor back as cursor.',
   risk: 'read',
   phase: 1,
   input: {
@@ -180,7 +183,7 @@ const agendaList = defineTool({
     parentId: z.string().trim().min(1).max(200).optional().describe('Only the direct subtasks of this task.'),
     topLevel: z.boolean().optional().describe('Only tasks that sit under no other task.'),
     under: z.string().trim().min(1).max(200).optional().describe('Every task below this one, at any depth.'),
-    status: z.enum(['open', 'in_progress', 'done']).optional().describe('Only tasks in this status.'),
+    status: z.enum(AGENDA_STATUSES).optional().describe('Only tasks in this status.'),
     cursor: CURSOR_INPUT,
     limit: limitInput(PAGE_MAX, PAGE_DEFAULT),
   },
@@ -218,6 +221,7 @@ const agendaList = defineTool({
           completed: t.completed,
           completedAt: t.completedAt,
           status: t.status,
+          statusNote: t.statusNote === '' ? null : fenced(`agenda:${t.id}`, 'agenda-note', t.statusNote, 200).value,
           focused: t.focused,
           superfocused: t.superfocused,
           room: t.room,
@@ -235,11 +239,12 @@ const agendaList = defineTool({
     const { of, range, more } = pageWords(page, found.length, all.length);
     const rows = shown.map((t) =>
       [
-        `${t.completed ? '[x]' : t.status === 'in_progress' ? '[~]' : '[ ]'} ${t.id}`,
+        `${t.completed ? '[x]' : t.status === 'reviewing' ? '[?]' : t.status === 'in_progress' ? '[~]' : '[ ]'} ${t.id}`,
         t.priority,
         t.superfocused ? 'Superfocus' : t.focused ? 'in Focus' : null,
         t.dueDate === null ? null : `due ${t.dueDate}`,
         JSON.stringify(oneLine(t.title, ROW_TEXT)),
+        t.statusNote === '' ? null : `${t.status === 'reviewing' ? 'check' : 'needs the person'}: ${JSON.stringify(oneLine(t.statusNote, ROW_TEXT))}`,
         t.tags.length > 0 ? t.tags.map((tag) => `#${tag}`).join(' ') : null,
         t.room === null ? null : `in ${JSON.stringify(oneLine(t.room, 60))}`,
         t.parentId === null ? null : `under ${t.parentId}`,

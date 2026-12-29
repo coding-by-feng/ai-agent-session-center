@@ -27,7 +27,7 @@ function show(tasks: AgendaTask[], layout: 'list' | 'cards' = 'list') {
     loadError: false,
     filter: { search: '', priority: 'all', tag: 'all', showCompleted: false, sortBy: 'priority' },
   });
-  useAgendaViewStore.setState({ layout });
+  useAgendaViewStore.setState({ board: false, layout });
   return render(<MemoryRouter><AgendaView /></MemoryRouter>);
 }
 const order = () => [...document.querySelectorAll('[data-task-id]')].map((el) => el.getAttribute('data-task-id'));

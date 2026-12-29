@@ -1,12 +1,15 @@
-/** AgendaFilterBar — search, the quick filters with their counts, grouping, sort, tag, layout and completed. */
+/** AgendaFilterBar — search, the quick filters with their counts, grouping, sort, tag, layout and completed. The board
+ *  (Dec 29 2026) has no groups and a Shipped column, so there it shows Focus only instead, and the tag and room only while
+ *  they narrow it. */
 import { useMemo, type RefObject } from 'react';
 import SearchInput from '@/components/ui/SearchInput';
 import Field from '@/components/ui/Field';
 import NativeSelect, { type NativeSelectOption } from '@/components/ui/NativeSelect';
 import Button from '@/components/ui/Button';
 import ViewModeSwitch from '@/components/ui/ViewModeSwitch';
-import { AGENDA_QUICK_FILTERS, STALE_DAYS, type AgendaBoard, type AgendaGrouping, type AgendaQuickFilter } from '@/lib/agendaBoard';
+import { AGENDA_QUICK_FILTERS, STALE_DAYS, type AgendaGrouping, type AgendaQuickFilter } from '@/lib/agendaBoard';
 import { AGENDA_PRIORITY_FILTER_OPTIONS, AGENDA_SORT_OPTIONS, agendaTagOptions } from '@/lib/agendaTasks';
+import { FocusIcon } from '@/components/agenda/agendaIcons';
 import { useAgendaStore } from '@/stores/agendaStore';
 import { useAgendaViewStore } from '@/stores/agendaViewStore';
 import { useRoomStore } from '@/stores/roomStore';
@@ -23,15 +26,18 @@ const GROUP_OPTIONS: NativeSelectOption<AgendaGrouping>[] = [
 ];
 
 interface AgendaFilterBarProps {
-  board: AgendaBoard;
+  /** Tasks each quick filter would show. */
+  counts: Record<AgendaQuickFilter, number>;
+  /** Completed tasks, for the button that lists them. */
+  done: number;
   searchRef: RefObject<HTMLInputElement | null>;
 }
 
-export default function AgendaFilterBar({ board, searchRef }: AgendaFilterBarProps) {
+export default function AgendaFilterBar({ counts, done, searchRef }: AgendaFilterBarProps) {
   const filter = useAgendaStore((s) => s.filter);
   const setFilter = useAgendaStore((s) => s.setFilter);
   const tasks = useAgendaStore((s) => s.tasks);
-  const { quick, groupBy, layout, room, setPrefs } = useAgendaViewStore();
+  const { board, focusOnly, quick, groupBy, layout, room, setPrefs } = useAgendaViewStore();
   const rooms = useRoomStore((s) => s.rooms);
 
   // Shown once a tag exists, and while one is filtered on even if its last task is gone.
@@ -68,21 +74,27 @@ export default function AgendaFilterBar({ board, searchRef }: AgendaFilterBarPro
             onClick={() => setPrefs({ quick: id })}
             title={id === 'stale' ? `Unchanged for ${STALE_DAYS} days or more` : undefined}
           >
-            {`${QUICK_LABELS[id]} ${board.counts[id]}`}
+            {`${QUICK_LABELS[id]} ${counts[id]}`}
           </Button>
         ))}
       </div>
-      <Field label="Group">
-        <NativeSelect value={groupBy} onChange={(next) => setPrefs({ groupBy: next })} options={GROUP_OPTIONS} />
-      </Field>
-      <Field label="Sort">
-        <NativeSelect
-          value={filter.sortBy}
-          onChange={(sortBy) => { setFilter({ sortBy }); setPrefs({ sortBy }); }}
-          options={AGENDA_SORT_OPTIONS}
-        />
-      </Field>
-      {tagOptions.length > 1 && (
+      {board ? (
+        <Button pressed={focusOnly} icon={<FocusIcon filled={focusOnly} />} onClick={() => setPrefs({ focusOnly: !focusOnly })}>Focus only</Button>
+      ) : (
+        <>
+          <Field label="Group">
+            <NativeSelect value={groupBy} onChange={(next) => setPrefs({ groupBy: next })} options={GROUP_OPTIONS} />
+          </Field>
+          <Field label="Sort">
+            <NativeSelect
+              value={filter.sortBy}
+              onChange={(sortBy) => { setFilter({ sortBy }); setPrefs({ sortBy }); }}
+              options={AGENDA_SORT_OPTIONS}
+            />
+          </Field>
+        </>
+      )}
+      {tagOptions.length > 1 && (!board || filter.tag !== 'all') && (
         <Field label="Tag">
           <NativeSelect
             className={styles.tagSelect}
@@ -92,7 +104,7 @@ export default function AgendaFilterBar({ board, searchRef }: AgendaFilterBarPro
           />
         </Field>
       )}
-      {roomOptions.length > 1 && (
+      {roomOptions.length > 1 && (!board || room !== 'all') && (
         <Field label="Room">
           <NativeSelect className={styles.tagSelect} value={room} onChange={(next) => setPrefs({ room: next })} options={roomOptions} />
         </Field>
@@ -104,13 +116,21 @@ export default function AgendaFilterBar({ board, searchRef }: AgendaFilterBarPro
         </Field>
       )}
       {/* The shared List view / Card view control (Dec 10 2026); Agenda's store keeps its own 'cards' word. */}
-      <ViewModeSwitch value={layout === 'list' ? 'list' : 'card'} onChange={(mode) => setPrefs({ layout: mode === 'list' ? 'list' : 'cards' })} />
-      <Button
-        pressed={filter.showCompleted}
-        onClick={() => { setFilter({ showCompleted: !filter.showCompleted }); setPrefs({ showCompleted: !filter.showCompleted }); }}
-      >
-        {`Done ${board.completedTasks.length}`}
-      </Button>
+      <span className={styles.viewSwitch}>
+        <ViewModeSwitch
+          board={{ pressed: board, onSelect: () => setPrefs({ board: true }) }}
+          value={board ? null : layout === 'list' ? 'list' : 'card'}
+          onChange={(mode) => setPrefs({ board: false, layout: mode === 'list' ? 'list' : 'cards' })}
+        />
+      </span>
+      {!board && (
+        <Button
+          pressed={filter.showCompleted}
+          onClick={() => { setFilter({ showCompleted: !filter.showCompleted }); setPrefs({ showCompleted: !filter.showCompleted }); }}
+        >
+          {`Done ${done}`}
+        </Button>
+      )}
     </div>
   );
 }

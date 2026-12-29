@@ -31,7 +31,7 @@ import type {
   DistinctProject,
 } from '../src/types/analytics.js';
 import type { AgendaTask } from '../src/types/agenda.js';
-import { addAgendaFocusColumn, addAgendaParentColumn, addAgendaProgressColumns, addAgendaRoomColumn, addAgendaSessionsColumn, addAgendaSuperfocusColumn, parseAgendaRoom, parseAgendaSessions } from './agendaTaskChanges.js';
+import { addAgendaFocusColumn, addAgendaParentColumn, addAgendaProgressColumns, addAgendaReviewColumns, addAgendaRoomColumn, addAgendaSessionsColumn, addAgendaSuperfocusColumn, parseAgendaRoom, parseAgendaSessions } from './agendaTaskChanges.js';
 import type { DailyPromptRow } from '../src/lib/dailyReview.js';
 import type { StoredDailySummary } from './dailyReview.js';
 
@@ -253,6 +253,7 @@ addAgendaProgressColumns(db);
 addAgendaSuperfocusColumn(db);
 addAgendaRoomColumn(db);
 addAgendaParentColumn(db);
+addAgendaReviewColumns(db);
 
 // ---- One-time data cleanup: sanitize contaminated model ids ----
 // Older sessions (and the forks/popups that inherited from them) stored a model
@@ -433,11 +434,11 @@ const stmts = {
 
   // Agenda tasks
   upsertAgendaTask: db.prepare(`
-    INSERT INTO agenda_tasks (id, title, description, priority, tags, due_date, completed, completed_at, focused_at, superfocused_at, sessions, room, parent_id, started_at, sort_order, created_at, updated_at)
-    VALUES (@id, @title, @description, @priority, @tags, @due_date, @completed, @completed_at, @focused_at, @superfocused_at, @sessions, @room, @parent_id, @started_at, @sort_order, @created_at, @updated_at)
+    INSERT INTO agenda_tasks (id, title, description, priority, tags, due_date, completed, completed_at, focused_at, superfocused_at, sessions, room, parent_id, started_at, review_at, status_note, sort_order, created_at, updated_at)
+    VALUES (@id, @title, @description, @priority, @tags, @due_date, @completed, @completed_at, @focused_at, @superfocused_at, @sessions, @room, @parent_id, @started_at, @review_at, @status_note, @sort_order, @created_at, @updated_at)
     ON CONFLICT(id) DO UPDATE SET
       title = @title, description = @description, priority = @priority, tags = @tags,
-      due_date = @due_date, completed = @completed, completed_at = @completed_at, focused_at = @focused_at, superfocused_at = @superfocused_at, sessions = @sessions, room = @room, parent_id = @parent_id, started_at = @started_at, sort_order = @sort_order, updated_at = @updated_at
+      due_date = @due_date, completed = @completed, completed_at = @completed_at, focused_at = @focused_at, superfocused_at = @superfocused_at, sessions = @sessions, room = @room, parent_id = @parent_id, started_at = @started_at, review_at = @review_at, status_note = @status_note, sort_order = @sort_order, updated_at = @updated_at
   `),
   getAllAgendaTasks: db.prepare('SELECT * FROM agenda_tasks ORDER BY created_at DESC'),
   getAgendaTasksByCompleted: db.prepare('SELECT * FROM agenda_tasks WHERE completed = ? ORDER BY created_at DESC'),
@@ -1068,6 +1069,9 @@ interface AgendaTaskRow {
   parent_id?: string | null;
   /** Dec 8 2026: absent on a row read before the migration ran. */
   started_at?: string | null;
+  /** Dec 29 2026: absent on a row read before the migration ran. */
+  review_at?: string | null;
+  status_note?: string | null;
   sort_order?: number | null;
   created_at: string;
   updated_at: string;
@@ -1091,6 +1095,8 @@ function rowToAgendaTask(row: AgendaTaskRow): AgendaTask {
     ...(room ? { room } : {}),
     ...(row.parent_id && row.parent_id !== row.id ? { parentId: row.parent_id } : {}),
     ...(row.started_at ? { startedAt: row.started_at } : {}),
+    ...(row.review_at && row.started_at && row.completed !== 1 ? { reviewAt: row.review_at } : {}),
+    ...(row.status_note && row.started_at && row.completed !== 1 ? { statusNote: row.status_note } : {}),
     ...(typeof row.sort_order === 'number' && Number.isFinite(row.sort_order) ? { order: row.sort_order } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -1125,6 +1131,8 @@ export function upsertAgendaTask(task: AgendaTask): void {
     room: task.room ? JSON.stringify(task.room) : null,
     parent_id: task.parentId ?? null,
     started_at: task.startedAt ?? null,
+    review_at: task.reviewAt ?? null,
+    status_note: task.statusNote ?? null,
     sort_order: task.order ?? null,
     created_at: task.createdAt,
     updated_at: task.updatedAt,

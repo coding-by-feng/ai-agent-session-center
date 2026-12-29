@@ -99,12 +99,11 @@ describe('PhoneAgenda', () => {
     });
   });
 
-  it('shows completed tasks from the filters sheet', async () => {
+  it('shows completed tasks in the Shipped tab', async () => {
     const user = userEvent.setup();
     render(<PhoneAgenda />);
-    await user.click(screen.getByRole('button', { name: 'Filters' }));
-    await user.click(within(await screen.findByRole('dialog', { name: 'Filters' })).getByRole('button', { name: 'Show 1 completed' }));
-    expect(useAgendaStore.getState().filter.showCompleted).toBe(true);
-    expect(screen.getByRole('heading', { name: 'Completed · 1' })).toBeTruthy();
+    expect(screen.queryByText('Done one')).toBeNull();
+    await user.click(screen.getByRole('tab', { name: 'Shipped' }));
+    expect(screen.getByRole('tabpanel')).toHaveTextContent(/Done one|Older · 1/);
   });
 });

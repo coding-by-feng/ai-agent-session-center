@@ -20,6 +20,10 @@ export interface AgendaChanges extends Partial<Pick<AgendaTask, 'title' | 'descr
   superfocused?: boolean;
   /** In progress (Dec 8 2026): true starts it (keeping an earlier start), false ends it. */
   started?: boolean;
+  /** Reviewing (Dec 29 2026): true hands a started task over to be checked (starting it if needed), false takes it back. */
+  reviewing?: boolean;
+  /** The line about its step (AgendaTask.statusNote); null or blank clears it. Left out, it goes when the column changes. */
+  statusNote?: string | null;
   /** The dragged place (Dec 8 2026); null forgets it. */
   order?: number | null;
   /**
@@ -59,21 +63,29 @@ function nextSessions(existing: AgendaSessionLink[] | undefined, changes: Agenda
 }
 
 export function applyAgendaUpdate(existing: AgendaTask, changes: AgendaChanges, now: string): AgendaTask {
-  const { focused, superfocused, started, order, dueDate, linkSession, unlinkSession, room, parentId, ...fields } = changes;
+  const { focused, superfocused, started, reviewing, statusNote, order, dueDate, linkSession, unlinkSession, room, parentId, ...fields } = changes;
   const completed = fields.completed ?? existing.completed;
   // Superfocus is a kind of Focus: setting it focuses the task, leaving Focus lets it go.
   const wantsFocus = superfocused === true ? true : focused;
   const focusedAt = wantsFocus === undefined ? existing.focusedAt : wantsFocus ? existing.focusedAt ?? now : undefined;
   const superfocusedAt = focusedAt === undefined ? undefined
     : superfocused === undefined ? existing.superfocusedAt : superfocused ? existing.superfocusedAt ?? now : undefined;
-  const startedAt = started === undefined ? existing.startedAt : started ? existing.startedAt ?? now : undefined;
+  // Reviewing is a started task handed over; starting it again (▶, or a session taking it back up) returns it to Working.
+  const wantsStart = reviewing === true ? true : started;
+  const startedAt = wantsStart === undefined ? existing.startedAt : wantsStart ? existing.startedAt ?? now : undefined;
+  const wantsReview = reviewing ?? (started === undefined ? undefined : false);
+  const reviewAt = completed || !startedAt ? undefined
+    : wantsReview === undefined ? existing.reviewAt : wantsReview ? existing.reviewAt ?? now : undefined;
+  const sameStep = !!startedAt === !!existing.startedAt && !!reviewAt === !!existing.reviewAt;
+  const note = completed || !startedAt ? undefined
+    : statusNote === undefined ? (sameStep ? existing.statusNote : undefined) : statusNote?.trim() || undefined;
   const sectionChanged = !completed && !!focusedAt !== !!existing.focusedAt;
   const place = order === null ? undefined : order ?? (sectionChanged ? undefined : existing.order);
   const linksChanged = linkSession !== undefined || unlinkSession !== undefined;
   // Focusing, starting, moving or linking a session is not a change to the task: a stale task stays stale, and an open editor does not
   // read it as "changed elsewhere".
   const edited = Object.keys(fields).length > 0 || dueDate !== undefined;
-  const { sessions: _old, startedAt: _started, order: _order, superfocusedAt: _super, room: _room, parentId: _parent, ...rest } = existing;
+  const { sessions: _old, startedAt: _started, reviewAt: _review, statusNote: _note, order: _order, superfocusedAt: _super, room: _room, parentId: _parent, ...rest } = existing;
   // Filing it under a room, like linking, is not an edit of the task.
   const filed = room === undefined ? existing.room : room ?? undefined;
   // Moving it under another task, like filing, is not an edit of the task (Dec 19 2026).
@@ -90,6 +102,8 @@ export function applyAgendaUpdate(existing: AgendaTask, changes: AgendaChanges, 
     focusedAt: completed ? undefined : focusedAt,
     ...(!completed && superfocusedAt ? { superfocusedAt } : {}),
     ...(!completed && startedAt ? { startedAt } : {}),
+    ...(reviewAt ? { reviewAt } : {}),
+    ...(note ? { statusNote: note } : {}),
     ...(place !== undefined ? { order: place } : {}),
     updatedAt: edited ? now : existing.updatedAt,
   };
@@ -195,6 +209,13 @@ export function addAgendaProgressColumns(db: Database): void {
   const columns = db.prepare('PRAGMA table_info(agenda_tasks)').all() as Array<{ name: string }>;
   if (!columns.some((c) => c.name === 'started_at')) db.exec('ALTER TABLE agenda_tasks ADD COLUMN started_at TEXT');
   if (!columns.some((c) => c.name === 'sort_order')) db.exec('ALTER TABLE agenda_tasks ADD COLUMN sort_order REAL');
+}
+
+/** Safe on every boot (Dec 29 2026): Reviewing and the line about a task's step. */
+export function addAgendaReviewColumns(db: Database): void {
+  const columns = db.prepare('PRAGMA table_info(agenda_tasks)').all() as Array<{ name: string }>;
+  if (!columns.some((c) => c.name === 'review_at')) db.exec('ALTER TABLE agenda_tasks ADD COLUMN review_at TEXT');
+  if (!columns.some((c) => c.name === 'status_note')) db.exec('ALTER TABLE agenda_tasks ADD COLUMN status_note TEXT');
 }
 
 /** Safe on every boot, like the Focus column: the links as JSON, NULL for none. */

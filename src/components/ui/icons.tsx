@@ -314,6 +314,15 @@ export function DetailedModeIcon(props: IconProps) {
   );
 }
 
+/** Four columns — AGENDA's board. */
+export function BoardModeIcon(props: IconProps) {
+  return (
+    <svg {...svg(14, '0 0 14 14', props)}>
+      <path d="M2 1.5v11M5.33 1.5v7M8.67 1.5v9M12 1.5v5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /** Two bars — the compact card density. */
 export function CompactModeIcon(props: IconProps) {
   return (

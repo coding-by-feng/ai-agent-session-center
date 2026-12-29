@@ -46,6 +46,15 @@ export interface AgendaTask {
   superfocusedAt?: string;
   /** When work on it started (Dec 8 2026, the card's ▶ In progress); absent = not in progress. Completing clears it. */
   startedAt?: string;
+  /**
+   * When its work was handed over to be checked (Dec 29 2026, the board's Reviewing column); absent = not in review. Only
+   * a started, open task has one, so an AASC that doesn't know it still shows the task as being worked on. Kept on this
+   * Mac only: the cloud agenda does not carry it.
+   */
+  reviewAt?: string;
+  /** One line about the step it is at, up to 200 characters: in Working what is needed from the person, in Reviewing what
+   *  to check. Moving the task to another column clears it. Kept on this Mac only, like `reviewAt`. */
+  statusNote?: string;
   /** Its place when dragged (Dec 8 2026): lower comes first, within FOCUS or the list's Manual sort. Absent = never
    *  dragged, placed by `agendaOrderKey`. Entering or leaving FOCUS clears it: the two sections are ordered apart. */
   order?: number;

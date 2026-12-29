@@ -40,10 +40,11 @@ const TREE = [
 describe('agenda_set_status', () => {
   it.each([
     ['done', { completed: true }],
-    ['in_progress', { completed: false, started: true }],
+    ['in_progress', { completed: false, started: true, statusNote: null }],
+    ['reviewing', { completed: false, started: true, reviewing: true, statusNote: null }],
     ['open', { completed: false, started: false }],
   ] as const)('%s puts the route body that means it', async (status, body) => {
-    const after = status === 'done' ? { completed: true } : status === 'in_progress' ? { startedAt: 'now' } : {};
+    const after = status === 'done' ? { completed: true } : status === 'in_progress' ? { startedAt: 'now' } : status === 'reviewing' ? { startedAt: 'now', reviewAt: 'now' } : {};
     const h = makeCtx({ routes: { 'GET /agenda': answer([task('loose')]), 'PUT /agenda/loose': answer(task('loose', after)) } });
 
     const result = await run('agenda_set_status', { id: 'loose', status }, h.ctx);
@@ -80,9 +81,22 @@ describe('agenda_set_status', () => {
     expect(h.client.calls.some((c) => c.method === 'PUT')).toBe(false);
   });
 
-  it('takes only open, in_progress or done', () => {
+  it('note goes with reviewing and in_progress, and never with open or done', async () => {
+    const send = async (status: string) => {
+      const h = makeCtx({ routes: { 'GET /agenda': answer([task('loose')]), 'PUT /agenda/loose': answer(task('loose')) } });
+      await run('agenda_set_status', { id: 'loose', status, note: 'Look at the new board' }, h.ctx);
+      return h.client.calls.find((c) => c.method === 'PUT')?.body;
+    };
+    expect(await send('reviewing')).toMatchObject({ reviewing: true, statusNote: 'Look at the new board' });
+    expect(await send('in_progress')).toMatchObject({ started: true, statusNote: 'Look at the new board' });
+    expect(await send('done')).not.toHaveProperty('statusNote');
+    expect(await send('open')).not.toHaveProperty('statusNote');
+    expect(field('agenda_set_status', 'note').safeParse('x'.repeat(201)).success).toBe(false);
+  });
+
+  it('takes only open, in_progress, reviewing or done', () => {
     const status = field('agenda_set_status', 'status');
-    expect(['open', 'in_progress', 'done'].every((v) => status.safeParse(v).success)).toBe(true);
+    expect(['open', 'in_progress', 'reviewing', 'done'].every((v) => status.safeParse(v).success)).toBe(true);
     expect(status.safeParse('blocked').success).toBe(false);
   });
 });
@@ -97,6 +111,17 @@ describe('agenda_list: status and branches', () => {
     const rows = (result.data as { tasks: Row[] }).tasks;
     expect(Object.fromEntries(rows.map((t) => [t.id, t.status]))).toMatchObject({ root: 'open', child: 'in_progress', 'done-child': 'done' });
     expect(result.summary).toContain('[~] child');
+  });
+
+  it('shows a task in review with what to check, fenced as text another session wrote', async () => {
+    const h = makeCtx({ routes: { 'GET /agenda': answer([task('r', { startedAt: 's', reviewAt: 'r', statusNote: 'Open AGENDA' })]) } });
+    const result = await run('agenda_list', { status: 'reviewing' }, h.ctx);
+    const [row] = (result.data as { tasks: Array<Row & { statusNote: string }> }).tasks;
+    expect(row).toMatchObject({ id: 'r', status: 'reviewing' });
+    expect(row.statusNote).toContain('Open AGENDA');
+    expect(row.statusNote).toContain('untrusted');
+    expect(result.summary).toContain('[?] r');
+    expect(result.summary).toContain('check: "Open AGENDA"');
   });
 
   it('filters by status', async () => {

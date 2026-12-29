@@ -319,3 +319,10 @@ li[data-depth] { padding-left: calc(min(var(--depth, 0), 4) * 16px); }
 }
 
 .syncLine[data-attention] { color: var(--accent-orange); }
+
+/* The board's columns (Dec 29 2026): tabs over the list, and Move to in the task sheet. */
+.columns { flex: none; padding: 8px 16px; }
+.attention { color: color-mix(in srgb, var(--accent-orange) 55%, var(--text-primary)); font-weight: 600; }
+.columnButtons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.columnButtons > button { min-width: 0; min-height: 44px; padding: 0 4px; font-size: 13px; }
+.stepNote { margin: 0; color: var(--text-primary); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }

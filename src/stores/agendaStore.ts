@@ -8,8 +8,10 @@ import { create } from 'zustand';
 import { showToast } from '@/components/ui/ToastContainer';
 import type { AgendaTask, AgendaFilter } from '@/types';
 import type { AgendaTaskRoom } from '@/types/agenda';
+import { columnOf, type AgendaColumn } from '@/lib/agendaColumns';
+import { childrenIndex, subtreeProgress } from '@/lib/agendaTree';
 
-export type NewAgendaTask = Omit<AgendaTask, 'id' | 'completed' | 'completedAt' | 'focusedAt' | 'startedAt' | 'order' | 'createdAt' | 'updatedAt'>;
+export type NewAgendaTask = Omit<AgendaTask, 'id' | 'completed' | 'completedAt' | 'focusedAt' | 'startedAt' | 'reviewAt' | 'statusNote' | 'order' | 'createdAt' | 'updatedAt'>;
 /** `dueDate: null` clears the date (the server's update schema takes null to mean "none"). */
 export type AgendaTaskEdit = Partial<Pick<AgendaTask, 'title' | 'description' | 'priority' | 'tags'>> & {
   dueDate?: string | null;
@@ -25,6 +27,8 @@ type ServerEdit = Omit<AgendaTaskEdit, 'room' | 'parentId'> & {
   focused?: boolean;
   superfocused?: boolean;
   started?: boolean;
+  reviewing?: boolean;
+  statusNote?: string | null;
   order?: number | null;
   linkSession?: AgendaLinkTarget;
   unlinkSession?: string | { sessionId: string; computerId: string };
@@ -72,6 +76,8 @@ interface AgendaState {
   setSuperfocus: (id: string, on: boolean) => Promise<void>;
   /** ▶ In progress (Dec 8 2026): on stamps `startedAt`, off clears it. */
   setStarted: (id: string, started: boolean) => Promise<void>;
+  /** Move a task to a column of the board (Dec 29 2026, lib/agendaColumns). Shipped is the same as ticking it. */
+  setColumn: (id: string, column: AgendaColumn) => Promise<void>;
   /** A dragged card's new place (Dec 8 2026; lib/agendaOrder.orderForMove). */
   moveTask: (id: string, order: number) => Promise<void>;
   /** Link a session to the task (Dec 2 2026), or rename its link. Resolves to whether it was saved. */
@@ -201,15 +207,32 @@ export const useAgendaStore = create<AgendaState>((set, get) => {
     return write(id, { ...prev, ...optimistic }, () => request<AgendaTask>(`/api/agenda/${id}`, jsonBody('PUT', body)), retry, quiet);
   };
 
-  async function reopen(id: string, focused: boolean, superfocused = false): Promise<void> {
+  /** Undo of a completion: back to the Focus, the column and the line it had. */
+  async function reopen(before: AgendaTask): Promise<void> {
     const now = new Date().toISOString();
-    if (superfocused) clearOtherSuperfocus(id);
+    const superfocused = !!before.superfocusedAt;
+    const focused = superfocused || !!before.focusedAt;
+    const { startedAt, reviewAt, statusNote } = before;
+    if (superfocused) clearOtherSuperfocus(before.id);
     await edit(
-      id,
-      { completed: false, completedAt: undefined, focusedAt: focused || superfocused ? now : undefined, superfocusedAt: superfocused ? now : undefined },
-      { completed: false, focused: focused || superfocused, ...(superfocused ? { superfocused: true } : {}) },
-      () => void reopen(id, focused, superfocused),
+      before.id,
+      { completed: false, completedAt: undefined, focusedAt: focused ? now : undefined, superfocusedAt: superfocused ? now : undefined, startedAt, reviewAt, statusNote },
+      {
+        completed: false, focused,
+        ...(superfocused ? { superfocused: true } : {}),
+        ...(startedAt ? { started: true } : {}),
+        ...(reviewAt ? { reviewing: true } : {}),
+        ...(statusNote ? { statusNote } : {}),
+      },
+      () => void reopen(before),
     );
+  }
+
+  /** Subtasks still open under a task: completing it leaves them on the board. */
+  function openInside(id: string): number {
+    const { tasks } = get();
+    const { done, total } = subtreeProgress(childrenIndex(tasks.values()), tasks, id);
+    return total - done;
   }
 
   /** Shown at once: the task that had Superfocus stays in Focus without it (the server does the same). */
@@ -228,15 +251,14 @@ export const useAgendaStore = create<AgendaState>((set, get) => {
     const now = new Date().toISOString();
     const saved = await edit(
       id,
-      { completed, completedAt: completed ? now : undefined, focusedAt: undefined, superfocusedAt: undefined, startedAt: completed ? undefined : prev.startedAt, updatedAt: now },
+      { completed, completedAt: completed ? now : undefined, focusedAt: undefined, superfocusedAt: undefined, ...(completed ? { startedAt: undefined, reviewAt: undefined, statusNote: undefined } : {}), updatedAt: now },
       { completed },
       () => void setCompleted(id, completed),
     );
     if (saved?.completed) {
-      showToast(`Completed "${short(prev.title)}"`, 'success', UNDO_MS, {
-        label: 'Undo',
-        onClick: () => void reopen(id, !!prev.focusedAt, !!prev.superfocusedAt),
-      });
+      const left = openInside(id);
+      const still = left === 0 ? '' : ` · ${left} subtask${left === 1 ? '' : 's'} still open`;
+      showToast(`Completed "${short(prev.title)}"${still}`, 'success', UNDO_MS, { label: 'Undo', onClick: () => void reopen(prev) });
     }
   }
 
@@ -442,12 +464,44 @@ export const useAgendaStore = create<AgendaState>((set, get) => {
       if (!prev) return;
       const saved = await edit(
         id,
-        { startedAt: started ? prev.startedAt ?? new Date().toISOString() : undefined },
+        // Either way it leaves Reviewing, and the line about its step goes with the column (the server does the same).
+        {
+          startedAt: started ? prev.startedAt ?? new Date().toISOString() : undefined,
+          reviewAt: undefined,
+          ...(started && columnOf(prev) === 'working' ? {} : { statusNote: undefined }),
+        },
         { started },
         () => void get().setStarted(id, started),
       );
       if (saved && started && !saved.startedAt && !saved.completed) {
         showToast('This AASC server does not support In progress yet. Update it first.', 'error', ERROR_MS);
+      }
+    },
+
+    setColumn: async (id, column) => {
+      const prev = get().tasks.get(id);
+      if (!prev || columnOf(prev) === column) return;
+      if (column === 'shipped') {
+        await setCompleted(id, true);
+        return;
+      }
+      const now = new Date().toISOString();
+      const started = column !== 'pending';
+      const reviewing = column === 'reviewing';
+      const saved = await edit(
+        id,
+        {
+          completed: false, completedAt: undefined, statusNote: undefined,
+          startedAt: started ? prev.startedAt ?? now : undefined,
+          reviewAt: reviewing ? now : undefined,
+          ...(prev.completed ? { updatedAt: now } : {}),
+        },
+        // `completed` only when it changes: sent alone it would count as an edit of the task and make it look fresh.
+        { ...(prev.completed ? { completed: false } : {}), started, ...(reviewing ? { reviewing } : {}) },
+        () => void get().setColumn(id, column),
+      );
+      if (saved && reviewing && !saved.reviewAt && !saved.completed) {
+        showToast('This AASC server does not support Reviewing yet. Update it first.', 'error', ERROR_MS);
       }
     },
 

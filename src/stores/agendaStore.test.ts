@@ -400,3 +400,58 @@ describe('Superfocus', () => {
     expect(toast).toHaveBeenCalledWith(expect.stringMatching(/does not support Superfocus/), 'error', expect.any(Number));
   });
 });
+
+describe('the board’s columns (Dec 29 2026)', () => {
+  const body = (n = 0) => JSON.parse(String(fetchMock.mock.calls[n][1].body));
+  const has = (over: Partial<AgendaTask>) => useAgendaStore.setState({ tasks: new Map([['a', t('a', over)]]) });
+  it('shows a move at once and sends what it means', async () => {
+    fetchMock.mockResolvedValue(ok(t('a', { startedAt: 'srv', reviewAt: 'srv' })));
+    const p = S().setColumn('a', 'reviewing');
+    expect(S().tasks.get('a')).toMatchObject({ startedAt: expect.any(String), reviewAt: expect.any(String) });
+    await p;
+    expect(body()).toEqual({ started: true, reviewing: true });
+    fetchMock.mockResolvedValue(ok(t('a', { startedAt: 'srv' })));
+    await S().setColumn('a', 'working');
+    expect(body(1)).toEqual({ started: true });
+    fetchMock.mockResolvedValue(ok(t('a')));
+    await S().setColumn('a', 'pending');
+    expect(body(2)).toEqual({ started: false });
+    await S().setColumn('a', 'pending');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+  it('leaving a column drops the line about its step', async () => {
+    has({ startedAt: 's', reviewAt: 'r', statusNote: 'Check me' });
+    const r = deferred();
+    fetchMock.mockReturnValueOnce(r.promise);
+    const p = S().setColumn('a', 'working');
+    expect(S().tasks.get('a')?.statusNote).toBeUndefined();
+    expect(S().tasks.get('a')).toMatchObject({ startedAt: 's' });
+    r.resolve(ok(t('a', { startedAt: 's' })));
+    await p;
+  });
+  it('a shipped task goes back out of Shipped', async () => {
+    has({ completed: true, completedAt: 'c' });
+    fetchMock.mockResolvedValue(ok(t('a', { startedAt: 's', reviewAt: 'r' })));
+    await S().setColumn('a', 'reviewing');
+    expect(body()).toEqual({ completed: false, started: true, reviewing: true });
+  });
+  it('shipping says how many subtasks are left, and Undo puts the column and its line back', async () => {
+    useAgendaStore.setState({ tasks: new Map([
+      ['a', t('a', { startedAt: 's', reviewAt: 'r', statusNote: 'Check me' })], ['k', t('k', { parentId: 'a' })],
+      ['g', t('g', { parentId: 'k' })], ['d', t('d', { parentId: 'a', completed: true })],
+    ]) });
+    fetchMock.mockResolvedValueOnce(ok(t('a', { completed: true })));
+    await S().setColumn('a', 'shipped');
+    expect(body()).toEqual({ completed: true });
+    expect(toast.mock.calls.at(-1)?.[0]).toBe('Completed "Task a" · 2 subtasks still open');
+    fetchMock.mockResolvedValueOnce(ok(t('a', { startedAt: 's2', reviewAt: 'r2', statusNote: 'Check me' })));
+    lastAction()?.onClick();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(body(1)).toEqual({ completed: false, focused: false, started: true, reviewing: true, statusNote: 'Check me' });
+  });
+  it('an older server that ignores Reviewing gets an explanation', async () => {
+    fetchMock.mockResolvedValueOnce(ok(t('a', { startedAt: 's' })));
+    await S().setColumn('a', 'reviewing');
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining('does not support Reviewing'), 'error', expect.any(Number));
+  });
+});
