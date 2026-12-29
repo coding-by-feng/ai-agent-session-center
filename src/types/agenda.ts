@@ -55,6 +55,8 @@ export interface AgendaTask {
   /** One line about the step it is at, up to 200 characters: in Working what is needed from the person, in Reviewing what
    *  to check. Moving the task to another column clears it. Kept on this Mac only, like `reviewAt`. */
   statusNote?: string;
+  /** The session that wrote `statusNote`: a remote device gets the note only when it may see that session, and never this id. */
+  noteBy?: string;
   /** Its place when dragged (Dec 8 2026): lower comes first, within FOCUS or the list's Manual sort. Absent = never
    *  dragged, placed by `agendaOrderKey`. Entering or leaving FOCUS clears it: the two sections are ordered apart. */
   order?: number;

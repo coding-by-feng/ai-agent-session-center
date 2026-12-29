@@ -105,6 +105,14 @@ describe('agenda_set_status', () => {
     expect(await log('which plan?')).toBeUndefined();
   });
 
+  it('says which session wrote the note, when it is a session of this computer', async () => {
+    for (const central of [makeCentral('self', 'term-me'), makeCentral('global', null, { terminalId: 'term-me' })]) {
+      const h = makeCtx({ central, sessions: [makeSession('me', { terminalId: 'term-me' })], routes: { 'GET /agenda': answer([task('loose')]), 'PUT /agenda/loose': answer(task('loose')) } });
+      await run('agenda_set_status', { id: 'loose', status: 'reviewing', note: 'Open AGENDA' }, h.ctx);
+      expect(h.client.calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ statusNote: 'Open AGENDA', noteBy: 'me' });
+    }
+  });
+
   it('takes only open, in_progress, reviewing or done', () => {
     const status = field('agenda_set_status', 'status');
     expect(['open', 'in_progress', 'reviewing', 'done'].every((v) => status.safeParse(v).success)).toBe(true);

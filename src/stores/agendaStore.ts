@@ -29,6 +29,8 @@ type ServerEdit = Omit<AgendaTaskEdit, 'room' | 'parentId'> & {
   started?: boolean;
   reviewing?: boolean;
   statusNote?: string | null;
+  /** Undo of a completion: the server puts back the note it cleared, which this device may not have been shown. */
+  keepNote?: boolean;
   order?: number | null;
   linkSession?: AgendaLinkTarget;
   unlinkSession?: string | { sessionId: string; computerId: string };
@@ -218,11 +220,10 @@ export const useAgendaStore = create<AgendaState>((set, get) => {
       before.id,
       { completed: false, completedAt: undefined, focusedAt: focused ? now : undefined, superfocusedAt: superfocused ? now : undefined, startedAt, reviewAt, statusNote, order },
       {
-        completed: false, focused,
+        completed: false, focused, keepNote: true,
         ...(superfocused ? { superfocused: true } : {}),
         ...(startedAt ? { started: true } : {}),
         ...(reviewAt ? { reviewing: true } : {}),
-        ...(statusNote ? { statusNote } : {}),
         ...(order !== undefined ? { order } : {}),
       },
       () => void reopen(before),

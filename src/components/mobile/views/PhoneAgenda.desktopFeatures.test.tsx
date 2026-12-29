@@ -211,6 +211,13 @@ describe('PhoneAgenda — a count and the rows under it agree', () => {
     expect(screen.getByRole('tab', { name: /^Pending/ }).textContent).toBe('Pending1');
     expect(screen.getByText('Task p')).toBeInTheDocument();
   });
+  it('grouped by tag, a filtered tag names the group', () => {
+    setTasks([task('p', { tags: ['home', 'work'] })]);
+    useAgendaViewStore.setState({ groupBy: 'tag' });
+    useAgendaStore.setState((s) => ({ filter: { ...s.filter, tag: 'work' } }));
+    render(<PhoneAgenda />);
+    expect(screen.getByRole('heading', { name: /#work/ })).toBeInTheDocument();
+  });
   it('an old subtask stays with the task that shipped today', async () => {
     const old = new Date(Date.now() - 30 * 86_400_000).toISOString();
     setTasks([task('p', { completed: true, completedAt: recent }), task('kid', { parentId: 'p', completed: true, completedAt: old })]);

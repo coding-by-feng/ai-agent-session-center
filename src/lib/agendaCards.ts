@@ -14,15 +14,23 @@ export function focusCard(taskId: string, part?: string): void {
   (part ? open?.closest('[data-task-id]')?.querySelector<HTMLElement>(part) ?? open : open)?.focus();
 }
 
+/** A subtask's row in a board card may stay after the change (it only shows less when finished): move only if it has gone. */
+function focusAfterRow(row: HTMLElement): void {
+  const beside = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector<HTMLElement>('[data-subtask-open]');
+  const card = row.closest('[data-task-id]')?.querySelector<HTMLElement>(OPEN_SELECTOR);
+  requestAnimationFrame(() => {
+    if (!row.isConnected) (beside?.isConnected ? beside : card)?.focus();
+  });
+}
+
 /**
  * Call while the card is still there: focus goes to the next one, else the previous, else the new-task box. For a subtask
- * drawn inside a board card: its neighbour there, else that card.
+ * drawn inside a board card: its neighbour there, else that card, once its row has gone.
  */
 export function focusAfterRemoval(taskId: string): void {
   const row = [...document.querySelectorAll<HTMLElement>('[data-testid="agenda-view"] [data-subtask-id]')].find((el) => el.dataset.subtaskId === taskId);
   if (row) {
-    const beside = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector<HTMLElement>('[data-subtask-open]');
-    (beside ?? row.closest('[data-task-id]')?.querySelector<HTMLElement>(OPEN_SELECTOR))?.focus();
+    focusAfterRow(row);
     return;
   }
   const all = openButtons();

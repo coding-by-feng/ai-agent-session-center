@@ -62,7 +62,9 @@ function AgendaBoardCard({ card, now, onEdit, onQueue, onLink, onAddSubtask }: A
     // A click in the ⋯ menu arrives here through React although the menu is in <body>.
     if (!e.currentTarget.contains(e.target) || e.target.closest('a, button, input, label')) return;
     if (window.getSelection()?.toString()) return;
-    onEdit(task.id);
+    // On a subtask's own row (its step line), that subtask.
+    const id = e.target.closest<HTMLElement>('[data-subtask-id]')?.dataset.subtaskId ?? task.id;
+    if (!isUnsavedTask(id)) onEdit(id);
   }
   const moveTo = (to: AgendaColumn) => () => { focusAfterRemoval(task.id); void setColumn(task.id, to); };
 

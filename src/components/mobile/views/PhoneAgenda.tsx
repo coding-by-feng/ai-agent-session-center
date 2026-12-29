@@ -96,12 +96,12 @@ export default function PhoneAgenda() {
   const boards = useMemo(() => Object.fromEntries(AGENDA_QUICK_FILTERS.map((q) => [
     q, buildAgendaColumns(tasks.values(), filter, { quick: q, focusOnly: false, room, rooms }, now),
   ])) as Record<AgendaQuickFilter, AgendaColumnsBoard>, [tasks, filter, room, rooms, now]);
-  const { sortBy } = filter;
+  const { sortBy, tag: activeTag } = filter;
   const shown = useMemo(() => cardTasks(boards[quick].columns[column]), [boards, quick, column]);
   // Already filtered, card by card: only the order and the groups are left to do.
   const board = useMemo(
-    () => buildAgendaBoard(shown, { search: '', priority: 'all', tag: 'all', showCompleted: false, sortBy }, { quick: 'all', groupBy, room: 'all', rooms }, now),
-    [shown, sortBy, groupBy, rooms, now],
+    () => buildAgendaBoard(shown, { search: '', priority: 'all', tag: 'all', showCompleted: false, sortBy }, { quick: 'all', groupBy, room: 'all', rooms, activeTag }, now),
+    [shown, sortBy, activeTag, groupBy, rooms, now],
   );
   const older = boards[quick].older;
   /** Finished subtasks of this column's open tasks, folded under the list. */

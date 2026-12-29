@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import type { Database } from 'better-sqlite3';
-import { applyAgendaUpdate, applyAgendaToggle, addAgendaFocusColumn, addAgendaProgressColumns, addAgendaReviewColumns, addAgendaSuperfocusColumn, supersededSuperfocus } from '../server/agendaTaskChanges.js';
+import { applyAgendaUpdate, applyAgendaToggle, addAgendaFocusColumn, addAgendaProgressColumns, addAgendaReviewColumns, addAgendaSuperfocusColumn, createHeldNotes, supersededSuperfocus } from '../server/agendaTaskChanges.js';
 import { bodyToTask, taskToBody } from '../src/types/agendaSync.js';
 import type { AgendaTask } from '../src/types/agenda.js';
 
@@ -152,11 +152,30 @@ describe('Reviewing and the line about a step (Dec 29 2026)', () => {
     expect(bodyToTask('a', { ...body, startedAt: 'later' }, review)).not.toHaveProperty('reviewAt');
     expect(bodyToTask('a', { ...body, completed: true }, review)).not.toHaveProperty('statusNote');
   });
+  it('a note keeps who wrote it, through an edit and a cloud pull, and a new note forgets the earlier writer', () => {
+    const noted = applyAgendaUpdate(working, { statusNote: 'Which plan?', noteBy: 's1' }, NOW);
+    expect(noted.noteBy).toBe('s1');
+    expect(applyAgendaUpdate(noted, { title: 'N' }, NOW).noteBy).toBe('s1');
+    expect(bodyToTask('a', taskToBody(noted), noted).noteBy).toBe('s1');
+    expect(taskToBody(noted)).not.toHaveProperty('noteBy');
+    expect(applyAgendaUpdate(noted, { statusNote: 'Mine' }, NOW)).not.toHaveProperty('noteBy');
+    expect(applyAgendaUpdate(noted, { reviewing: true }, NOW)).not.toHaveProperty('noteBy');
+  });
+  it('holds the note a completion cleared, until the task is completed without one', () => {
+    const held = createHeldNotes();
+    const noted = { ...working, statusNote: 'Which plan?', noteBy: 's1' };
+    held.remember(noted, applyAgendaToggle(noted, NOW));
+    expect(held.of('a')).toEqual({ statusNote: 'Which plan?', noteBy: 's1' });
+    held.remember(applyAgendaToggle(noted, NOW), applyAgendaToggle(noted, NOW)); // a repeated completion
+    expect(held.of('a').statusNote).toBe('Which plan?');
+    held.remember(working, applyAgendaToggle(working, NOW));
+    expect(held.of('a')).toEqual({});
+  });
   it('the two columns are added to an old database once, keeping its rows', () => {
     const db = new DatabaseSync(':memory:');
     db.exec("CREATE TABLE agenda_tasks (id TEXT); INSERT INTO agenda_tasks VALUES ('a')");
     addAgendaReviewColumns(db as unknown as Database);
     addAgendaReviewColumns(db as unknown as Database);
-    expect(db.prepare('SELECT * FROM agenda_tasks').all().map((r) => ({ ...r }))).toEqual([{ id: 'a', review_at: null, status_note: null }]);
+    expect(db.prepare('SELECT * FROM agenda_tasks').all().map((r) => ({ ...r }))).toEqual([{ id: 'a', review_at: null, status_note: null, note_by: null }]);
   });
 });

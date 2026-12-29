@@ -155,15 +155,17 @@ describe('remoteLinkProblem', () => {
 });
 
 describe('agendaForClient: a session’s note (Dec 29 2026)', () => {
-  const link = (sessionId: string, computerId?: string) => ({ sessionId, title: sessionId, linkedAt: 'x', ...(computerId ? { computerId, computer: 'Mini' } : {}) });
-  const noteFor = (sessions: ReturnType<typeof link>[] | undefined, local = false) =>
-    agendaForClient([{ ...base, startedAt: 's', statusNote: 'which plan?', ...(sessions ? { sessions } : {}) }], local, (id) => id === 'shared')[0].statusNote;
-  it('reaches a remote device only when it may see every linked session', () => {
-    expect(noteFor([link('shared')])).toBe('which plan?');
-    expect(noteFor([link('shared'), link('hidden')])).toBeUndefined();
-    expect(noteFor([link('hidden')])).toBeUndefined();
-    expect(noteFor([link('shared'), link('shared', 'c1')])).toBeUndefined();
-    expect(noteFor(undefined)).toBeUndefined();
-    expect(noteFor([link('hidden')], true)).toBe('which plan?');
+  const links = ['shared', 'closed'].map((sessionId) => ({ sessionId, title: sessionId, linkedAt: 'x' }));
+  const noteFor = (noteBy?: string, local = false) =>
+    agendaForClient([{ ...base, startedAt: 's', statusNote: 'which plan?', sessions: links, ...(noteBy ? { noteBy } : {}) }], local, (id) => id === 'shared')[0];
+  it('reaches a remote device only when it may see the session that wrote it, whatever is linked', () => {
+    expect(noteFor('shared').statusNote).toBe('which plan?');
+    expect(noteFor('hidden').statusNote).toBeUndefined();
+    expect(noteFor().statusNote).toBeUndefined();
+    expect(noteFor('hidden', true).statusNote).toBe('which plan?');
+  });
+  it('never names the writer to a remote device', () => {
+    expect(noteFor('shared')).not.toHaveProperty('noteBy');
+    expect(noteFor('hidden')).not.toHaveProperty('noteBy');
   });
 });

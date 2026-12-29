@@ -1,6 +1,6 @@
 // apiRouter.ts — Express router for all API endpoints
 import { sessionDisplayTitle } from '../src/lib/sessionDisplayTitle.js';
-import { agendaForClient, agendaParentProblem, applyAgendaToggle, applyAgendaUpdate, remoteLinkProblem, reparentedChildren, supersededSuperfocus } from './agendaTaskChanges.js';
+import { agendaForClient, agendaParentProblem, applyAgendaToggle, applyAgendaUpdate, createHeldNotes, remoteLinkProblem, reparentedChildren, supersededSuperfocus } from './agendaTaskChanges.js';
 import { agendaRoomRef } from '../src/lib/agendaRooms.js';
 import type { AgendaTask, AgendaTaskRoom } from '../src/types/agenda.js';
 import { noteAgendaDelete, noteAgendaWrite } from './agendaSyncHooks.js';
@@ -882,6 +882,9 @@ const agendaUpdateSchema = z.object({
   // Reviewing and the line about its step (Dec 29 2026): see agendaTaskChanges.ts.
   reviewing: z.boolean().optional(),
   statusNote: z.string().max(200).nullable().optional(),
+  // The session that wrote it, from this computer only; and an Undo's "put back the note completing it cleared".
+  noteBy: z.string().min(1).max(200).optional(),
+  keepNote: z.boolean().optional(),
   order: z.number().finite().nullable().optional(),
   // Session links (Dec 2 2026), one at a time: see agendaTaskChanges.ts.
   // Another paired computer's session (Dec 8 2026): its computer's id and name come with it.
@@ -908,9 +911,17 @@ function agendaRoomIdsFor(req: Request): (roomId: string) => boolean {
   return (roomId) => ids.has(roomId);
 }
 
+/** A note's writer that a remote device may see: a shared session, or one that was shared when it was archived. */
+function mayReadNoteOf(sessionId: string): boolean {
+  const session = getSession(sessionId);
+  return session ? canSeeSession(false, session) : db.isSharedArchivedRow(sessionId);
+}
+
+const heldNotes = createHeldNotes();
+
 /** The tasks as this request's device may read them: links and rooms it may see only (agendaForClient). */
 function agendaView(tasks: AgendaTask[], req: Request): AgendaTask[] {
-  return agendaForClient(tasks, requestIsLocal(req), (sid) => canSeeSession(false, getSession(sid)), agendaRoomIdsFor(req));
+  return agendaForClient(tasks, requestIsLocal(req), (sid) => canSeeSession(false, getSession(sid)), agendaRoomIdsFor(req), mayReadNoteOf);
 }
 
 /** The room snapshot a `roomId` names now, null for Ungrouped, or 'unknown' for an id this Mac has no room for. */
@@ -5496,10 +5507,16 @@ router.put('/agenda/:id', (req: Request, res: Response) => {
       res.status(400).json({ success: false, error: parentProblem });
       return;
     }
-    const { roomId: _roomId, ...changes } = body;
+    const { roomId: _roomId, keepNote, noteBy, ...asked } = body;
+    const changes = {
+      ...asked,
+      ...(isLocal && noteBy ? { noteBy } : {}),
+      ...(keepNote && asked.completed === false && asked.statusNote === undefined && existing.completed ? heldNotes.of(id) : {}),
+    };
     const now = new Date().toISOString();
     const updated = applyAgendaUpdate(existing, room === undefined ? changes : { ...changes, room }, now);
     db.upsertAgendaTask(updated);
+    heldNotes.remember(existing, updated);
     noteAgendaWrite(updated.id);
     // Superfocus is one task: the one that had it stays in Focus without it (Dec 15 2026).
     if (updated.superfocusedAt !== undefined && existing.superfocusedAt === undefined) {
@@ -5570,6 +5587,7 @@ router.patch('/agenda/:id/toggle', (req: Request, res: Response) => {
     const now = new Date().toISOString();
     const toggled = applyAgendaToggle(existing, now);
     db.upsertAgendaTask(toggled);
+    heldNotes.remember(existing, toggled);
     noteAgendaWrite(toggled.id);
     announceAgendaChange();
     res.json({ ok: true, data: agendaView([toggled], req)[0] });

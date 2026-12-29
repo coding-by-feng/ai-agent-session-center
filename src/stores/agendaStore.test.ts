@@ -155,7 +155,7 @@ describe('complete', () => {
     fetchMock.mockResolvedValueOnce(ok(t('a', { focusedAt: 'g' })));
     lastAction()?.onClick();
     await vi.advanceTimersByTimeAsync(0);
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ completed: false, focused: true });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ completed: false, focused: true, keepNote: true });
     expect(S().tasks.get('a')).toMatchObject({ completed: false, focusedAt: 'g' });
   });
   it('reopening a task needs no Undo', async () => {
@@ -447,7 +447,7 @@ describe('the board’s columns (Dec 29 2026)', () => {
     fetchMock.mockResolvedValueOnce(ok(t('a', { startedAt: 's2', reviewAt: 'r2', statusNote: 'Check me' })));
     lastAction()?.onClick();
     await vi.advanceTimersByTimeAsync(0);
-    expect(body(1)).toEqual({ completed: false, focused: false, started: true, reviewing: true, statusNote: 'Check me' });
+    expect(body(1)).toEqual({ completed: false, focused: false, keepNote: true, started: true, reviewing: true });
   });
   it('Undo after a Retry still knows what the task was', async () => {
     has({ startedAt: 's', statusNote: 'which plan?', focusedAt: 'f', order: 7 });
@@ -461,7 +461,7 @@ describe('the board’s columns (Dec 29 2026)', () => {
     await vi.advanceTimersByTimeAsync(0);
     lastAction()?.onClick();
     await vi.advanceTimersByTimeAsync(0);
-    expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1].body))).toEqual({ completed: false, focused: true, started: true, statusNote: 'which plan?', order: 7 });
+    expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1].body))).toEqual({ completed: false, focused: true, keepNote: true, started: true, order: 7 });
   });
   it('a server that knows no In progress says so on a move to Working', async () => {
     fetchMock.mockResolvedValueOnce(ok(t('a')));

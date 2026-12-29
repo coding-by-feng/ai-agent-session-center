@@ -21,6 +21,8 @@ export interface AgendaBoardView {
   room?: string;
   /** This Mac's rooms, for the room grouping and filter. */
   rooms?: readonly Room[];
+  /** Names the tag groups when the tasks were filtered already (the phone); absent: the filter's own tag. */
+  activeTag?: string;
 }
 
 export interface AgendaBoardGroup {
@@ -163,7 +165,7 @@ export function buildAgendaBoard(
   return {
     superfocused,
     focused: sortByAgendaOrder(tasks.filter((t) => isFocused(t) && t !== superfocused), 'focus'),
-    groups: groupTasks(open.filter((t) => matchesQuick(t, view.quick, today, now)), view.groupBy, filter.tag, now, rooms),
+    groups: groupTasks(open.filter((t) => matchesQuick(t, view.quick, today, now)), view.groupBy, view.activeTag ?? filter.tag, now, rooms),
     completedTasks: sortTasks(matching.filter((t) => t.completed), filter.sortBy),
     counts: { all: count('all'), today: count('today'), overdue: count('overdue'), stale: count('stale') },
   };

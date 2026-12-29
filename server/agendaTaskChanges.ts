@@ -24,6 +24,8 @@ export interface AgendaChanges extends Partial<Pick<AgendaTask, 'title' | 'descr
   reviewing?: boolean;
   /** The line about its step (AgendaTask.statusNote); null or blank clears it. Left out, it goes when the column changes. */
   statusNote?: string | null;
+  /** The session that wrote `statusNote`. The route takes it from this computer only. */
+  noteBy?: string;
   /** The dragged place (Dec 8 2026); null forgets it. */
   order?: number | null;
   /**
@@ -62,8 +64,32 @@ function nextSessions(existing: AgendaSessionLink[] | undefined, changes: Agenda
   return list.length > 0 ? list : undefined;
 }
 
+/** How many shipped tasks' notes are held for an Undo. */
+const MAX_HELD_NOTES = 50;
+
+type HeldNote = Pick<AgendaTask, 'statusNote' | 'noteBy'>;
+
+/**
+ * The notes that completing a task cleared (Dec 29 2026), held in memory for its Undo (`keepNote`). The device that
+ * undoes it may never have been shown the note, so it cannot send it back itself.
+ */
+export function createHeldNotes(): { remember: (before: AgendaTask, after: AgendaTask) => void; of: (id: string) => HeldNote } {
+  const held = new Map<string, HeldNote>();
+  return {
+    remember(before, after) {
+      if (before.completed || !after.completed) return;
+      held.delete(after.id);
+      if (!before.statusNote) return;
+      held.set(after.id, { statusNote: before.statusNote, ...(before.noteBy ? { noteBy: before.noteBy } : {}) });
+      const oldest = held.keys().next().value;
+      if (held.size > MAX_HELD_NOTES && oldest !== undefined) held.delete(oldest);
+    },
+    of: (id) => held.get(id) ?? {},
+  };
+}
+
 export function applyAgendaUpdate(existing: AgendaTask, changes: AgendaChanges, now: string): AgendaTask {
-  const { focused, superfocused, started, reviewing, statusNote, order, dueDate, linkSession, unlinkSession, room, parentId, ...fields } = changes;
+  const { focused, superfocused, started, reviewing, statusNote, noteBy, order, dueDate, linkSession, unlinkSession, room, parentId, ...fields } = changes;
   const completed = fields.completed ?? existing.completed;
   // Superfocus is a kind of Focus: setting it focuses the task, leaving Focus lets it go.
   const wantsFocus = superfocused === true ? true : focused;
@@ -79,13 +105,14 @@ export function applyAgendaUpdate(existing: AgendaTask, changes: AgendaChanges, 
   const sameStep = !!startedAt === !!existing.startedAt && !!reviewAt === !!existing.reviewAt;
   const note = completed || !startedAt ? undefined
     : statusNote === undefined ? (sameStep ? existing.statusNote : undefined) : statusNote?.trim() || undefined;
+  const writer = !note ? undefined : statusNote === undefined ? existing.noteBy : noteBy;
   const sectionChanged = !completed && !!focusedAt !== !!existing.focusedAt;
   const place = order === null ? undefined : order ?? (sectionChanged ? undefined : existing.order);
   const linksChanged = linkSession !== undefined || unlinkSession !== undefined;
   // Focusing, starting, moving or linking a session is not a change to the task: a stale task stays stale, and an open editor does not
   // read it as "changed elsewhere".
   const edited = Object.keys(fields).length > 0 || dueDate !== undefined;
-  const { sessions: _old, startedAt: _started, reviewAt: _review, statusNote: _note, order: _order, superfocusedAt: _super, room: _room, parentId: _parent, ...rest } = existing;
+  const { sessions: _old, startedAt: _started, reviewAt: _review, statusNote: _note, noteBy: _by, order: _order, superfocusedAt: _super, room: _room, parentId: _parent, ...rest } = existing;
   // Filing it under a room, like linking, is not an edit of the task.
   const filed = room === undefined ? existing.room : room ?? undefined;
   // Moving it under another task, like filing, is not an edit of the task (Dec 19 2026).
@@ -104,6 +131,7 @@ export function applyAgendaUpdate(existing: AgendaTask, changes: AgendaChanges, 
     ...(!completed && startedAt ? { startedAt } : {}),
     ...(reviewAt ? { reviewAt } : {}),
     ...(note ? { statusNote: note } : {}),
+    ...(writer ? { noteBy: writer } : {}),
     ...(place !== undefined ? { order: place } : {}),
     updatedAt: edited ? now : existing.updatedAt,
   };
@@ -137,21 +165,21 @@ export function parseAgendaSessions(raw: string | null | undefined): AgendaSessi
  * The tasks as this client may read them: this computer gets every link; a remote device only the links to sessions
  * it may see (`canSee`, session-visibility.md), so a link never names a session that is not shared with it. A link to
  * another computer's session (`computerId`) is this computer's own note: never sent to a remote device.
- * `canSeeRoom`: the rooms that device may see (omitted: none).
+ * `statusNote` (Dec 29 2026) is a session's line about its own work: sent only when `canSeeNoteOf` its writer (`noteBy`), so
+ * never when the writer is unknown. `canSeeRoom`: the rooms that device may see (omitted: none).
  */
 export function agendaForClient(
   tasks: AgendaTask[],
   isLocal: boolean,
   canSee: (sessionId: string) => boolean,
   canSeeRoom: (roomId: string) => boolean = () => false,
+  canSeeNoteOf: (sessionId: string) => boolean = canSee,
 ): AgendaTask[] {
   if (isLocal) return tasks;
   return tasks.map((t) => {
-    const { sessions, room, statusNote, ...rest } = t;
+    const { sessions, room, statusNote, noteBy, ...rest } = t;
     const visible = (sessions ?? []).filter((l) => !l.computerId && canSee(l.sessionId));
-    // Dec 29 2026: a session wrote the note about its own work, so it goes only where every linked session may be seen.
-    // With no link its writer is unknown: withheld.
-    const noteShown = !!statusNote && visible.length > 0 && visible.length === sessions?.length;
+    const noteShown = !!statusNote && !!noteBy && canSeeNoteOf(noteBy);
     // Dec 18 2026: a room's name reaches a remote device only when GET /rooms would show it that room (roomsViewFor).
     const ups = room?.ancestors?.filter((a) => canSeeRoom(a.id)) ?? [];
     const shownRoom = room && canSeeRoom(room.id) ? { id: room.id, name: room.name, ...(ups.length > 0 ? { ancestors: ups } : {}) } : undefined;
@@ -219,6 +247,7 @@ export function addAgendaReviewColumns(db: Database): void {
   const columns = db.prepare('PRAGMA table_info(agenda_tasks)').all() as Array<{ name: string }>;
   if (!columns.some((c) => c.name === 'review_at')) db.exec('ALTER TABLE agenda_tasks ADD COLUMN review_at TEXT');
   if (!columns.some((c) => c.name === 'status_note')) db.exec('ALTER TABLE agenda_tasks ADD COLUMN status_note TEXT');
+  if (!columns.some((c) => c.name === 'note_by')) db.exec('ALTER TABLE agenda_tasks ADD COLUMN note_by TEXT');
 }
 
 /** Safe on every boot, like the Focus column: the links as JSON, NULL for none. */

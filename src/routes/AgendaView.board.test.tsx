@@ -186,15 +186,31 @@ describe('a subtask inside a card is a task of its own', () => {
   };
   const box = (id: string) => screen.getByRole('checkbox', { name: `Mark "Task ${id}" as complete` });
   beforeEach(() => deleteTask.mockClear());
-  it('its keys act on it, never on the parent', () => {
+  const nextFrame = () => act(() => new Promise<void>((r) => { requestAnimationFrame(() => r()); }));
+  it('its keys act on it, never on the parent, and focus stays while its row does', async () => {
     family();
     act(() => box('k1').focus());
     fireEvent.keyDown(box('k1'), { key: 'x' });
     expect(actions.toggleTask.mock.calls).toEqual([['k1']]);
-    expect(document.activeElement).toHaveTextContent('Task k2');
+    await nextFrame();
+    expect(document.activeElement).toBe(box('k1'));
     act(() => box('k2').focus());
     fireEvent.keyDown(box('k2'), { key: 'Backspace' });
     expect(deleteTask.mock.calls).toEqual([['k2']]);
+  });
+  it('hands focus to its neighbour once its row has gone', async () => {
+    family();
+    deleteTask.mockImplementationOnce(async () => { useAgendaStore.setState({ tasks: new Map([task('p'), task('k2', { parentId: 'p' })].map((t) => [t.id, t])) }); });
+    act(() => box('k1').focus());
+    fireEvent.keyDown(box('k1'), { key: 'Delete' });
+    await nextFrame();
+    expect(document.activeElement).toHaveTextContent('Task k2');
+  });
+  it('a click on its step line opens it, not the parent', () => {
+    family({ startedAt: ago(9), statusNote: 'which plan?' });
+    fireEvent.click(screen.getByText(/which plan\?/));
+    expect(screen.getByRole('dialog')).toHaveTextContent(/Task k1|Edit/);
+    expect((within(screen.getByRole('dialog')).getAllByRole('textbox')[0] as HTMLInputElement).value).toBe('Task k1');
   });
   it('says its own step, and moves from its own menu', () => {
     family({ startedAt: ago(9), reviewAt: ago(1), statusNote: 'try the drag' });

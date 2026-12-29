@@ -13,7 +13,7 @@ import type { ToolDef } from '../registry.js';
 import { ToolError } from '../types.js';
 import { defineTool, isRecord, nonEmptyString, plain, seg, unwrap } from './define.js';
 import { isoOrNull, records, str } from './shape.js';
-import { assertTaskInReach, roomIdFor, tasksInReach } from './agendaReach.js';
+import { assertTaskInReach, ownSessionId, roomIdFor, tasksInReach } from './agendaReach.js';
 import { childrenIndex, descendantIds } from '../../../src/lib/agendaTree.js';
 
 const TITLE_MAX = 500;
@@ -232,10 +232,12 @@ const agendaSetStatus = defineTool({
     const all = await tasksInReach(ctx);
     const before = all.find((t) => str(t.id) === args.id);
     if (before === undefined) throw noSuchTask();
+    // A central's own card is the one on its terminal. Unknown: the note stays on this computer (agendaForClient).
+    const writer = ownSessionId(ctx) ?? ctx.sessions().find((s) => s.terminalId === ctx.central.terminalId)?.sessionId;
     const answer = await ctx.client.put(`/agenda/${seg(args.id)}`, {
       ...STATUS_BODY[args.status],
       // Said outright, so taking the work up again clears “Needs you”.
-      ...(args.status === 'in_progress' || args.status === 'reviewing' ? { statusNote: args.note || null } : {}),
+      ...(args.status === 'in_progress' || args.status === 'reviewing' ? { statusNote: args.note || null, ...(args.note && writer ? { noteBy: writer } : {}) } : {}),
     });
     if (answer.status === 404) throw noSuchTask();
     const facts = taskFacts(unwrap<unknown>(answer), args.id);
