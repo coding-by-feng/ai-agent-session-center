@@ -28,7 +28,7 @@ const NOTIFY: readonly Choice<AlertNotify>[] = [
   { value: 'none', label: 'Off' }, { value: 'proceed', label: 'Proceed asks' }, { value: 'all', label: 'Every moment' },
 ];
 const CARD: readonly Choice<CardEffect>[] = [
-  { value: 'off', label: 'Off' }, { value: 'shake', label: 'Shake and glow' }, { value: 'robot', label: 'Shake, robot and glow' },
+  { value: 'off', label: 'Off' }, { value: 'shake', label: 'Shake' }, { value: 'robot', label: 'Shake + robot' },
 ];
 const LEVELS: readonly Choice<AlertLevel>[] = ALERT_LEVELS.map((value) => ({ value, label: ALERT_LEVEL_LABEL[value] }));
 const LANGUAGES: readonly Choice<CallSettings['language']>[] = [

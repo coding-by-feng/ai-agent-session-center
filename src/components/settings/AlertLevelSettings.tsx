@@ -42,8 +42,8 @@ const NOTIFY_OPTIONS: readonly NativeSelectOption<AlertNotify>[] = [
 
 const CARD_OPTIONS: readonly NativeSelectOption<CardEffect>[] = [
   { value: 'off', label: 'Off' },
-  { value: 'shake', label: 'Shake and glow' },
-  { value: 'robot', label: 'Shake, robot and glow' },
+  { value: 'shake', label: 'Shake' },
+  { value: 'robot', label: 'Shake + robot' },
 ];
 
 const repeatLabel = (min: number) => (min === 0 ? 'Off' : `${min} min`);
