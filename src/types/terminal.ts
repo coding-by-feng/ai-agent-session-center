@@ -121,6 +121,9 @@ export interface Terminal {
   disposables?: import('node-pty').IDisposable[];
 }
 
+/** The variables a session's own API key can go in. */
+export type ApiKeyEnv = 'OPENAI_API_KEY' | 'ANTHROPIC_API_KEY';
+
 /** Resolved terminal config (after validation & defaults) */
 export interface TerminalConfig {
   host: string;
@@ -132,6 +135,8 @@ export interface TerminalConfig {
   command: string;
   password?: string;
   apiKey?: string;
+  /** Where `apiKey` goes when `command` doesn't say: a restart opens the shell with no command (server/apiKeyEnv.ts). */
+  apiKeyEnv?: ApiKeyEnv;
   tmuxSession?: string;
   useTmux?: boolean;
   sessionTitle?: string;

@@ -43,6 +43,7 @@ import {
   maybeInjectUltracode,
   writeWhenReady,
 } from './sshManager.js';
+import { relaunchApiKey } from './apiKeyEnv.js';
 import { refreshPendingSessionUpdate } from './hookProcessor.js';
 import { WS_TYPES } from './constants.js';
 import { hookLevelConfigOf } from './sessionHookLevel.js';
@@ -191,7 +192,7 @@ async function restartLiveSession(session: Session, resumeCommand: string, calle
     ...(cfg && cfg.username ? cfg : { host: 'localhost' }),
     workingDir,
     command: '',
-    ...(kept.apiKey ? { apiKey: kept.apiKey } : {}),
+    ...relaunchApiKey(session, resumeCommand, kept.apiKey),
     ...(central ? { central } : {}),
     // The Automation mark (sessionHookLevel.ts): a restart is how a change to it reaches the agent.
     ...hookLevelConfigOf(session),

@@ -377,6 +377,23 @@ describe('POST /api/sessions/:id/restart-terminal — what a restart must not ge
     expect(mocks.maybeInjectUltracode).not.toHaveBeenCalled();
   });
 
+  // The shell opens with no command, so the line typed into it must say which provider's variable the key goes in.
+  it('names the line the API key is for: a restarted Codex gets it as Codex’s', async () => {
+    await store.createTerminalSession(OLD_TERMINAL, { host: 'localhost', workingDir: DIR, command: 'codex' });
+    mocks.getTerminalRelaunchSettings.mockReturnValue({ apiKey: 'test-api-key-override' });
+    expect((await restart(OLD_TERMINAL)).status).toBe(200);
+    expect(mocks.createTerminal).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'test-api-key-override', apiKeyEnv: 'OPENAI_API_KEY' }), null);
+  });
+
+  it('never hands one agent’s API key to the agent the card is switched to', async () => {
+    await liveSession();
+    mocks.getTerminalRelaunchSettings.mockReturnValue({ apiKey: 'test-api-key-override' });
+    const { restartSessionTerminal } = await import('../server/sessionRestart.js');
+    const outcome = await restartSessionTerminal(UUID, 'codex', { isLocal: true, roomExists: () => false, isTerminalLive: () => false });
+    expect(outcome.ok).toBe(true);
+    expect(mocks.createTerminal.mock.calls[0][0]).not.toHaveProperty('apiKey');
+  });
+
   // The Automation mark (server/sessionHookLevel.ts) is read when a PTY starts: a restart is how it reaches the agent.
   it('relaunches a session marked Automation with lite hooks', async () => {
     await liveSession();
