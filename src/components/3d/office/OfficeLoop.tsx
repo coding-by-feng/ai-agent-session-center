@@ -28,7 +28,7 @@ function turned([x, y, z]: readonly [number, number, number], angle: number, out
 export interface OfficeLoopProps {
   stage: OfficeStage; members: readonly CrewMember[]; links: readonly CrewLink[]; palette: Palette; highlight: string; dark: boolean;
   /** Reach of the office from its middle, for the shadows. */ reach: number;
-  selected: string | null; words: Readonly<Record<TagWord, string>>; motion: number; speed: number; reducedMotion: boolean; pumped: boolean;
+  selected: string | null; /** The robot under the pointer. */ hovered: string | null; words: Readonly<Record<TagWord, string>>; motion: number; speed: number; reducedMotion: boolean; pumped: boolean;
 }
 
 export default function OfficeLoop(props: OfficeLoopProps) {
@@ -63,12 +63,12 @@ export default function OfficeLoop(props: OfficeLoopProps) {
     if (sun.current) turned(SUN, from, sun.current.position);
     if (fill.current) turned(FILL, from, fill.current.position);
     const t = clock.elapsedTime;
-    crew.update({ t, dt, now: performance.now(), az, zoom, width: size.width, height: size.height, motion: props.motion, speed: props.speed, instant: props.reducedMotion, selected: props.selected });
+    crew.update({ t, dt, now: performance.now(), az, zoom, width: size.width, height: size.height, motion: props.motion, speed: props.speed, instant: props.reducedMotion, selected: props.selected, hovered: props.hovered });
     if (angle !== az || shadowAt.current < 0 || t - shadowAt.current >= SHADOW_EVERY) {
       redrawShadows(gl);
       shadowAt.current = t;
     }
-    stage.onFrame?.();
+    for (const listener of stage.listeners) listener();
   });
 
   const map = reach > 11 ? 4096 : 2048;

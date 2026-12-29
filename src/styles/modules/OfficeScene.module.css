@@ -104,6 +104,33 @@
   font-size: 13px;
 }
 
+/* ---- Robot card: in Tooltip's box, round SessionPromptPeek ---- */
+.runsOn,
+.now,
+.openHint {
+  margin: 4px 0 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.runsOn {
+  color: var(--text-primary);
+}
+.now {
+  display: -webkit-box;
+  overflow: hidden;
+  padding-left: 8px;
+  border-left: 2px solid var(--accent-orange);
+  color: var(--text-primary);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.openHint {
+  margin-top: 8px;
+  color: var(--readable-secondary);
+}
+
 /* ---- Counts ---- */
 .counts {
   position: absolute;

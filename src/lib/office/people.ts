@@ -34,6 +34,7 @@ export interface OfficePerson {
 /** Either plain text (a command, a prompt) or a translated line with the file it is about. */
 export interface Bubble { text?: string; key?: BubbleKey; name?: string }
 export type BubbleKey = 'office.bubble.reading' | 'office.bubble.editing' | 'office.bubble.agent' | 'office.bubble.fetching';
+export const bubbleWords = (b: Bubble, t: (key: BubbleKey, vars: { name: string }) => string): string => b.text ?? (b.key ? t(b.key, { name: b.name ?? '' }) : '');
 
 /** The area for sessions that are in no room. */
 export const NO_ROOM_ID = '__no-room__';

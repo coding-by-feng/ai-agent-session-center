@@ -11,12 +11,12 @@ export interface OfficeStage {
   /** Where each robot stands, desk or podium, updated as it slides. */
   spots: Map<string, RobotSpot>;
   /** Called after every frame. */
-  onFrame: (() => void) | null;
+  listeners: Set<() => void>;
 }
 
 export const createStage = (): OfficeStage => {
   const view: OfficeViewState = { x: 0, z: 0, zoom: 60, az: azimuthOf(0) };
-  return { view, target: view, size: { width: 1, height: 1 }, spots: new Map(), onFrame: null };
+  return { view, target: view, size: { width: 1, height: 1 }, spots: new Map(), listeners: new Set() };
 };
 
 export function aim(stage: OfficeStage, target: OfficeViewState, atOnce = false): void {
@@ -40,6 +40,6 @@ export function resize(stage: OfficeStage, { width, height }: Size): void {
 
 /** `listener` runs after every frame; returns how to stop it. */
 export function onEveryFrame(stage: OfficeStage, listener: () => void): () => void {
-  stage.onFrame = listener;
-  return () => { if (stage.onFrame === listener) stage.onFrame = null; };
+  stage.listeners.add(listener);
+  return () => { stage.listeners.delete(listener); };
 }

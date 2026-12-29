@@ -25,6 +25,7 @@ import styles from '@/styles/modules/OfficeScene.module.css';
 import OfficeLabels from './OfficeLabels';
 import OfficeLoop from './OfficeLoop';
 import OfficeShell from './OfficeShell';
+import RobotCard from './RobotCard';
 import { aim, createStage, resize } from './stage';
 import { OFFICE_STYLES } from './styles';
 import { paletteOf } from './styles/types';
@@ -71,6 +72,7 @@ export default function OfficeScene({ onlySessionIds, frameOn }: OfficeSceneProp
   const [stage] = useState(createStage);
   const [turns, setTurns] = useState(0);
   const [hover, setHover] = useState<OfficeHover>(NOBODY);
+  const [carded, setCarded] = useState<string | null>(null);
   const [styleOpen, toggleStyle, closeStyle] = useStyleMenu();
   const surface = useRef<HTMLDivElement>(null);
   /** Whole office in view: it is fitted again whenever a room grows or the window changes, until the person moves. */
@@ -178,7 +180,7 @@ export default function OfficeScene({ onlySessionIds, frameOn }: OfficeSceneProp
           {crew && layout && (
             <>
               <OfficeLoop
-                stage={stage} members={crew.members} links={crew.links} palette={palette} highlight="#ffb52e" dark={dark} reach={reach} selected={selected} words={words}
+                stage={stage} members={crew.members} links={crew.links} palette={palette} highlight="#ffb52e" dark={dark} reach={reach} selected={selected} hovered={hover.sessionId} words={words}
                 motion={reducedMotion ? 0 : intensity / 100} speed={speed / 100} reducedMotion={reducedMotion} pumped={frameloop === 'demand'}
               />
               <OfficeShell layout={layout} style={style} dark={dark} turns={turns} stage={stage} />
@@ -186,7 +188,8 @@ export default function OfficeScene({ onlySessionIds, frameOn }: OfficeSceneProp
           )}
         </Canvas>
       </div>
-      {crew && layout && <OfficeLabels members={crew.members} layout={layout} stage={stage} hover={hover} selected={selected} />}
+      {crew && layout && <OfficeLabels members={crew.members} layout={layout} stage={stage} hover={hover} selected={selected} carded={carded} />}
+      <RobotCard stage={stage} surface={surface} hovered={hover.sessionId} onShown={setCarded} doing={crew?.members.find((m) => m.person.id === carded)?.person.bubble ?? null} />
       {crew && <OfficeCounts people={crew.people} hidden={crew.layout.hidden} />}
       <OfficeMapButtons styleOpen={styleOpen} onStyle={toggleStyle} />
       {styleOpen ? <OfficeStylePanel onClose={closeStyle} /> : <SceneOverlay sessionCount={crew?.people.length ?? 0} />}

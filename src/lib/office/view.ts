@@ -117,3 +117,9 @@ export function pickRobot(spots: Iterable<RobotSpot>, v: OfficeViewState, size: 
   }
   return best?.id ?? null;
 }
+
+/** The part of the window a robot takes for the mouse, in the scene's own pixels. */
+export function robotBox(spot: RobotSpot, v: OfficeViewState, size: Size): { left: number; top: number; right: number; bottom: number } {
+  const p = project(v, size, [spot.x, spot.y, spot.z]);
+  return { left: p.x - HIT_HALF_WIDTH * v.zoom, right: p.x + HIT_HALF_WIDTH * v.zoom, top: p.y - HIT_HIGH * v.zoom, bottom: p.y - HIT_LOW * v.zoom };
+}

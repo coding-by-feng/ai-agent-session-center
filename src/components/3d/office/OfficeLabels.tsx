@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { agentKindInfo } from '@/lib/agentKinds';
 import type { OfficeLayout } from '@/lib/office/layout';
-import type { Bubble, OfficePerson } from '@/lib/office/people';
+import { bubbleWords, type OfficePerson } from '@/lib/office/people';
 import { BUBBLES_ZOOM, NAMES_ZOOM, project } from '@/lib/office/view';
 import { useT } from '@/stores/languageStore';
 import styles from '@/styles/modules/OfficeScene.module.css';
@@ -19,17 +19,16 @@ const EDGE = 80;
 
 const mark = (person: OfficePerson): string => (person.agent === 'unknown' ? '?' : agentKindInfo(person.agent).label.slice(0, 2));
 
-interface OfficeLabelsProps { members: readonly CrewMember[]; layout: OfficeLayout; stage: OfficeStage; hover: OfficeHover; selected: string | null }
+interface OfficeLabelsProps { members: readonly CrewMember[]; layout: OfficeLayout; stage: OfficeStage; hover: OfficeHover; selected: string | null; /** The robot whose card is open: the card says both. */ carded: string | null }
 
-export default function OfficeLabels({ members, layout, stage, hover, selected }: OfficeLabelsProps) {
+export default function OfficeLabels({ members, layout, stage, hover, selected, carded }: OfficeLabelsProps) {
   const t = useT();
   const root = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   const [close, setClose] = useState(false);
   const room = hover.roomId ? layout.rooms.find((r) => r.id === hover.roomId) : undefined;
   const picked = (id: string) => id === hover.sessionId || id === selected;
-  const shown = members.filter(({ person }) => near || picked(person.id));
-  const say = (b: Bubble) => b.text ?? (b.key ? t(b.key, { name: b.name ?? '' }) : '');
+  const shown = members.filter(({ person }) => person.id !== carded && (near || picked(person.id)));
 
   useEffect(() => {
     const place = () => {
@@ -61,7 +60,7 @@ export default function OfficeLabels({ members, layout, stage, hover, selected }
           </span>
         </div>,
         ...(person.bubble && person.kind === 'working' && leftAt === null && (close || picked(person.id))
-          ? [<div key={`${person.id}-bubble`} className={styles.label} data-session={person.id} data-part="bubble"><span className={styles.bubble}>{say(person.bubble)}</span></div>]
+          ? [<div key={`${person.id}-bubble`} className={styles.label} data-session={person.id} data-part="bubble"><span className={styles.bubble}>{bubbleWords(person.bubble, t)}</span></div>]
           : []),
       ])}
       {room && (

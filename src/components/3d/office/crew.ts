@@ -18,7 +18,7 @@ import { WordTags, type TagWord } from './wordTags';
 
 /** One robot and the spot it belongs to; `podium` is the central one in the court. */
 export interface CrewMember { person: OfficePerson; x: number; z: number; side: 1 | -1; groupId: string; podium: boolean; /** When it started to leave (performance clock), or null. */ leftAt: number | null }
-export interface CrewFrame { /** Seconds. */ t: number; dt: number; now: number; az: number; zoom: number; width: number; height: number; /** Animation settings; 0 with reduced motion. */ motion: number; speed: number; instant: boolean; selected: string | null }
+export interface CrewFrame { /** Seconds. */ t: number; dt: number; now: number; az: number; zoom: number; width: number; height: number; /** Animation settings; 0 with reduced motion. */ motion: number; speed: number; instant: boolean; selected: string | null; hovered: string | null }
 
 /** Desks, the podium and those saying goodbye. */
 const CAPACITY = MAX_DESKS + 28;
@@ -55,6 +55,12 @@ function instanced(geometry: THREE.BufferGeometry, material: THREE.Material, col
   return mesh;
 }
 
+function floorRing(): THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> {
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.98, 1.08, 56).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -6 }));
+  ring.renderOrder = 4;
+  return ring;
+}
+
 export class Crew {
   readonly group = new THREE.Group();
   readonly tags = new WordTags(CAPACITY);
@@ -65,7 +71,8 @@ export class Crew {
   private readonly desks: Record<1 | -1, THREE.InstancedMesh>;
   private readonly screens = instanced(screenGeometry(), moodMaterial, true, false);
   private readonly blobs = instanced(blobGeometry(), shadeMaterial, false, false);
-  private readonly ring: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  /** On the floor round the open session's robot, and round the one under the pointer. */
+  private readonly rings = { selected: floorRing(), hovered: floorRing() };
   private readonly colors = new Map<string, THREE.Color>();
   private readonly m = { root: new THREE.Matrix4(), local: new THREE.Matrix4(), out: new THREE.Matrix4(), position: new THREE.Vector3(), scale: new THREE.Vector3(), euler: new THREE.Euler(), turn: new THREE.Quaternion() };
 
@@ -73,9 +80,7 @@ export class Crew {
     const empty = new THREE.BufferGeometry();
     this.desks = { 1: instanced(empty, solidMaterial, false, true), [-1]: instanced(empty, solidMaterial, false, true) } as Record<1 | -1, THREE.InstancedMesh>;
     this.blobs.renderOrder = 1;
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.98, 1.08, 56).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -6 }));
-    this.ring.renderOrder = 4;
-    this.group.add(this.desks[1], this.desks[-1], this.screens, this.blobs, this.ring, this.lines.mesh, this.tags.mesh);
+    this.group.add(this.desks[1], this.desks[-1], this.screens, this.blobs, this.rings.selected, this.rings.hovered, this.lines.mesh, this.tags.mesh);
   }
 
   setPalette(palette: Palette, highlight: string): void {
@@ -83,7 +88,7 @@ export class Crew {
       this.desks[side].geometry.dispose();
       this.desks[side].geometry = deskGeometry(palette, side);
     }
-    this.ring.material.color.set(highlight);
+    for (const ring of Object.values(this.rings)) ring.material.color.set(highlight);
   }
 
   sync(members: readonly CrewMember[]): void {
@@ -144,7 +149,7 @@ export class Crew {
     const deskCount = { 1: 0, [-1]: 0 } as Record<1 | -1, number>;
     let screens = 0;
     for (const model of this.models.values()) model.count = 0;
-    this.ring.visible = false;
+    for (const ring of Object.values(this.rings)) ring.visible = false;
     this.tags.begin(frame.zoom, frame.width, frame.height);
     for (const member of this.members) {
       const { person, podium, side } = member;
@@ -168,10 +173,11 @@ export class Crew {
       const feet = DESK_Y + y * actor.grow;
       this.spots.set(person.id, { id: person.id, x: actor.x, y: feet, z: actor.z + (podium ? 0 : SEAT.z), grow: actor.grow });
       if (kind !== 'working' && kind !== 'idle') this.tag(kind, actor, feet, podium);
-      if (person.id === frame.selected) {
-        this.ring.visible = true;
-        this.ring.position.set(actor.x, podium ? PODIUM_Y + 0.02 : 0.055, podium ? actor.z : actor.z - 0.22);
-        this.ring.scale.setScalar(actor.grow * (podium ? 0.62 : 0.95));
+      const ring = person.id === frame.selected ? this.rings.selected : person.id === frame.hovered ? this.rings.hovered : null;
+      if (ring) {
+        ring.visible = true;
+        ring.position.set(actor.x, podium ? PODIUM_Y + 0.02 : 0.055, podium ? actor.z : actor.z - 0.22);
+        ring.scale.setScalar(actor.grow * (podium ? 0.62 : 0.95));
       }
     }
     this.tags.end();
@@ -233,8 +239,7 @@ export class Crew {
     // The robots' shapes are kept for the next time (robotParts); everything else here belongs to this office.
     for (const mesh of [this.desks[1], this.desks[-1], this.screens, this.blobs]) { mesh.geometry.dispose(); mesh.dispose(); }
     for (const { meshes } of this.models.values()) for (const mesh of Object.values(meshes)) mesh?.dispose();
-    this.ring.geometry.dispose();
-    this.ring.material.dispose();
+    for (const ring of Object.values(this.rings)) { ring.geometry.dispose(); ring.material.dispose(); }
     this.lines.dispose();
     this.tags.dispose();
   }
