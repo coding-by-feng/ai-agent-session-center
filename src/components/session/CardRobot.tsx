@@ -51,7 +51,7 @@ function RobotArt() {
       <rect x="8" y="38" width="6" height="14" rx="3" fill="var(--bot)" />
       <rect x="15" y="36" width="26" height="18" rx="7" fill="var(--bot)" />
       <rect x="23" y="42" width="10" height="6" rx="3" fill="var(--bot-face)" opacity=".55" />
-      <path d="M28 9V5" stroke="var(--bot-face)" strokeWidth="2" />
+      <path d="M28 9V5" stroke="var(--bot)" strokeWidth="2" />
       <circle cx="28" cy="4" r="3" fill="var(--bot-trim)" />
       <rect x="6" y="17" width="6" height="11" rx="3" fill="var(--bot-trim)" />
       <rect x="44" y="17" width="6" height="11" rx="3" fill="var(--bot-trim)" />

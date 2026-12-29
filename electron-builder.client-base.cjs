@@ -7,7 +7,7 @@ const base = require('./electron-builder.json');
 // internalUrl ships (Dec 24 2026): remote:windowKey in ipc/remoteHandlers checks the sender's origin with it.
 // The in-window relay (Dec 3 2026) is the Full app's: its IPC module needs `ws`, which a Client doesn't carry.
 const LOCAL_MODULES = [
-  'main', 'preload', 'ptyHost', 'tray', 'ptyRing', 'portPreflight', 'edition', 'popoutBounds',
+  'main', 'preload', 'ptyHost', 'tray', 'trayIcon', 'ptyRing', 'portPreflight', 'edition', 'popoutBounds',
   'ipc/setupHandlers', 'ipc/appHandlers', 'ipc/terminalHandlers', 'ipc/remoteRelayHandlers', 'remote/remoteRelay', 'remote/relayRules', 'remote/remoteCommands',
 ];
 
