@@ -18,7 +18,7 @@ import { fingerprintOfPem, isTlsPin } from './pinnedTransport.js'
 
 /** One partition per remote: its sign-in cookie and storage stay there. */
 export function remotePartition(id: string): string {
-  return `persist:aasc-remote-${id}`
+  return id.startsWith('xc-') ? `aasc-remote-${id}` : `persist:aasc-remote-${id}`
 }
 
 /** A remote page's preferences: no preload, no Node, sandboxed and isolated. */

@@ -352,7 +352,7 @@ function AuthGate() {
   // `needsLogin` so a fresh login can re-establish the session. When no password
   // is configured (the default), `needsLogin` stays false and this behaves
   // exactly like before (Dashboard with a null/absent token).
-  const { token, loading, needsLogin, lockedFor, passkeys, login, passkeyLogin } = useAuth();
+  const { token, loading, needsLogin, hosted, lockedFor, passkeys, login, passkeyLogin } = useAuth();
 
   if (loading) {
     return <BootMark label="Connecting…" />;
@@ -363,6 +363,11 @@ function AuthGate() {
     // The phone app never shows the password form: its shell re-exchanges the
     // device token for a session and comes back (AASC-17).
     if (isNativeMobileApp()) return <NativeReauth />;
+    if (hosted) return <main style={{padding:32,textAlign:'center'}}>
+      <h1>XClaude</h1>
+      <p>Reopen this VPS from XClaude Desktop or your account.</p>
+      <a href="https://xclaude.dev/account" target="_blank" rel="noopener noreferrer">Open my workspaces</a>
+    </main>;
     return <LoginScreen onLogin={login} lockedFor={lockedFor} passkeys={passkeys} onPasskey={passkeyLogin} />;
   }
 

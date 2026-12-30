@@ -8,6 +8,7 @@ export interface HostedIdentity {
   ownerEpoch: number;
   accessMode: 'verify' | 'use' | 'admin';
   adminGrant?: string;
+  desktopGrant?: string;
 }
 const positive = new Map<string, number>();
 /** Opaque subject is private durable authority state, never sent to browser code. */
@@ -38,11 +39,13 @@ export async function authorizeHosted(
 ): Promise<boolean> {
   if (
     !identity ||
+    (identity.desktopGrant !== undefined && (identity.accessMode !== 'use' ||
+      typeof identity.desktopGrant !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(identity.desktopGrant))) ||
     !['verify', 'use', 'admin'].includes(identity.accessMode) ||
     (identity.accessMode === 'admin' && !/^[0-9a-f-]{36}$/.test(identity.adminGrant ?? ''))
   )
     return false;
-  const key = `${config.dataDir}:${config.orderId}:${identity.sub}:${identity.ownerEpoch}:${identity.accessMode}:${identity.adminGrant ?? ''}`;
+  const key = `${config.dataDir}:${config.orderId}:${identity.sub}:${identity.ownerEpoch}:${identity.accessMode}:${identity.adminGrant ?? ''}:${identity.desktopGrant ?? ''}`;
   if (!fresh && (positive.get(key) ?? 0) > Date.now()) return true;
   const checkedAt = Date.now();
   const now = Math.floor(checkedAt / 1000);
@@ -56,6 +59,7 @@ export async function authorizeHosted(
       ownerEpoch: identity.ownerEpoch,
       accessMode: identity.accessMode,
       ...(identity.accessMode === 'admin' ? { adminGrant: identity.adminGrant } : {}),
+      desktopGrant: identity.desktopGrant,
       purpose: 'authorize',
       iat: now,
       exp: now + 30,
@@ -73,7 +77,7 @@ export async function authorizeHosted(
       signal: AbortSignal.timeout(5000),
     });
     const result = await response.json();
-    if (response.ok && result.authorized === true) {
+    if (response.ok && result.authorized === true && (!identity.desktopGrant || result.desktopGrant === identity.desktopGrant)) {
       positive.set(key, checkedAt + 20_000);
       return true;
     }

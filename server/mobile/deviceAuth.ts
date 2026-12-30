@@ -355,7 +355,7 @@ export function createDeviceAuth(opts: DeviceAuthOptions) {
       const count=[...codes.values()].filter(c=>(c.hostedIdentity?.accessMode==='admin')===admin).length;
       if (count >= (admin ? 10 : MAX_OUTSTANDING_CODES)) throw new TooManyPairingCodesError();
       const code = newPairingCode();
-      const expiresAt = now() + PAIRING_CODE_TTL_MS;
+      const expiresAt = now() + (options.hostedIdentity?.desktopGrant ? 55_000 : PAIRING_CODE_TTL_MS);
       const codeRef = randomBytes(16).toString('hex');
       codes.set(hashSecret(code), { expiresAt, codeRef, platform: options.platform, hostedIdentity: options.hostedIdentity, autoApprove: options.platform === 'desktop' && options.autoApprove === true });
       return { code, expiresAt, codeRef };
@@ -414,6 +414,11 @@ export function createDeviceAuth(opts: DeviceAuthOptions) {
         revokedAt: null,
       };
       store.insert(device);
+      // A new desktop connection supersedes only the same grant on this server.
+      const grant = device.hostedIdentity?.desktopGrant;
+      if (grant) for (const old of store.listLive()) {
+        if (old.id !== device.id && old.hostedIdentity?.desktopGrant === grant) revokeRecord(old);
+      }
       if (reviewRef) opts.reviewLinks?.paired(reviewRef, device.id);
       return { device, deviceToken };
     },

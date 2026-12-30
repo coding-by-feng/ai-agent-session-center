@@ -563,7 +563,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     // So a reloaded login page still shows its countdown.
     const lockedFor = passwordRequired && !authenticated ? checkLoginRateLimit(loginClientIp(req)) : 0;
     const passkeys = !hosted && passwordRequired && !authenticated && passkeyStatus(passkeyStore, req).passkeys;
-    res.json({ passwordRequired, authenticated, ...(passkeys ? { passkeys: true } : {}), ...(hosted && authenticated ? { expiresIn: Math.floor(getTokenTTL(token) / 1000) } : {}), ...(lockedFor > 0 ? { lockedFor } : {}) });
+    res.json({ passwordRequired, authenticated, ...(hosted ? {hosted:true} : {}), ...(passkeys ? { passkeys: true } : {}), ...(hosted && authenticated ? { expiresIn: Math.floor(getTokenTTL(token) / 1000) } : {}), ...(lockedFor > 0 ? { lockedFor } : {}) });
   });
 
   app.post('/api/auth/login', (req, res) => {
@@ -638,7 +638,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   app.post('/api/auth/refresh', async (req, res) => {
     if (hosted && (!hostedSessionAllowed(hosted, req) || !hostedOriginAllowed(hosted, req.headers.origin))) { res.status(401).json({ error: 'Hosted session expired or wrong origin' }); return; }
     if (hosted && !await authorizeHosted(hosted, getTokenHostedIdentity(extractToken(req)) ?? currentHostedOwner(hosted), true)) {
-      if(getTokenHostedIdentity(extractToken(req))?.accessMode === 'admin') removeToken(extractToken(req) ?? ''); else hostedAccessRevoked(); res.status(401).json({ error: 'Order access is no longer authorized.' }); return;
+      if(getTokenHostedIdentity(extractToken(req))?.desktopGrant || getTokenHostedIdentity(extractToken(req))?.accessMode === 'admin') removeToken(extractToken(req) ?? ''); else hostedAccessRevoked(); res.status(401).json({ error: 'Order access is no longer authorized.' }); return;
     }
     if (!hosted && !isPasswordEnabled()) {
       res.json({ success: true });

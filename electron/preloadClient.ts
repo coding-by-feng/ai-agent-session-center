@@ -8,6 +8,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
   remotes: {
+    xclaude: (action: string, order?: string) => ipcRenderer.invoke('remote:xclaude',action,order),
     list:   ()                       => ipcRenderer.invoke('remote:list'),
     add:    (link: string)           => ipcRenderer.invoke('remote:add', link),
     check:  (id: string)             => ipcRenderer.invoke('remote:check', id),

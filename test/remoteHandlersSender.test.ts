@@ -28,6 +28,7 @@ async function registered(options?: { isAppSender?: (url: string) => boolean }) 
 }
 
 const CHANNELS: Array<[string, unknown[]]> = [
+  ['remote:xclaude', ['login']],
   ['remote:add', ['not a link']],
   ['remote:check', ['abc']],
   ['remote:open', ['abc']],

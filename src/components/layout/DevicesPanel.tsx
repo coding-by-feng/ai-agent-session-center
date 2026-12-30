@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import AddDevice from '@/components/account/AddDevice';
 import { PageHead } from '@/components/account/parts';
 import { PendingDevices } from '@/components/account/PendingDevice';
+import XClaudeDevices from './XClaudeDevices';
 import Button from '@/components/ui/Button';
 import { usePairings } from '@/hooks/usePairings';
 import { useRemoteComputers, type RemoteComputersState } from '@/hooks/useRemoteComputers';
@@ -68,6 +69,7 @@ function Panel({ computers, onLeave, focusOnOpen, remotes }: DevicesPanelProps &
   );
   return (
     <div>
+      {computers === 'switcher' && remotes?.api.xclaude && <XClaudeDevices request={remotes.api.xclaude} />}
       {pairings.devices.some((d) => d.status === 'pending') && (
         <div className={`${center.warns} ${styles.waiting}`}><PendingDevices pairings={pairings} /></div>
       )}
