@@ -1,0 +1,47 @@
+name: Verify and stage v2.10.152 draft
+on:
+  push:
+    branches: ['stage/xc-desktop-152']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SOURCE: 48fcd8a28034b54c5b9289ec096ebff35bb8b1e5
+      BUILD: 52706140769
+      GH_REPO: coding-by-feng/ai-agent-session-center
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 48fcd8a28034b54c5b9289ec096ebff35bb8b1e5
+          persist-credentials: false
+      - name: Require successful build of this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          for i in {1..40}; do
+            report="$(gh run view "$BUILD" --json headSha,conclusion,status)"
+            test "$(jq -r .headSha <<<"$report")" = "$SOURCE"
+            if test "$(jq -r .status <<<"$report")" = completed; then break; fi
+            sleep 20
+          done
+          test "$(jq -r .conclusion <<<"$report")" = success
+          gh run download "$BUILD" --dir "$RUNNER_TEMP/assets"
+      - name: Check all 13 packages and assemble the draft
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/assets"
+          for folder in "$dir"/release-*; do mv "$folder" "$dir/${folder##*/release-}"; done
+          mv "$dir/server-node22-linux-x64" "$dir/server"
+          node scripts/prepare-electron-release.mjs "$dir"
+          test "$(ls -1 "$dir/upload"|wc -l)" = 38
+      - name: Create draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v2.10.152 --draft --target "$SOURCE" --title v2.10.152 --notes 'Sign in with XClaude from the desktop device panel or client home. Review and revoke authorized computers in your XClaude account. Requires a compatible hosted server. Standalone pairing remains available.' "$RUNNER_TEMP"/assets/upload/*
