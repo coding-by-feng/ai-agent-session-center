@@ -5,15 +5,22 @@
  * All styling is in SceneOverlay.module.css (AASC-11): it used inline styles, so
  * hover was painted from JS and there was no keyboard focus or pressed state.
  */
-import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
+import { Fragment, useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { IS_LITE } from '@/lib/edition';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useRoomStore, type Room } from '@/stores/roomStore';
 import { useOfficeViewStore } from '@/stores/officeViewStore';
 import { soundEngine } from '@/lib/soundEngine';
+import { newRoomName } from '@/lib/office/putDown';
 import { roomsInTreeOrder } from '@/lib/roomOrder';
-import { slotRoomOf } from '@/lib/roomTree';
+import { PURPOSE_ICONS } from '@/lib/roomPurpose';
+import { requestRoomChange, useIsRoomWriter } from '@/lib/roomSync';
+import { isSubRoom, slotRoomOf } from '@/lib/roomTree';
+import PurposePicker from '@/components/office/PurposePicker';
+import { showToast } from '@/components/ui/ToastContainer';
+import { useT } from '@/stores/languageStore';
+import type { RoomOp } from '@/types';
 import styles from '@/styles/modules/SceneOverlay.module.css';
 
 // ---------------------------------------------------------------------------
@@ -28,6 +35,9 @@ interface SceneOverlayProps {
 // Room Management Panel (collapsed by default)
 // ---------------------------------------------------------------------------
 
+/** `picking` for the room that is not there yet. */
+const NEW_ROOM = '';
+
 function RoomPanel() {
   const rooms = useRoomStore((s) => s.rooms);
   const createRoom = useRoomStore((s) => s.createRoom);
@@ -39,6 +49,14 @@ function RoomPanel() {
   const [expanded, setExpanded] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
+  /** Whose purposes are open: a room's, or the new room's. */
+  const [picking, setPicking] = useState<string | null>(null);
+  const t = useT();
+  const isWriter = useIsRoomWriter();
+  const change = (op: RoomOp) => {
+    setPicking(null);
+    void requestRoomChange(op, isWriter).then((outcome) => { if (!outcome.ok) showToast(outcome.message, 'error'); });
+  };
 
   const handleCreateRoom = useCallback(() => {
     const roomNum = rooms.length + 1;
@@ -109,8 +127,12 @@ function RoomPanel() {
               </>
             );
 
+            // A sub-room is a part of its room's floor, and that room's furniture stands there.
+            const furnished = hasOffice && !editing && !isSubRoom(rooms, room);
+
             return (
-              <div key={room.id} className={styles.room}>
+              <Fragment key={room.id}>
+              <div className={styles.room}>
                 {editing ? (
                   <input
                     className={styles.roomInput}
@@ -139,6 +161,18 @@ function RoomPanel() {
 
                 {!editing && (
                   <span className={styles.roomActions}>
+                    {furnished && (
+                      <button
+                        type="button"
+                        className={styles.roomIcon}
+                        onClick={() => setPicking(picking === room.id ? null : room.id)}
+                        title={t('office.purpose')}
+                        aria-label={t('office.purpose.change', { name: room.name })}
+                        aria-expanded={picking === room.id}
+                      >
+                        {room.purpose ? PURPOSE_ICONS[room.purpose] : '\u25C7'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className={styles.roomIcon}
@@ -160,6 +194,10 @@ function RoomPanel() {
                   </span>
                 )}
               </div>
+              {furnished && picking === room.id && (
+                <PurposePicker value={room.purpose ?? null} onPick={(purpose) => change({ type: 'purpose', roomId: room.id, purpose })} />
+              )}
+              </Fragment>
             );
           })}
 
@@ -167,9 +205,12 @@ function RoomPanel() {
 
           {rooms.length === 0 && <div className={styles.empty}>No rooms yet</div>}
 
-          <button type="button" className={`${styles.hudButton} ${styles.hudButtonNew}`} onClick={handleCreateRoom}>
+          <button type="button" className={`${styles.hudButton} ${styles.hudButtonNew}`} onClick={hasOffice ? () => setPicking(picking === NEW_ROOM ? null : NEW_ROOM) : handleCreateRoom} aria-expanded={hasOffice ? picking === NEW_ROOM : undefined}>
             + New Room
           </button>
+          {hasOffice && picking === NEW_ROOM && (
+            <PurposePicker onPick={(purpose) => change({ type: 'create', name: newRoomName(purpose, t), ...(purpose && { purpose }) })} />
+          )}
         </div>
       )}
     </div>

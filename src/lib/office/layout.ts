@@ -2,10 +2,12 @@
  * Where everything stands in the 3D office. Centrals and whoever is working get the middle; the rooms fill rows behind and
  * in front of them, the fullest at the back, and rooms without a session share a thin strip at the front. A room keeps
  * the size all its sessions need while some of them work in the middle, so its walls stay where they are. A sub-room is
- * a block of rows inside its parent, set off by a low divider. Pure: the same input always gives the same office.
+ * a block of rows inside its parent, set off by a low divider. A room with a purpose is wider by a strip for its furniture,
+ * so no desk ever makes way for it. Pure: the same input always gives the same office.
  *
  * World units; x runs right and z towards the front. A desk's own origin is the middle of its table.
  */
+import type { RoomPurpose } from '@/lib/roomPurpose';
 import { BLOCK_ROW, DESK_D, DESK_W, FIRST_ROW, MAX_PODIUMS, NAME_STRIP, PAD, centralReach, packBlocks, podiums, workingShape, type Block, type Podium } from './areas';
 
 export const MAX_DESKS = 100;
@@ -15,6 +17,8 @@ const MIN_ROOM = 2.5;
 /** The corner at the front with the style's own decoration. */
 export const GARDEN_SIZE = 4.2;
 const EMPTY_DEPTH = 1.1;
+/** The strip along the left wall of a room with a purpose, for its furniture. */
+export const NOOK_W = 1.05;
 const CORRIDOR = 0.44;
 /** How much wider than its widest row an office may get to end up more square. */
 const WIDTH_STEPS = 32;
@@ -24,7 +28,7 @@ export const CENTRAL_ID = '__central__';
 export const WORKING_ID = '__working__';
 
 export interface GroupInput { id: string; name: string; ids: readonly string[]; /** Desks it needs when everyone is home; at least the ids. */ seats?: number }
-export interface RoomInput { id: string; name: string; /** The room's own sessions first, then one group per sub-room. */ groups: readonly GroupInput[] }
+export interface RoomInput { id: string; name: string; purpose?: RoomPurpose; /** The room's own sessions first, then one group per sub-room. */ groups: readonly GroupInput[] }
 export interface OfficeInput {
   rooms: readonly RoomInput[];
   /** Centrals, the main one first. None: no Central area. */
@@ -40,18 +44,23 @@ export interface DeskSpot { id: string; roomId: string; groupId: string; x: numb
 export interface Divider { id: string; roomId: string; name: string; x: number; z: number; w: number }
 /** A project's name on the floor in front of its desks in Working; x is the middle. */
 export interface Sign { id: string; name: string; x: number; z: number; w: number }
-export interface OfficeLayout { rooms: RoomBox[]; desks: DeskSpot[]; dividers: Divider[]; signs: Sign[]; podiums: Podium[]; garden: Box; half: readonly [number, number]; /** Sessions past the desk limit. */ hidden: number }
+/** Where a room's furniture goes: the middle of its strip; `d` is how long that is. `small`: a room without a session, one piece at half size. */
+export interface Nook { roomId: string; purpose: RoomPurpose; x: number; z: number; d: number; small: boolean }
+/** Where the next session of a room or sub-room would sit, when there is a place left without moving anyone. */
+export interface FreeDesk { groupId: string; x: number; z: number; side: 1 | -1 }
+export interface OfficeLayout { rooms: RoomBox[]; desks: DeskSpot[]; dividers: Divider[]; signs: Sign[]; nooks: Nook[]; free: FreeDesk[]; podiums: Podium[]; garden: Box; half: readonly [number, number]; /** Sessions past the desk limit. */ hidden: number }
 
 const sum = (list: readonly number[]): number => list.reduce((a, b) => a + b, 0);
 const seatsOf = (g: GroupInput): number => Math.max(g.seats ?? 0, g.ids.length);
 const roomSeats = (r: RoomInput): number => sum(r.groups.map(seatsOf));
 const columnsFor = (n: number): number => (n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : Math.ceil(Math.sqrt(n)));
-const widthFor = (cols: number): number => Math.max(MIN_ROOM, cols * DESK_W + PAD);
+const nookOf = (room: RoomInput): number => (room.purpose ? NOOK_W : 0);
+const widthFor = (room: RoomInput): number => Math.max(MIN_ROOM, columnsFor(roomSeats(room)) * DESK_W + PAD) + nookOf(room);
 /** As many desks side by side as a room of this width takes. */
 const columnsIn = (w: number, seats: number): number => Math.max(1, Math.min(seats, Math.floor((w - PAD) / DESK_W + 1e-6)));
 
 function depthFor(room: RoomInput, w: number): number {
-  const cols = columnsIn(w, roomSeats(room));
+  const cols = columnsIn(w - nookOf(room), roomSeats(room));
   const rows = Math.max(1, sum(room.groups.map((g) => Math.ceil(seatsOf(g) / cols))));
   return Math.max(MIN_ROOM, rows * DESK_D + PAD + NAME_STRIP + (room.groups.length - 1) * DIVIDER_STRIP);
 }
@@ -78,26 +87,34 @@ function withinLimit(input: OfficeInput): { input: OfficeInput; hidden: number }
   return { input: { ...input, rooms, working }, hidden };
 }
 
-function furnish(room: RoomInput, box: Box): { desks: DeskSpot[]; dividers: Divider[] } {
-  const cols = columnsIn(box.w, roomSeats(room));
-  const step = Math.min(box.w / cols, DESK_W * 1.25);
-  const left = box.x - (step * cols) / 2;
+function furnish(room: RoomInput, box: Box): { desks: DeskSpot[]; dividers: Divider[]; nooks: Nook[]; free: FreeDesk[] } {
+  const nook = nookOf(room);
+  const cols = columnsIn(box.w - nook, roomSeats(room));
+  const step = Math.min((box.w - nook) / cols, DESK_W * 1.25);
+  const left = box.x + nook / 2 - (step * cols) / 2;
   let top = box.z - box.d / 2 + PAD;
   const desks: DeskSpot[] = [];
   const dividers: Divider[] = [];
+  const free: FreeDesk[] = [];
   room.groups.forEach((group, g) => {
     if (g > 0) {
       dividers.push({ id: group.id, roomId: room.id, name: group.name, x: box.x, z: top + 0.12, w: box.w });
       top += DIVIDER_STRIP;
     }
-    group.ids.forEach((id, i) => {
-      const col = i % cols;
-      desks.push({ id, roomId: room.id, groupId: group.id, x: left + step * (col + 0.5), z: top + FIRST_ROW + Math.floor(i / cols) * DESK_D, side: col % 2 ? 1 : -1 });
-    });
-    top += Math.ceil(seatsOf(group) / cols) * DESK_D;
+    const seat = (i: number) => ({ groupId: group.id, x: left + step * ((i % cols) + 0.5), z: top + FIRST_ROW + Math.floor(i / cols) * DESK_D, side: (i % cols) % 2 ? 1 as const : -1 as const });
+    group.ids.forEach((id, i) => desks.push({ id, roomId: room.id, ...seat(i) }));
+    const rows = Math.ceil(seatsOf(group) / cols);
+    if (group.ids.length < rows * cols) free.push(seat(group.ids.length));
+    top += rows * DESK_D;
   });
-  return { desks, dividers };
+  const [back, front] = [box.z - box.d / 2 + PAD / 2, box.z + box.d / 2 - NAME_STRIP];
+  const nooks = room.purpose ? [{ roomId: room.id, purpose: room.purpose, x: box.x - box.w / 2 + PAD / 2 + NOOK_W / 2, z: (back + front) / 2, d: front - back, small: false }] : [];
+  return { desks, dividers, nooks, free };
 }
+
+/** A room in the front strip is too shallow for a strip of its own: one small piece at its right end, behind the name. */
+const smallNook = (room: RoomInput, box: Box): Nook[] =>
+  (room.purpose ? [{ roomId: room.id, purpose: room.purpose, x: box.x + box.w / 2 - 0.55, z: box.z - 0.16, d: 0.7, small: true }] : []);
 
 /** One thing in a row: it says how deep it has to be for the width it gets. */
 interface Item { id: string; name: string; kind: RoomKind | 'garden'; w: number; depth: (w: number) => number; fixed?: boolean }
@@ -147,7 +164,7 @@ export function officeLayout(given: OfficeInput): OfficeLayout {
   const garden: Item = { id: '', name: '', kind: 'garden', w: GARDEN_SIZE, depth: () => GARDEN_SIZE, fixed: true };
   const items: Item[] = [
     ...used.map((r, i) => ({ r, i })).sort((a, b) => roomSeats(b.r) - roomSeats(a.r) || a.i - b.i)
-      .map(({ r }) => ({ id: r.id, name: r.name, kind: 'room' as const, w: widthFor(columnsFor(roomSeats(r))), depth: (w: number) => depthFor(r, w) })),
+      .map(({ r }) => ({ id: r.id, name: r.name, kind: 'room' as const, w: widthFor(r), depth: (w: number) => depthFor(r, w) })),
     garden,
   ];
   const strip: Item[] = empty.map((r) => ({ id: r.id, name: r.name, kind: 'empty', w: MIN_ROOM, depth: () => EMPTY_DEPTH }));
@@ -185,6 +202,8 @@ export function officeLayout(given: OfficeInput): OfficeLayout {
     rooms: boxes.flatMap(({ item, box }) => (item.kind === 'garden' ? [] : [{ id: item.id, name: item.name, kind: item.kind, tone: tones.get(item.id) ?? 0, ...box }])),
     desks: [...desks, ...furniture.flatMap((f) => f.desks)],
     dividers: furniture.flatMap((f) => f.dividers),
+    nooks: [...furniture.flatMap((f) => f.nooks), ...boxes.flatMap(({ item, box }) => (item.kind === 'empty' ? smallNook(byId.get(item.id)!, box) : []))],
+    free: furniture.flatMap((f) => f.free),
     signs,
     podiums: centre ? podiums(centrals).map((p) => ({ ...p, x: centre.x + p.x, z: centre.z - NAME_STRIP / 2 + p.z })) : [],
     garden: boxOf('garden')!,

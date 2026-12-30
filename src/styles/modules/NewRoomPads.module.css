@@ -1,0 +1,53 @@
+/* NewRoomPads: the row of drop places over the 3D office while a robot is carried. Sized by the office
+   (OfficeScene's .scene is the container), not by the window: a call or a docked session leaves it less room. */
+.pads {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  z-index: var(--z-sticky, 20);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 8px 16px 16px;
+  border: 1px solid var(--border-accent-strong, var(--border-accent));
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bg-panel) 96%, transparent);
+  color: var(--text-primary);
+  transform: translateX(-50%);
+  user-select: none;
+}
+.title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.pad {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-width: 104px;
+  min-height: 56px;
+  padding: 8px 16px;
+  border: 2px dashed color-mix(in srgb, var(--text-primary) 45%, transparent);
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.pad[data-over='yes'] {
+  border-style: solid;
+  border-color: #ffb52e;
+  background: color-mix(in srgb, #ffb52e 26%, var(--bg-panel));
+}
+@container (max-width: 700px) {
+  .pads { bottom: 8px; max-width: calc(100% - 16px); padding: 8px; }
+  .pad { flex: 1 1 28%; min-width: 0; min-height: 48px; padding: 8px 4px; gap: 4px; font-size: 13px; }
+}

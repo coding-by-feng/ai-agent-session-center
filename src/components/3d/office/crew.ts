@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { MAX_PODIUMS } from '@/lib/office/areas';
 import { MAX_DESKS } from '@/lib/office/layout';
-import { poseFor, type Pose, type PoseKind } from '@/lib/office/pose';
+import { poseFor, type ArmPose, type Pose, type PoseKind } from '@/lib/office/pose';
 import type { OfficeAgent, OfficePerson } from '@/lib/office/people';
 import { SHRINK_MS, LEAVE_MS } from '@/lib/office/roster';
 import type { RobotSpot } from '@/lib/office/view';
@@ -19,7 +19,7 @@ import { WordTags, type TagWord } from './wordTags';
 
 /** One robot and the spot it belongs to; `podium` says which plinth a central has. */
 export interface CrewMember { person: OfficePerson; x: number; z: number; side: 1 | -1; groupId: string; podium: 'main' | 'side' | null; /** When it started to leave (performance clock), or null. */ leftAt: number | null }
-export interface CrewFrame { /** Seconds. */ t: number; dt: number; now: number; az: number; zoom: number; width: number; height: number; /** Animation settings; 0 with reduced motion. */ motion: number; speed: number; instant: boolean; selected: string | null; hovered: string | null }
+export interface CrewFrame { /** Seconds. */ t: number; dt: number; now: number; az: number; zoom: number; width: number; height: number; /** Animation settings; 0 with reduced motion. */ motion: number; speed: number; instant: boolean; selected: string | null; hovered: string | null; /** The robot in the hand and the floor under it. */ carried: { id: string; x: number; z: number } | null }
 
 /** Desks, plinths and those saying goodbye. */
 const CAPACITY = MAX_DESKS + MAX_PODIUMS + 27;
@@ -32,8 +32,13 @@ const STAND = { y: 0.02, z: -0.55 };
 /** A central on its plinth: how big it is and how high it stands. */
 const PODIUMS = { main: { scale: 1.4 / 1.12, y: 0.2, ring: 0.62 }, side: { scale: 1, y: 0.13, ring: 0.46 } } as const;
 const TAG_Y = 1.5;
+/** How high a carried robot hangs, and how it holds its arms. */
+const LIFT = 0.6;
+const HANG: ArmPose = [0.15, 0, 0.75];
+/** How fast it follows the hand; everything else glides at 7. */
+const HAND_SPEED = 26;
 
-interface Actor { x: number; z: number; grow: number; stand: number; turn: number; groupId: string; pose: Pose; from: Pose; kind: PoseKind; mix: number; phase: number }
+interface Actor { x: number; z: number; grow: number; /** The robot's own size: one carried to another desk arrives whole while that desk grows. */ body: number; /** Where the robot is, from its place at the desk: away while it is carried and on its way back. */ away: { x: number; y: number; z: number }; stand: number; turn: number; groupId: string; pose: Pose; from: Pose; kind: PoseKind; mix: number; phase: number }
 type PartName = 'body' | 'head' | 'armL' | 'armR' | 'eyes' | 'shut' | 'mouth';
 interface ModelMeshes { parts: RobotParts; meshes: Partial<Record<PartName, THREE.InstancedMesh>>; count: number }
 
@@ -78,7 +83,7 @@ export class Crew {
   /** On the floor round the open session's robot, and round the one under the pointer. */
   private readonly rings = { selected: floorRing(), hovered: floorRing() };
   private readonly colors = new Map<string, THREE.Color>();
-  private readonly m = { root: new THREE.Matrix4(), local: new THREE.Matrix4(), out: new THREE.Matrix4(), position: new THREE.Vector3(), scale: new THREE.Vector3(), euler: new THREE.Euler(), turn: new THREE.Quaternion() };
+  private readonly m = { root: new THREE.Matrix4(), body: new THREE.Matrix4(), local: new THREE.Matrix4(), out: new THREE.Matrix4(), position: new THREE.Vector3(), scale: new THREE.Vector3(), euler: new THREE.Euler(), turn: new THREE.Quaternion() };
 
   constructor(private readonly spots: Map<string, RobotSpot>) {
     const empty = new THREE.BufferGeometry();
@@ -146,18 +151,34 @@ export class Crew {
     const k = frame.instant ? 1 : 1 - Math.exp(-frame.dt * 7);
     const shrinking = member.leftAt !== null && frame.now - member.leftAt > LEAVE_MS - SHRINK_MS;
     const facing = pose.stand > 0.5 || member.podium !== null ? frame.az : SEAT.turn;
+    const grow = first || frame.instant ? 1 : 0.02;
+    // Put down in another room: from the hand to its new desk.
+    const flying = kept !== undefined && kept.away.y > 0.02;
     const actor: Actor = fresh
-      ? { x, z, grow: first || frame.instant ? 1 : 0.02, stand: pose.stand, turn: facing, groupId, pose, from: pose, kind, mix: 1, phase: phaseOf(person.id) }
+      ? { x, z, grow, body: flying ? 1 : grow, away: flying ? { x: kept.x + kept.away.x - x, y: kept.away.y, z: kept.z + kept.away.z - z } : { x: 0, y: 0, z: 0 }, stand: pose.stand, turn: facing, groupId, pose, from: pose, kind, mix: 1, phase: phaseOf(person.id) }
       : kept;
     actor.x = approach(actor.x, x, k);
     actor.z = approach(actor.z, z, k);
     actor.grow = approach(actor.grow, shrinking ? 0 : 1, shrinking ? k * 1.6 : k);
+    actor.body = approach(actor.body, shrinking ? 0 : 1, shrinking ? k * 1.6 : k);
+    this.carry(actor, frame.carried?.id === person.id ? frame.carried : null, k, frame);
     if (actor.kind !== kind) { actor.from = actor.pose; actor.kind = kind; actor.mix = frame.instant ? 1 : 0; }
     actor.mix = Math.min(1, actor.mix + frame.dt * 4);
     actor.pose = blend(actor.from, pose, actor.mix * actor.mix * (3 - 2 * actor.mix));
     actor.turn = approach(actor.turn, facing, k);
     this.actors.set(person.id, actor);
     return actor;
+  }
+
+  /** Into the hand, or home from it. */
+  private carry(actor: Actor, to: { x: number; z: number } | null, k: number, frame: CrewFrame): void {
+    const { away } = actor;
+    const hand = frame.instant ? 1 : 1 - Math.exp(-frame.dt * HAND_SPEED);
+    actor.away = {
+      x: approach(away.x, to ? to.x - actor.x : 0, to ? hand : k),
+      y: approach(away.y, to ? LIFT : 0, to ? hand : k),
+      z: approach(away.z, to ? to.z - actor.z - SEAT.z : 0, to ? hand : k),
+    };
   }
 
   update(frame: CrewFrame): void {
@@ -172,8 +193,12 @@ export class Crew {
       const kind: PoseKind = member.leftAt !== null ? 'leaving' : person.kind;
       const known = this.actors.get(person.id);
       const pose = poseFor({ kind, tool: person.tool, thinking: person.thinking, t: frame.t * frame.speed, phase: known?.phase ?? phaseOf(person.id), motion: frame.motion });
-      const actor = this.actorOf(member, podium ? { ...pose, stand: 1 } : pose, kind, frame, first);
-      const { root } = this.m;
+      const up = Math.min(1, (known?.away.y ?? 0) / LIFT);
+      const hung: Pose = up > 0 ? { ...pose, stand: Math.max(pose.stand, up), armL: blend3(pose.armL, HANG, up), armR: blend3(pose.armR, HANG, up), asleep: pose.asleep && up < 0.5 } : pose;
+      const actor = this.actorOf(member, podium ? { ...pose, stand: 1 } : hung, kind, frame, first);
+      const { away } = actor;
+      const { root, body } = this.m;
+      body.makeScale(actor.body, actor.body, actor.body).setPosition(actor.x + away.x, DESK_Y + away.y, actor.z + away.z);
       root.makeScale(actor.grow, actor.grow, actor.grow).setPosition(actor.x, DESK_Y, actor.z);
       if (!podium) {
         this.desks[side].setMatrixAt(deskCount[side], root);
@@ -185,10 +210,10 @@ export class Crew {
         this.blobs.setMatrixAt(screens, this.m.local);
         screens += 1;
       }
-      const y = this.robot(root, actor, person, podium, kind, frame);
-      const feet = DESK_Y + y * actor.grow;
-      this.spots.set(person.id, { id: person.id, x: actor.x, y: feet, z: actor.z + (podium ? 0 : SEAT.z), grow: actor.grow });
-      if (kind !== 'working' && kind !== 'idle') this.tag(kind, actor, feet, podium);
+      const y = this.robot(body, actor, person, podium, kind, frame);
+      const spot: RobotSpot = { id: person.id, x: actor.x + away.x, y: DESK_Y + away.y + y * actor.body, z: actor.z + away.z + (podium ? 0 : SEAT.z), grow: actor.body };
+      this.spots.set(person.id, spot);
+      if (kind !== 'working' && kind !== 'idle') this.tag(kind, spot, podium);
       const ring = person.id === frame.selected ? this.rings.selected : person.id === frame.hovered ? this.rings.hovered : null;
       if (ring) {
         ring.visible = true;
@@ -201,8 +226,8 @@ export class Crew {
     this.lines.update(this.spots, frame.t, frame.motion);
   }
 
-  private tag(word: TagWord, actor: Actor, feet: number, podium: CrewMember['podium']): void {
-    this.tags.put(word, actor.x, feet + TAG_Y * actor.grow * (podium === 'main' ? 1.2 : 1), actor.z + (podium ? 0 : SEAT.z), Math.min(1, actor.grow * 1.1));
+  private tag(word: TagWord, { x, y, z, grow }: RobotSpot, podium: CrewMember['podium']): void {
+    this.tags.put(word, x, y + TAG_Y * grow * (podium === 'main' ? 1.2 : 1), z, Math.min(1, grow * 1.1));
   }
 
   /** Writes one robot's parts and returns the height of its feet over the desk's floor. */

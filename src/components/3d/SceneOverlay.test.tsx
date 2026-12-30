@@ -3,6 +3,8 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import SceneOverlay from './SceneOverlay';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useRoomStore } from '@/stores/roomStore';
+import { getClientId } from '@/lib/deviceIdentity';
+import { usePresenceStore } from '@/stores/presenceStore';
 import { useOfficeViewStore } from '@/stores/officeViewStore';
 
 vi.mock('@/lib/soundEngine', () => ({ soundEngine: { unlock: vi.fn() } }));
@@ -70,6 +72,42 @@ describe('SceneOverlay — the LIVE HUD', () => {
     const row = room.parentElement as HTMLElement;
     expect(within(row).getByRole('button', { name: 'Rename room AASC' })).toBeInTheDocument();
     expect(within(row).getByRole('button', { name: 'Delete room AASC' })).toBeInTheDocument();
+  });
+
+  describe('what a room is for (Dec 30 2026)', () => {
+    const open = (scene3dEnabled: boolean) => {
+      useSettingsStore.setState({ scene3dEnabled } as never);
+      usePresenceStore.setState({ received: true, workspaceWriter: getClientId() } as never);
+      render(<SceneOverlay sessionCount={1} />);
+      fireEvent.click(screen.getByRole('button', { name: /^Rooms/ }));
+    };
+
+    it('makes a new room for a purpose, or a plain one', () => {
+      open(true);
+      fireEvent.click(screen.getByRole('button', { name: '+ New Room' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Testing' }));
+      expect(useRoomStore.getState().rooms.at(-1)).toMatchObject({ name: 'Testing', purpose: 'testing' });
+      expect(screen.queryByRole('group', { name: 'What it is for' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: '+ New Room' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Plain' }));
+      expect(useRoomStore.getState().rooms.at(-1)?.name).toBe('Room 3');
+    });
+
+    it('changes it later, and says which one it has', () => {
+      open(true);
+      fireEvent.click(screen.getByRole('button', { name: 'What room AASC is for' }));
+      expect(screen.getByRole('button', { name: 'Plain' })).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+      expect(useRoomStore.getState().rooms[0].purpose).toBe('review');
+      expect(screen.getByRole('button', { name: 'What room AASC is for' })).toHaveTextContent('👀');
+    });
+
+    it('is not offered with 3D off: + New Room makes one at once', () => {
+      open(false);
+      expect(screen.queryByRole('button', { name: 'What room AASC is for' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: '+ New Room' }));
+      expect(useRoomStore.getState().rooms).toHaveLength(2);
+    });
   });
 
   it('with 3D off there is no Overview and a room is only named, but can still be renamed and deleted', () => {

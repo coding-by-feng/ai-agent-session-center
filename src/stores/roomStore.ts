@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { Room } from '@/types';
 import type { AlertLevel } from '@/lib/attention';
+import type { RoomPurpose } from '@/lib/roomPurpose';
 import { nestProblem, roomsAfterDelete } from '@/lib/roomTree';
 
 // The shape lives in src/types so the server's room mirror (AASC-20) shares it.
@@ -43,7 +44,7 @@ interface RoomState {
   rooms: Room[];
 
   /** With `parentId`, a sub-room of that top-level room (src/lib/roomTree.ts): no colour slot of its own. */
-  createRoom: (name: string, parentId?: string) => string;
+  createRoom: (name: string, parentId?: string, purpose?: RoomPurpose) => string;
   renameRoom: (roomId: string, name: string) => void;
   /** Deleting a room moves its sub-rooms up one level (to top level for a top-level room); their sessions stay. */
   deleteRoom: (roomId: string) => void;
@@ -64,6 +65,8 @@ interface RoomState {
   setRoomColor: (roomId: string, color: string | undefined) => void;
   /** The room's alert level (src/lib/attention.ts); undefined: its sessions follow the default. */
   setRoomAlertLevel: (roomId: string, level: AlertLevel | undefined) => void;
+  /** What the room is for (src/lib/roomPurpose.ts); undefined: a plain room. */
+  setRoomPurpose: (roomId: string, purpose: RoomPurpose | undefined) => void;
   migrateSession: (oldSessionId: string, newSessionId: string) => void;
   getRoomForSession: (sessionId: string) => Room | undefined;
   loadFromStorage: () => void;
@@ -91,7 +94,7 @@ interface RoomState {
 export const useRoomStore = create<RoomState>((set, get) => ({
   rooms: loadFromLocalStorage(),
 
-  createRoom: (name, parentId) => {
+  createRoom: (name, parentId, purpose) => {
     const id = `room-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const currentRooms = get().rooms;
     // A sub-room takes its top room's colour, so it needs no slot. Any room can be the parent (Dec 17 2026); one
@@ -99,13 +102,13 @@ export const useRoomStore = create<RoomState>((set, get) => ({
     const parent = parentId === undefined ? undefined : currentRooms.find((r) => r.id === parentId);
     let room: Room;
     if (parent) {
-      room = { id, name, sessionIds: [], collapsed: false, createdAt: Date.now(), parentId: parent.id };
+      room = { id, name, sessionIds: [], collapsed: false, createdAt: Date.now(), parentId: parent.id, ...(purpose && { purpose }) };
     } else {
       // Auto-assign next available room index (no limit)
       const usedRooms = new Set(currentRooms.map((r) => r.roomIndex).filter((ri) => ri != null));
       let roomIndex = 0;
       while (usedRooms.has(roomIndex)) roomIndex++;
-      room = { id, name, sessionIds: [], collapsed: false, createdAt: Date.now(), roomIndex };
+      room = { id, name, sessionIds: [], collapsed: false, createdAt: Date.now(), roomIndex, ...(purpose && { purpose }) };
     }
     set((state) => {
       const rooms = [...state.rooms, room];
@@ -232,6 +235,18 @@ export const useRoomStore = create<RoomState>((set, get) => ({
         const next: Room = { ...r, alertLevel: level };
         // Back to the default: no `alertLevel` key at all, as before one was picked.
         if (level === undefined) delete next.alertLevel;
+        return next;
+      });
+      saveToLocalStorage(rooms);
+      return { rooms };
+    }),
+
+  setRoomPurpose: (roomId, purpose) =>
+    set((state) => {
+      const rooms = state.rooms.map((r) => {
+        if (r.id !== roomId || r.purpose === purpose) return r;
+        const next: Room = { ...r, purpose };
+        if (purpose === undefined) delete next.purpose;
         return next;
       });
       saveToLocalStorage(rooms);

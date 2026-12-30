@@ -19,9 +19,9 @@ const EDGE = 80;
 
 const mark = (person: OfficePerson): string => (person.agent === 'unknown' ? '?' : agentKindInfo(person.agent).label.slice(0, 2));
 
-interface OfficeLabelsProps { members: readonly CrewMember[]; layout: OfficeLayout; stage: OfficeStage; hover: OfficeHover; selected: string | null; /** The robot whose card is open: the card says both. */ carded: string | null }
+interface OfficeLabelsProps { members: readonly CrewMember[]; layout: OfficeLayout; stage: OfficeStage; hover: OfficeHover; selected: string | null; /** The robot whose card is open: the card says both. */ carded: string | null; /** Over a robot in the hand: what letting go does. */ held: { sessionId: string; text: string } | null }
 
-export default function OfficeLabels({ members, layout, stage, hover, selected, carded }: OfficeLabelsProps) {
+export default function OfficeLabels({ members, layout, stage, hover, selected, carded, held }: OfficeLabelsProps) {
   const t = useT();
   const root = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
@@ -63,6 +63,9 @@ export default function OfficeLabels({ members, layout, stage, hover, selected, 
           ? [<div key={`${person.id}-bubble`} className={styles.label} data-session={person.id} data-part="bubble"><span className={styles.bubble}>{bubbleWords(person.bubble, t)}</span></div>]
           : []),
       ])}
+      {held && (
+        <div key="held" className={styles.label} data-session={held.sessionId} data-part="bubble"><span className={`${styles.bubble} ${styles.held}`} role="status">{held.text}</span></div>
+      )}
       {room && (
         <div key="room" className={styles.label} data-x={room.x} data-z={room.z - room.d / 2} data-part="room"><span className={styles.roomName}>{room.name}</span></div>
       )}

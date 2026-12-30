@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_PODIUMS } from './areas';
-import { CENTRAL_ID, GARDEN_SIZE, MAX_DESKS, WORKING_ID, officeLayout, type Box, type OfficeInput, type RoomInput } from './layout';
+import { CENTRAL_ID, GARDEN_SIZE, MAX_DESKS, NOOK_W, WORKING_ID, officeLayout, type Box, type OfficeInput, type RoomInput } from './layout';
 
 const ids = (name: string, n: number) => Array.from({ length: n }, (_, i) => `${name}-${i}`);
 const room = (id: string, n: number, subs: number[] = [], away = 0): RoomInput => ({
@@ -45,6 +45,29 @@ describe('officeLayout', () => {
   it('keeps desks a full step apart, in rooms and in Working', () => {
     const o = officeLayout(office([room('a', 25, [3, 4])], 0, { a: 3, b: 9, c: 2 }));
     o.desks.forEach((p, i) => o.desks.slice(i + 1).forEach((q) => expect(Math.hypot(p.x - q.x, p.z - q.z)).toBeGreaterThan(1.8)));
+  });
+
+  it('gives a room with a purpose a strip for its furniture that no desk stands in, and its name stays clear', () => {
+    const o = officeLayout(office([{ ...room('lab', 5, [2]), purpose: 'testing' }, room('b', 9), { ...room('spare', 0), purpose: 'parked' }]));
+    const nook = o.nooks.find((n) => n.roomId === 'lab')!;
+    const lab = of(o, 'lab');
+    expect(nook).toMatchObject({ purpose: 'testing', small: false });
+    expect(nook.d).toBeGreaterThan(1.6);
+    expect(inside(lab, nook.x - NOOK_W / 2, nook.z - nook.d / 2) && inside(lab, nook.x + NOOK_W / 2, nook.z + nook.d / 2 + 0.5)).toBe(true);
+    for (const d of o.desks.filter((x) => x.roomId === 'lab')) expect(d.x - 0.71).toBeGreaterThan(nook.x + NOOK_W / 2 - 0.01);
+    const small = o.nooks.find((n) => n.roomId === 'spare')!;
+    expect(small.small && inside(of(o, 'spare'), small.x, small.z)).toBe(true);
+    expect(o.nooks).toHaveLength(2);
+  });
+
+  it('knows where the next one would sit: a real place in the room, a step from every desk', () => {
+    const o = officeLayout(office([room('a', 5, [1]), room('full', 4), room('away', 3, [], 2)]));
+    for (const f of o.free) {
+      const home = of(o, f.groupId.split('.')[0]);
+      expect(inside(home, f.x, f.z)).toBe(true);
+      for (const d of o.desks) expect(Math.hypot(d.x - f.x, d.z - f.z)).toBeGreaterThan(1.8);
+    }
+    expect(o.free.some((f) => f.groupId === 'away')).toBe(true);
   });
 
   it('puts Central and Working side by side with rooms behind and in front', () => {

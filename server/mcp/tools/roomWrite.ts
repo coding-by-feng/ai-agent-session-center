@@ -52,6 +52,7 @@ const RIGHTS: Readonly<Record<RoomOp['type'], Readonly<Record<CentralKind, RoomR
   create: { global: 'any', room: 'denied', project: 'any', agenda: 'denied', self: 'denied' },
   rename: { global: 'any', room: 'own', project: 'denied', agenda: 'denied', self: 'denied' },
   color: { global: 'any', room: 'own', project: 'denied', agenda: 'denied', self: 'denied' },
+  purpose: { global: 'any', room: 'own', project: 'denied', agenda: 'denied', self: 'denied' },
   'alert-level': { global: 'any', room: 'own', project: 'denied', agenda: 'denied', self: 'denied' },
   delete: { global: 'any', room: 'own', project: 'denied', agenda: 'denied', self: 'denied' },
   move: { global: 'any', room: 'own', project: 'any', agenda: 'denied', self: 'denied' },

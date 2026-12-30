@@ -18,6 +18,7 @@ import { useSessionStore } from '@/stores/sessionStore';
 import { ROOM_COLOR_PALETTE } from '@/lib/roomColor';
 import { listOrdersAfterReorder } from '@/lib/roomOrder';
 import { isAlertLevel } from '@/lib/attention';
+import { isRoomPurpose } from '@/lib/roomPurpose';
 import type { RoomOp } from '@/types';
 
 /** What a phone says when no Mac window is connected to apply a change. */
@@ -64,11 +65,13 @@ export function readRoomOp(value: unknown): RoomOp | null {
       if (!isString(op.name)) return null;
       if (op.sessionId !== undefined && !isString(op.sessionId)) return null;
       if (op.parentId !== undefined && !isString(op.parentId)) return null;
+      if (op.purpose !== undefined && !isRoomPurpose(op.purpose)) return null;
       return {
         type: 'create',
         name: op.name,
         ...(op.sessionId === undefined ? {} : { sessionId: op.sessionId as string }),
         ...(op.parentId === undefined ? {} : { parentId: op.parentId as string }),
+        ...(op.purpose === undefined ? {} : { purpose: op.purpose }),
       };
     }
     case 'nest':
@@ -80,6 +83,9 @@ export function readRoomOp(value: unknown): RoomOp | null {
       if (!isString(op.roomId)) return null;
       if (op.color === null) return { type: 'color', roomId: op.roomId, color: null };
       return isString(op.color) && ROOM_COLOR_PALETTE.includes(op.color) ? { type: 'color', roomId: op.roomId, color: op.color } : null;
+    case 'purpose':
+      if (!isString(op.roomId)) return null;
+      return op.purpose === null || isRoomPurpose(op.purpose) ? { type: 'purpose', roomId: op.roomId, purpose: op.purpose } : null;
     case 'alert-level':
       if (!isString(op.roomId)) return null;
       if (op.level === null) return { type: 'alert-level', roomId: op.roomId, level: null };
@@ -104,7 +110,7 @@ export function applyRoomOp(op: RoomOp): void {
   const store = useRoomStore.getState();
   switch (op.type) {
     case 'create': {
-      const id = store.createRoom(op.name, op.parentId);
+      const id = store.createRoom(op.name, op.parentId, op.purpose);
       if (op.sessionId) moveSessionToRoom(op.sessionId, id);
       return;
     }
@@ -113,6 +119,9 @@ export function applyRoomOp(op: RoomOp): void {
       return;
     case 'color':
       if (hasRoom(op.roomId)) store.setRoomColor(op.roomId, op.color ?? undefined);
+      return;
+    case 'purpose':
+      if (hasRoom(op.roomId)) store.setRoomPurpose(op.roomId, op.purpose ?? undefined);
       return;
     case 'alert-level':
       if (hasRoom(op.roomId)) store.setRoomAlertLevel(op.roomId, op.level ?? undefined);

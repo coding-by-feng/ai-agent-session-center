@@ -39,8 +39,8 @@ interface OfficeShellProps { layout: OfficeLayout; style: OfficeStyle; dark: boo
 
 export default function OfficeShell({ layout: seated, style, dark, turns, stage }: OfficeShellProps) {
   // Sessions change seats all the time; the floors, walls and names stay as they are until one of those moves.
-  const layout = useSteady<OfficeLayout>({ ...seated, desks: [], signs: [], hidden: 0 });
-  const named = useSteady<OfficeLayout>({ ...seated, desks: [], hidden: 0 });
+  const layout = useSteady<OfficeLayout>({ ...seated, desks: [], signs: [], free: [], hidden: 0 });
+  const named = useSteady<OfficeLayout>({ ...seated, desks: [], free: [], hidden: 0 });
   const edgeRef = useRef<THREE.Group>(null);
   const palette = useMemo(() => paletteOf(style, dark), [style, dark]);
   const quarter = ((turns % 4) + 4) % 4;

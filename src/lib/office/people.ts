@@ -139,7 +139,7 @@ export function officeRooms(
   const below = (id: string): Room[] => childRoomsOf(ordered, id).flatMap((r) => [r, ...below(r.id)]);
   const all = topLevelRooms(ordered).map((room) => {
     const parts = [room, ...below(room.id)].map((r) => ({ room: r, members: at(r.sessionIds) }));
-    return { room: { id: room.id, name: room.name, groups: parts.map((g) => group(g.room.id, g.room.name, g.members)) }, block: block(room.id, room.name, parts.flatMap((g) => g.members)) };
+    return { room: { id: room.id, name: room.name, ...(room.purpose && { purpose: room.purpose }), groups: parts.map((g) => group(g.room.id, g.room.name, g.members)) }, block: block(room.id, room.name, parts.flatMap((g) => g.members)) };
   });
   const loose = [...waiting.values()];
   const list = all.map((a) => a.room);

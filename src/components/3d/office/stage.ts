@@ -2,6 +2,7 @@
  * What the camera sees and where every robot stands right now: plain values shared by the 3D view, the labels over it
  * and the mouse. The DOM side aims `target`; the 3D side moves `view` towards it once a frame and tells the listeners.
  */
+import type { Carried } from '@/lib/office/carry';
 import { azimuthOf, ease, type OfficeViewState, type RobotSpot, type Size } from '@/lib/office/view';
 
 export interface OfficeStage {
@@ -10,13 +11,15 @@ export interface OfficeStage {
   size: Size;
   /** Where each robot stands, desk or podium, updated as it slides. */
   spots: Map<string, RobotSpot>;
+  /** The robot in the hand. Letting go or Escape clears it, and the robot goes home. */
+  carried: Carried | null;
   /** Called after every frame. */
   listeners: Set<() => void>;
 }
 
 export const createStage = (): OfficeStage => {
   const view: OfficeViewState = { x: 0, z: 0, zoom: 60, az: azimuthOf(0) };
-  return { view, target: view, size: { width: 1, height: 1 }, spots: new Map(), listeners: new Set() };
+  return { view, target: view, size: { width: 1, height: 1 }, spots: new Map(), carried: null, listeners: new Set() };
 };
 
 export function aim(stage: OfficeStage, target: OfficeViewState, atOnce = false): void {
@@ -32,6 +35,11 @@ export function advanceStage(stage: OfficeStage, dt: number): boolean {
   const arrived = next.x === target.x && next.z === target.z && next.zoom === target.zoom && next.az === target.az;
   stage.view = arrived ? target : next;
   return view !== stage.view;
+}
+
+/** Out of the hand: the robot glides back to its desk, or to a new one if its session has moved. */
+export function letGo(stage: OfficeStage): void {
+  stage.carried = null;
 }
 
 export function resize(stage: OfficeStage, { width, height }: Size): void {

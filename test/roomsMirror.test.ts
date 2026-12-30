@@ -61,6 +61,16 @@ describe('parseRoomOp', () => {
     expect(parseRoomOp({ type: 'move', sessionId: 's', roomId: null })).toEqual({ type: 'move', sessionId: 's', roomId: null });
   });
 
+  it('takes what a room is for (Dec 30 2026), on the list, with a create and as an op; one it does not know is dropped from the list', () => {
+    expect(parseRoomList({ rooms: [{ ...room('r1', ['a']), purpose: 'research' }] })).toEqual([{ ...room('r1', ['a']), purpose: 'research' }]);
+    expect(parseRoomList({ rooms: [{ ...room('r1', ['a']), purpose: 'disco' }] })).toEqual([room('r1', ['a'])]);
+    expect(parseRoomOp({ type: 'create', name: 'Lab', sessionId: 's', purpose: 'testing' })).toEqual({ type: 'create', name: 'Lab', sessionId: 's', purpose: 'testing' });
+    expect(parseRoomOp({ type: 'create', name: 'Lab', purpose: 'disco' })).toBeNull();
+    expect(parseRoomOp({ type: 'purpose', roomId: 'r1', purpose: 'parked' })).toEqual({ type: 'purpose', roomId: 'r1', purpose: 'parked' });
+    expect(parseRoomOp({ type: 'purpose', roomId: 'r1', purpose: null })).toEqual({ type: 'purpose', roomId: 'r1', purpose: null });
+    expect(parseRoomOp({ type: 'purpose', roomId: 'r1' })).toBeNull();
+  });
+
   it('takes a room\'s alert level (Nov 25 2026), on the list and as an op; null follows the default', () => {
     expect(parseRoomList({ rooms: [{ ...room('r1', ['a']), alertLevel: 'urgent' }] })).toEqual([{ ...room('r1', ['a']), alertLevel: 'urgent' }]);
     // A level this build does not know is dropped, not the whole list refused.

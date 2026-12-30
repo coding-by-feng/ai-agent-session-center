@@ -19,8 +19,26 @@
 .surface[data-over='room'] {
   cursor: pointer;
 }
-.surface[data-over='drag'] {
+.surface[data-over='drag'],
+.surface[data-over='carry'] {
   cursor: grabbing;
+}
+
+.surface[data-over='stay'] {
+  cursor: not-allowed;
+}
+/* A finger rests on a robot to pick it up: no text selection and no menu of the browser's. */
+.surface {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+/* The buttons round the office give way to the new-room pads, and to the rooms behind them, while a robot is carried. */
+.hud {
+  display: contents;
+}
+.scene[data-carrying='yes'] .hud {
+  visibility: hidden;
 }
 
 /* ---- Labels ---- */
@@ -102,6 +120,11 @@
   padding: 4px 10px;
   max-width: 240px;
   font-size: 13px;
+}
+
+.held {
+  border-color: #ffb52e;
+  font-weight: 700;
 }
 
 /* ---- Robot card: in Tooltip's box, round SessionPromptPeek ---- */

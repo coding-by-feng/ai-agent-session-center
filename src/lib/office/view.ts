@@ -129,8 +129,12 @@ const ROOM_FOR_MENU = 1000;
 /** The style menu's width, its distance from the edge and a gap (OfficeScene.module.css `.panel`). */
 const MENU = 440;
 
-/** The part of the view the buttons and the open style menu leave free. */
-export function paddingFor({ width }: Size, menuOpen: boolean): Padding {
-  if (width < 700) return { top: 76, right: 12, bottom: 24, left: 12 };
-  return { top: 48, right: menuOpen && width >= ROOM_FOR_MENU ? MENU : 76, bottom: 28, left: 76 };
+/** What the new-room pads take of the bottom while a robot is carried: one row, or two (NewRoomPads.module.css). */
+const PADS = 140;
+const PADS_NARROW = 172;
+
+/** The part of the view the buttons and the open style menu leave free, and the pads while a robot is carried. */
+export function paddingFor({ width }: Size, menuOpen: boolean, carrying = false): Padding {
+  if (width < 700) return { top: 76, right: 12, bottom: carrying ? PADS_NARROW : 24, left: 12 };
+  return { top: 48, right: menuOpen && width >= ROOM_FOR_MENU ? MENU : 76, bottom: carrying ? PADS : 28, left: 76 };
 }

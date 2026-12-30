@@ -22,6 +22,7 @@ import { z } from 'zod';
 import { canSeeSession, type VisibilityCandidate } from './sessionVisibility.js';
 import { ROOM_COLOR_PALETTE } from '../src/lib/roomColor.js';
 import { ALERT_LEVELS } from '../src/lib/attention.js';
+import { ROOM_PURPOSES } from '../src/lib/roomPurpose.js';
 import { ancestorsOf, normalizeRoomTree } from '../src/lib/roomTree.js';
 import type { Room, RoomOp } from '../src/types/room.js';
 
@@ -68,6 +69,7 @@ const roomSchema = z.object({
   alertLevel: z.enum(ALERT_LEVELS).optional().catch(undefined),
   // Sub-rooms (Dec 14 2026; any depth Dec 17): loops and dangling parents are cleaned by normalizeRoomTree after parsing.
   parentId: roomIdSchema.optional().catch(undefined),
+  purpose: z.enum(ROOM_PURPOSES).optional().catch(undefined),
 });
 
 const roomListSchema = z.object({ rooms: z.array(roomSchema).max(ROOM_LIMITS.rooms) })
@@ -77,9 +79,10 @@ const roomListSchema = z.object({ rooms: z.array(roomSchema).max(ROOM_LIMITS.roo
 const paletteColor = z.string().refine((c) => ROOM_COLOR_PALETTE.includes(c), 'a palette colour');
 
 const roomOpSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('create'), name: opNameSchema, sessionId: sessionIdSchema.optional(), parentId: roomIdSchema.optional() }).strict(),
+  z.object({ type: z.literal('create'), name: opNameSchema, sessionId: sessionIdSchema.optional(), parentId: roomIdSchema.optional(), purpose: z.enum(ROOM_PURPOSES).optional() }).strict(),
   z.object({ type: z.literal('rename'), roomId: roomIdSchema, name: opNameSchema }).strict(),
   z.object({ type: z.literal('color'), roomId: roomIdSchema, color: paletteColor.nullable() }).strict(),
+  z.object({ type: z.literal('purpose'), roomId: roomIdSchema, purpose: z.enum(ROOM_PURPOSES).nullable() }).strict(),
   z.object({ type: z.literal('alert-level'), roomId: roomIdSchema, level: z.enum(ALERT_LEVELS).nullable() }).strict(),
   z.object({ type: z.literal('delete'), roomId: roomIdSchema, onlyIfEmpty: z.literal(true).optional() }).strict(),
   z.object({ type: z.literal('move'), sessionId: sessionIdSchema, roomId: roomIdSchema.nullable() }).strict(),

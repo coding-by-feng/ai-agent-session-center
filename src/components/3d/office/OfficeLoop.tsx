@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { carriedTo } from '@/lib/office/carry';
 import { UNFOCUSED_FRAME_MS } from '@/lib/sceneFrameloop';
 import { placeCamera, redrawShadows } from './camera';
 import { Crew, type CrewMember } from './crew';
@@ -70,7 +71,8 @@ export default function OfficeLoop(props: OfficeLoopProps) {
     if (sun.current) turned(SUN, from, sun.current.position);
     if (fill.current) turned(FILL, from, fill.current.position);
     const t = clock.elapsedTime;
-    crew.update({ t, dt, now: performance.now(), az, zoom, width: size.width, height: size.height, motion: props.motion, speed: props.speed, instant: props.reducedMotion, selected: props.selected, hovered: props.hovered });
+    const carried = stage.carried && { id: stage.carried.id, ...carriedTo(stage.carried, stage.view, stage.size) };
+    crew.update({ t, dt, now: performance.now(), az, zoom, width: size.width, height: size.height, motion: props.motion, speed: props.speed, instant: props.reducedMotion, selected: props.selected, hovered: props.hovered, carried });
     // The clock starts again at 0 whenever the loop stops or slows down, so an earlier time counts as due.
     if (angle !== az || shadowAt.current < 0 || t < shadowAt.current || t - shadowAt.current >= SHADOW_EVERY) {
       redrawShadows(gl);

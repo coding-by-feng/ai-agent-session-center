@@ -1,8 +1,9 @@
-/** The office itself: floors, walls, Central with its plinths, and the garden. Rebuilt when a room changes size. */
+/** The office itself: floors, walls, the furniture of rooms with a purpose, Central with its plinths, and the garden. Rebuilt when a room changes size. */
 import * as THREE from 'three';
 import type { Box, OfficeLayout, RoomBox } from '@/lib/office/layout';
 import { sideIsBack, type Side } from '@/lib/office/view';
 import { Builder, type Baked } from './builder';
+import { furnishNook } from './propsRooms';
 import type { OfficeStyle, Palette } from './styles/types';
 
 const TALL = 0.62;
@@ -55,6 +56,7 @@ export function bakeShell(layout: OfficeLayout, style: OfficeStyle, palette: Pal
   for (const d of layout.dividers) b.box([d.w - 0.3, 0.2, 0.08], [d.x, 0.1, d.z], palette.wall);
   b.box([garden.w, 0.05, garden.d], [garden.x, 0, garden.z], courtFloor ? palette.slab : palette.court);
   if (courtFloor) b.plane(courtFloor, garden.w - 0.06, garden.d - 0.06, [garden.x, 0.03, garden.z]);
+  for (const nook of layout.nooks) furnishNook(b, nook, palette, dark);
   for (const { x, z, main } of podiums) {
     b.cyl(main ? 0.95 : 0.6, main ? 1 : 0.64, main ? 0.14 : 0.08, [x, main ? 0.08 : 0.06, z], palette.wall, { seg: 56 });
     b.cyl(main ? 0.74 : 0.48, main ? 0.74 : 0.48, main ? 0.05 : 0.04, [x, main ? 0.17 : 0.11, z], palette.soft, { seg: 56 });
