@@ -38,6 +38,7 @@ import { formatMemory } from '@/lib/memoryFormat';
 import { useSessionMemoryStore } from '@/stores/sessionMemoryStore';
 import { detectCli } from '@/lib/cliDetect';
 import { openSessionPanel } from '@/lib/liveSession';
+import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { useBoardClock, useFirstRunGuideVisible, useLiveHint } from '@/hooks/useLiveBoard';
 import { tooltips } from '@/lib/tooltips';
 import { useRoomStore } from '@/stores/roomStore';
@@ -237,6 +238,8 @@ export default function LiveBoard({ sessions }: LiveBoardProps) {
   const open = useCallback((sessionId: string) => {
     dismiss();
     openSessionPanel(sessionId);
+    // The session already open may lie under another computer's: only selecting it anew would leave that one.
+    useRemoteViewStore.getState().clear();
   }, [dismiss]);
 
   return (

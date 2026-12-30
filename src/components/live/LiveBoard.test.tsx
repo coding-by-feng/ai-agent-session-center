@@ -17,6 +17,7 @@ import { useRoomStore, type Room } from '@/stores/roomStore';
 import { useFirstRunGuideStore } from '@/stores/firstRunGuideStore';
 import { ROOM_COLOR_PALETTE } from '@/lib/roomColor';
 import { usePresenceStore } from '@/stores/presenceStore';
+import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { getClientId } from '@/lib/deviceIdentity';
 
 // The kill confirm toasts its result; nothing here needs the toast container.
@@ -70,6 +71,18 @@ describe('LiveBoard — the cards', () => {
       s('Pinned one', { status: 'idle', pinned: true }),
     ]);
     expect(cards().map((c) => c.getAttribute('data-session-id'))).toEqual(['Pinned one', 'Busy one', 'Idle one']);
+  });
+
+  it("opens its own session when another computer's lies over the one already open, minimized", () => {
+    renderBoard([s('mine')]);
+    act(() => {
+      useSessionStore.getState().selectSession('mine');
+      useRemoteViewStore.getState().show({ computerId: 'mac-2', computerName: 'Studio', sessionId: 'theirs' });
+      useUiStore.setState({ detailPanelMinimized: true });
+    });
+    fireEvent.click(cards()[0]);
+    expect(useRemoteViewStore.getState().shown).toBeNull();
+    expect(useUiStore.getState().detailPanelMinimized).toBe(false);
   });
 
   it('counts the sessions in its heading', () => {
