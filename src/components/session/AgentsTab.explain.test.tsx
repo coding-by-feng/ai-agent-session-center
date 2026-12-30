@@ -134,8 +134,8 @@ describe('✦ Explain on a log row', () => {
     }
   });
 
-  it('a pop-out window has no such tab: it only says where the answer went', async () => {
-    window.history.replaceState(null, '', '/?popout=session');
+  it('a window without a session panel has no such tab: it only says where the answer went', async () => {
+    window.history.replaceState(null, '', '/?popout=terminal');
     try {
       const user = await openBashRow();
       await user.click(screen.getByRole('button', { name: 'Explain' }));
