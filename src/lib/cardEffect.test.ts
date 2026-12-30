@@ -1,7 +1,7 @@
 // cardEffect.test.ts — what a session's card does when it needs you or finishes (Dec 29 2026).
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ALERT_CONFIG } from './attention';
-import { cardEffectOf, cardToneOf, mergeRobot, robotSpot, ROBOT_HEIGHT, ROBOT_SHOW_MS, ROBOT_WIDTH, toneOfMoment } from './cardEffect';
+import { cardEffectOf, cardToneOf, flashOf, keepStopped, mergeRobot, robotSpot, stillStopped, ROBOT_HEIGHT, ROBOT_SHOW_MS, ROBOT_WIDTH, toneOfMoment } from './cardEffect';
 
 const { levels } = DEFAULT_ALERT_CONFIG;
 
@@ -75,5 +75,40 @@ describe('robotSpot', () => {
     const spot = robotSpot(null, { left: 0, top: 0, right: 40, bottom: 900 }, view);
     expect(spot.left).toBe(8);
     expect(spot.top + ROBOT_HEIGHT).toBeLessThanOrEqual(view.height - 8);
+  });
+});
+
+describe('stopped flashes (Dec 30 2026)', () => {
+  const ask = (raisedAt?: number, over = {}) => ({
+    sessionId: 'a', status: 'approval', pendingRequest: raisedAt === undefined ? null : { kind: 'permission' as const, tool: 'Bash', raisedAt }, ...over,
+  });
+  const done = (status = 'waiting', pendingProceedAt: number | null = null) => ({ sessionId: 'a', status, pendingProceedAt });
+
+  it('covers a wait until it asks something new', () => {
+    const stopped = flashOf(ask(5));
+    expect(stopped).toEqual({ kind: 'approval', askedAt: 5 });
+    expect(stillStopped(stopped, ask(5))).toBe(true);
+    expect(stillStopped(stopped, ask(9))).toBe(false);
+    expect(stillStopped(stopped, { sessionId: 'a', status: 'input' })).toBe(false);
+    expect(stillStopped(stopped, done('working'))).toBe(false);
+    expect(stillStopped(undefined, ask(5))).toBe(false);
+  });
+
+  it('covers a finished turn until it works again, or asks to proceed', () => {
+    const stopped = flashOf(done());
+    expect(stopped).toEqual({ kind: 'finished', askedAt: null });
+    expect(stillStopped(stopped, done('idle'))).toBe(true);
+    expect(stillStopped(stopped, done('prompting'))).toBe(false);
+    expect(stillStopped(stopped, done('waiting', 7))).toBe(false);
+    expect(flashOf(done('waiting', 7))).toEqual({ kind: 'proceed', askedAt: 7 });
+  });
+
+  it('dates a guessed approval once its request comes, so the next one flashes', () => {
+    const first = new Map([['a', flashOf(ask())]]);
+    const dated = keepStopped(first, new Map([['a', ask(5)]]));
+    expect(dated.get('a')).toEqual({ kind: 'approval', askedAt: 5 });
+    expect(keepStopped(dated, new Map([['a', ask(5)]]))).toBe(dated);
+    expect(keepStopped(dated, new Map([['a', ask(9)]])).size).toBe(0);
+    expect(keepStopped(dated, new Map()).size).toBe(0);
   });
 });

@@ -2,7 +2,7 @@
  * SessionsScreen — the Sessions tab's root (AASC-40, design §5.1).
  *
  *   Sessions               Agenda  Call  ⋯  ＋    the title at the left, as on the Mac
- *   [⌕ Search sessions                      ]    always there; also finds a session by its number
+ *   [⌕ Search sessions              ] [✓✓ 3]    always there; also finds a session by its number; ✓✓ stops the rows flashing
  *   (● This Mac) (MacBook-Air)                   DeviceSwitcher, in the app
  *   Rooms (Zoe 1) +5  ·  Projects (web 3) +20    SessionTagRows: one line each
  *   (All 12) (Needs you 3) (Working 4)  ☰ View   ☰ switches Card and List; View has the rest
@@ -63,10 +63,12 @@ import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
 import { putDownToday } from '@/lib/recentPutDown';
 import { isActiveNow } from '@/lib/activeNow';
 import { isAlerting } from '@/lib/alertNotify';
-import { cardEffectOf } from '@/lib/cardEffect';
+import { cardEffectOf, stillStopped } from '@/lib/cardEffect';
 import { useAlertConfigSync } from '@/hooks/useAlertConfigSync';
 import { useCardEffects } from '@/hooks/useCardEffects';
 import { useFinishedCleared } from '@/hooks/useFinishedSeen';
+import { useFlashingSessions } from '@/hooks/useFlashingSessions';
+import StopFlashingButton from '@/components/session/StopFlashingButton';
 import { useCardEffectStore } from '@/stores/cardEffectStore';
 import { useOpenSessionBeside } from './useOpenSessionBeside';
 import CardRobot from '@/components/session/CardRobot';
@@ -387,7 +389,14 @@ export default function SessionsScreen() {
   useAlertConfigSync();
   // Dec 29 2026: a row shakes and its robot jumps out, as on the Mac (a phone paired to a Lite Mac too).
   const effectsOn = useCardEffectStore((s) => s.on);
-  useCardEffects({ openId: useOpenSessionBeside() || null, enabled: true });
+  const stopped = useCardEffectStore((s) => s.stopped);
+  const besideId = useOpenSessionBeside() || null;
+  useCardEffects({ openId: besideId, enabled: true });
+  // Every row that rings, folded or filtered out too (Dec 30 2026): what ✓✓ stops.
+  const flashing = useFlashingSessions(allLive, {
+    openId: besideId,
+    finishedUnseen: useCallback((s: Session) => isUnreadFinish(s, reads), [reads]),
+  });
   // Seen on the Mac or another device: read here too.
   useFinishedCleared(null, useCallback((id: string) => {
     const seen = useSessionStore.getState().sessions.get(id);
@@ -430,9 +439,9 @@ export default function SessionsScreen() {
     ];
     // Alert on (Nov 24 2026): the desktop card's ring, by the same rule; the list is never "the open card". Whether it
     // glows is its alert level's (Nov 25 2026, lib/sessionAlertLevel.ts).
-    const alerting = isAlerting(s, { isCurrent: false, finishedUnseen: unread, glow: cardEffectOf(s, sessionAlertOf(s).outputs, effectsOn, false) !== 'off' });
+    const alerting = !stillStopped(stopped.get(id), s) && isAlerting(s, { isCurrent: false, finishedUnseen: unread, glow: cardEffectOf(s, sessionAlertOf(s).outputs, effectsOn, false) !== 'off' });
     return { swipeActions, menuItems, alerting, calling: called.has(id), unread, number: numbers?.get(id) };
-  }, [effectsOn, reads, called, numbers, rooms, pinnedFlat, markRead, setNotifications, setPinned, setPinnedOrder, sessions, openSheet, copy, putDownSession, peekItems]);
+  }, [effectsOn, stopped, reads, called, numbers, rooms, pinnedFlat, markRead, setNotifications, setPinned, setPinnedOrder, sessions, openSheet, copy, putDownSession, peekItems]);
 
   const pull = usePullToRefresh<HTMLDivElement>(refreshOrSay);
   const pullHost = useRef<HTMLDivElement>(null);
@@ -696,6 +705,7 @@ export default function SessionsScreen() {
                 </button>
               )}
             </div>
+            <StopFlashingButton flashing={flashing} onSeen={markRead} className={styles.stopFlashing} />
           </div>
         )}
         {computers && <DeviceSwitcher computers={computers} />}

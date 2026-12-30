@@ -8,12 +8,15 @@
  *   cardToneOf     orange `needs` (an approval, a question, a proceed ask) or green `finished`
  *   mergeRobot     one robot at a time: moments that come while one is out fold into it ("+2 more")
  *   robotSpot      where it stands: on the card, or at the bottom of the list when the card is folded or scrolled away
+ *   flashOf        the moment a card flashes for, and stillStopped whether "Stop flashing" (Dec 30 2026) still covers it:
+ *                  until the session works again or asks something new
  *
  * Never for the session being looked at. Reduced motion keeps the glow alone. Lite has no card effects: there a Loud
  * or Urgent card keeps the amber ring it always had.
  */
 import type { AlertLevelCarrier, AlertLevelOutputs, CardEffect } from './attention';
 import type { AlertKind } from './alertNotify';
+import { waitKindOf, type SessionWaitKind, type WaitKindSession } from './waitKind';
 
 export const SHAKE_MS = 520;
 export const ROBOT_SHOW_MS = 6_000;
@@ -96,4 +99,50 @@ export function robotSpot(card: Box | null, list: Box, view: { width: number; he
 /** The moment as `AlertKind` says it, for a session that may ask you to proceed. */
 export function toneOfMoment(kind: AlertKind, session: { pendingProceedAt?: number | null }): CardTone {
   return kind === 'done' && !session.pendingProceedAt ? 'finished' : 'needs';
+}
+
+// ---- Stop flashing (Dec 30 2026): one press takes the glow off every card that has it ----
+
+/** The moment a card flashes for: a wait, dated when the session says so, or a finished turn. */
+export interface Flash {
+  kind: SessionWaitKind | 'finished';
+  /** When it was asked; null when unknown (an approval guessed from a timer) or for a finished turn. */
+  askedAt: number | null;
+}
+
+export interface FlashSession extends WaitKindSession {
+  sessionId: string;
+  pendingRequest?: { kind: 'permission' | 'question' | 'plan'; tool: string; raisedAt?: number } | null;
+}
+
+export function flashOf(s: FlashSession): Flash {
+  const kind = waitKindOf(s);
+  if (kind === null) return { kind: 'finished', askedAt: null };
+  return { kind, askedAt: (kind === 'proceed' ? s.pendingProceedAt : s.pendingRequest?.raisedAt) ?? null };
+}
+
+/** The stopped moment is still the one the session stands on. */
+export function stillStopped(stopped: Flash | undefined, s: FlashSession): boolean {
+  if (!stopped) return false;
+  const now = flashOf(s);
+  if (now.kind !== stopped.kind) return false;
+  if (now.kind === 'finished') return s.status === 'waiting' || s.status === 'idle';
+  return now.askedAt === null || stopped.askedAt === null || now.askedAt === stopped.askedAt;
+}
+
+/** Forgets the moments that are over, and dates one whose date has come since; the same map when nothing changed. */
+export function keepStopped(stopped: ReadonlyMap<string, Flash>, sessions: ReadonlyMap<string, FlashSession>): ReadonlyMap<string, Flash> {
+  let changed = false;
+  const next = new Map<string, Flash>();
+  for (const [id, flash] of stopped) {
+    const s = sessions.get(id);
+    if (!s || !stillStopped(flash, s)) {
+      changed = true;
+      continue;
+    }
+    const askedAt = flash.askedAt ?? flashOf(s).askedAt;
+    if (askedAt !== flash.askedAt) changed = true;
+    next.set(id, askedAt === flash.askedAt ? flash : { ...flash, askedAt });
+  }
+  return changed ? next : stopped;
 }

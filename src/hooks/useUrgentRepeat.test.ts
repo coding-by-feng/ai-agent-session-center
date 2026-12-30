@@ -8,6 +8,8 @@ vi.mock('@/lib/alarmEngine', () => ({ playReminder: (...args: unknown[]) => play
 import { useUrgentRepeat } from './useUrgentRepeat';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUiStore } from '@/stores/uiStore';
+import { useCardEffectStore } from '@/stores/cardEffectStore';
+import { stopFlashing } from '@/lib/stopFlashing';
 import type { Session } from '@/types';
 
 const mk = (id: string, status: string, alertLevel?: string) =>
@@ -61,6 +63,20 @@ describe('useUrgentRepeat', () => {
     minutes(15);
     expect(playReminder).toHaveBeenCalledTimes(1);
     expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('✓✓ settles a finished turn; an approval still reminds, and its card glows again', () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+    put(mk('a', 'working', 'urgent'), mk('b', 'working', 'urgent'));
+    renderHook(() => useUrgentRepeat());
+    put(mk('a', 'waiting', 'urgent'), mk('b', 'approval', 'urgent'));
+    act(() => stopFlashing([...useSessionStore.getState().sessions.values()], () => {}));
+    expect([...useCardEffectStore.getState().stopped.keys()]).toEqual(['a', 'b']);
+    minutes(5);
+    expect(playReminder).not.toHaveBeenCalled();
+    expect(notify.mock.calls).toEqual([[{ sessionId: 'b', title: 'b', body: 'Reminder · Needs your approval' }]]);
+    expect([...useCardEffectStore.getState().stopped.keys()]).toEqual(['a']);
+    vi.unstubAllGlobals();
   });
 
   it('a restored session standing on a moment is a first sighting: nothing repeats', () => {

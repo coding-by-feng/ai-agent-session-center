@@ -9,6 +9,8 @@ import { useEffect } from 'react';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useUiStore } from '@/stores/uiStore';
+import { useCardEffectStore } from '@/stores/cardEffectStore';
+import { stillStopped } from '@/lib/cardEffect';
 import { playReminder } from '@/lib/alarmEngine';
 import { fireCardEffects } from '@/lib/sessionCardEffect';
 import { sessionAlertOf } from '@/lib/sessionAlertLevel';
@@ -24,6 +26,9 @@ function lookingAt(): string | null {
 function remind(moment: AlertMoment, sessions: Map<string, Session>): void {
   const session = sessions.get(moment.sessionId);
   if (!session) return;
+  // A finish quieted with "Stop flashing" counts as seen; a wait still reminds, and its card glows again.
+  const stopped = useCardEffectStore.getState().stopped.get(moment.sessionId);
+  if (stopped?.kind === 'finished' && stillStopped(stopped, session)) return;
   if (moment.kind !== 'approval') playReminder(session, moment.kind);
   fireCardEffects([moment], sessions);
   const notify = window.electronAPI?.notify;

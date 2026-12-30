@@ -1642,6 +1642,7 @@
   flex: 1 1 auto;
   min-width: 0;
 }
+.stripSearchField input { text-overflow: ellipsis; }
 /* Wide enough for the whole "Search sessions (/)" placeholder past the 32px glyph and clear insets. */
 .sessionTabStrip > .stripSearch .stripSearchField {
   width: 208px;

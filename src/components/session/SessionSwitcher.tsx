@@ -16,11 +16,14 @@ import { SESSION_SEARCH_FOCUS_EVENT, stripSessionOrder } from '@/lib/sessionStri
 import SearchInput from '@/components/ui/SearchInput';
 import { useCompletionAttention, useSessionStrip } from '@/hooks/useSessionStrip';
 import { useFinishedCleared } from '@/hooks/useFinishedSeen';
+import { useFlashingSessions } from '@/hooks/useFlashingSessions';
+import { isListedSession } from '@/lib/sessionSort';
 import { unseenFinishIds } from '@/lib/attentionInbox';
 import { useAttentionStore } from '@/stores/attentionStore';
 import { IS_LITE } from '@/lib/edition';
 import PanelButtons from './PanelButtons';
 import RailAttentionBell from './RailAttentionBell';
+import StopFlashingButton from './StopFlashingButton';
 import RailCallsButton from '@/components/voice/RailCallsButton';
 import RailCallsFrame from '@/components/voice/RailCallsFrame';
 import SessionViewMenu from './SessionViewMenu';
@@ -106,6 +109,14 @@ export default function SessionSwitcher({
 
   // Seen or cleared on another device, or from the bell: its ✓ goes here too.
   useFinishedCleared(null, acknowledgeAttention);
+
+  // Every card of this computer that glows, folded or filtered out too (Dec 30 2026): what ✓✓ stops.
+  const listed = useMemo(() => [...sessions.values()].filter(isListedSession), [sessions]);
+  const flashing = useFlashingSessions(listed, {
+    openId: currentSession.sessionId,
+    finishedUnseen: useCallback((s: Session) => attentionIds.has(s.sessionId), [attentionIds]),
+  });
+  const seenHere = useCallback((s: Session) => acknowledgeAttention(s.sessionId), [acknowledgeAttention]);
 
   const handleSwitch = useCallback((id: string) => {
     // The current session is listed too. Re-selecting it would record it as
@@ -295,6 +306,9 @@ export default function SessionSwitcher({
             {matchCount} of {searchedCount} sessions match
           </span>
         </span>
+      )}
+      {!IS_LITE && showLocalSessions && (
+        <StopFlashingButton flashing={flashing} onSeen={seenHere} onDone={() => searchInputRef.current?.focus()} />
       )}
     </div>
   );
