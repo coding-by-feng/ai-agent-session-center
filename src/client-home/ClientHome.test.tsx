@@ -104,6 +104,15 @@ describe('a later launch', () => {
     expect(await screen.findByRole('heading', { name: 'Your computers' })).toBeTruthy();
   });
 
+  it('opens a hosted computer paired by link at start, with the XClaude sign-in there as well', async () => {
+    start();
+    const api = installApi([{ ...computer('vps'), httpsOrigin: 'https://order-1.xclaude.dev' }], {
+      xclaude: vi.fn(async () => ({ ok: true as const, data: { state: 'out' as const } })),
+    });
+    render(<ClientHome />);
+    await waitFor(() => expect(api.open).toHaveBeenCalledWith('vps'));
+  });
+
   it('says why it could not reach the computer once, in that computer\'s row', async () => {
     start();
     const reason = 'No answer from 192.168.1.20 on port 3334.';

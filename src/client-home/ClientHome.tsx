@@ -92,7 +92,7 @@ function Home({ api }: { api: RemoteComputersAPI }) {
       const wantsStart = new URLSearchParams(window.location.search).has('start');
       if (wantsStart) window.history.replaceState(null, '', window.location.pathname);
       const target = wantsStart ? pickStartComputer(computers, readLastComputer()) : null;
-      if (target && !(api.xclaude && target.httpsOrigin)) {
+      if (target) {
         setPhase({ kind: 'opening', name: target.name });
         await openComputer(target.id);
         if (!alive) return;
