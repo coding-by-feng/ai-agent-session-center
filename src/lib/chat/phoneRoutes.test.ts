@@ -54,7 +54,7 @@ describe('parsePhonePath / phonePath', () => {
   });
 
   it('round-trips the More pages', () => {
-    for (const page of ['history', 'prompts', 'review', 'agenda', 'settings', 'about', 'gallery'] as const) {
+    for (const page of ['history', 'prompts', 'agenda', 'settings', 'about', 'gallery'] as const) {
       expect(parsePhonePath(`/more/${page}`)).toEqual({ kind: 'more', page });
     }
   });

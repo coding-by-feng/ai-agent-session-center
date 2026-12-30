@@ -35,7 +35,7 @@ interface FloatingSessionsState {
    * snapshots output, kills the PTY, and drops them from the store.
    */
   /**
-   * Snapshot the popup's on-screen output into its REVIEW/AI-popup log row
+   * Snapshot the popup's on-screen output into its AI-popup log row
    * WITHOUT killing the PTY. Previously the response was only captured in
    * close(), so any restart/reload while a popup was still open lost the
    * answer permanently (the entry forever showed "response not captured").

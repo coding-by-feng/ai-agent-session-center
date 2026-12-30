@@ -1,5 +1,5 @@
 // floatingSpawn.test.ts — AASC-57: the AI popup's request for every desktop mode from every phone source
-// (Chat, Terminal, a project file, a popup's own answer), which modes a source offers, and the REVIEW row.
+// (Chat, Terminal, a project file, a popup's own answer), which modes a source offers, and the saved row.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('./translationLog', () => ({ createLog: vi.fn(async () => 'uuid-1') }));
@@ -150,7 +150,7 @@ describe('requestFloatingSpawn', () => {
 });
 
 describe('logFloatingSpawn', () => {
-  it('records the mode, the file and where the text came from for REVIEW', async () => {
+  it('records the mode, the file and where the text came from for AI POPUPS', async () => {
     const req = build('translate-file', file, { selection: null });
     await logFloatingSpawn(req, { terminalId: 'term-f1', label: 'x' }, { projectName: 'proj', title: 'AASC' }, '/w/proj/docs/a.md');
     expect(createLog).toHaveBeenCalledWith(expect.objectContaining({

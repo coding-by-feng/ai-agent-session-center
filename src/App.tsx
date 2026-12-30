@@ -49,7 +49,7 @@ import { useSessionDeepLink } from '@/hooks/useSessionDeepLink';
 import { useRoomSync } from '@/hooks/useRoomSync';
 import { useUiStore } from '@/stores/uiStore';
 import { getInterruptedOffer, subscribeInterrupted } from '@/lib/interruptedRestore';
-import { IS_LITE, IS_LITE_PLUS } from '@/lib/edition';
+import { IS_LITE } from '@/lib/edition';
 import BootMark from '@/components/ui/BootMark';
 import appLayout from '@/styles/modules/AppLayout.module.css';
 import { hostedParent, hostedBase } from '@/lib/hosted';
@@ -66,7 +66,6 @@ const HistoryView = lazy(() => import('@/routes/HistoryView'));
 const PromptsView = /* @__PURE__ */ lazy(() => import('@/routes/PromptsView'));
 const QueueView = /* @__PURE__ */ lazy(() => import('@/routes/QueueView'));
 const AgendaView = /* @__PURE__ */ lazy(() => import('@/routes/AgendaView'));
-const ReviewView = /* @__PURE__ */ lazy(() => import('@/routes/ReviewView'));
 const ProjectBrowserView = lazy(() => import('@/routes/ProjectBrowserView'));
 const ResourcesView = /* @__PURE__ */ lazy(() => import('@/routes/ResourcesView'));
 // Only after a restore that cut sessions off mid-turn (lib/interruptedRestore.ts).
@@ -317,7 +316,7 @@ function Dashboard({ token }: { token: string | null }) {
             <Route element={<AppLayout />}>
               <Route path="/" element={<LiveView />} />
               <Route path="/history" element={<HistoryView />} />
-              {/* Lite: LIVE and HISTORY only; any other address lands on LIVE below. Lite Plus adds REVIEW. */}
+              {/* Lite: LIVE and HISTORY only; any other address lands on LIVE below. */}
               {!IS_LITE && (
                 <>
                   <Route path="/agenda" element={<AgendaView />} />
@@ -326,7 +325,6 @@ function Dashboard({ token }: { token: string | null }) {
                   <Route path="/resources" element={<ResourcesView />} />
                 </>
               )}
-              {(!IS_LITE || IS_LITE_PLUS) && <Route path="/review" element={<ReviewView />} />}
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>

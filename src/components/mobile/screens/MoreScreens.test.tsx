@@ -55,7 +55,8 @@ describe('MoreScreen', () => {
     const user = userEvent.setup();
     render(<MoreScreen />);
     const library = within(screen.getByRole('region', { name: 'Library' })).getAllByRole('button').map((b) => b.textContent ?? '');
-    for (const t of ['History', 'Saved prompts', 'Review', 'Agenda']) expect(library.some((l) => l.startsWith(t))).toBe(true);
+    for (const t of ['History', 'Saved prompts', 'Agenda']) expect(library.some((l) => l.startsWith(t))).toBe(true);
+    expect(library.some((l) => l.startsWith('Review'))).toBe(false);
     // A paired phone reads prompts one session at a time: its session's Prompts tab, not a second Prompt Trace.
     expect(library.some((l) => l.startsWith('Prompt Trace'))).toBe(false);
     expect(screen.queryByRole('region', { name: 'About' })).toBeNull();

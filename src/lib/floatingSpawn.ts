@@ -1,6 +1,6 @@
 /**
  * floatingSpawn — ask the server for an AI popup (a floating fork), and record
- * it for the AI POPUPS / REVIEW history (AASC-20: the phone's Conversation tab;
+ * it for the AI POPUPS history (AASC-20: the phone's Conversation tab;
  * AASC-57: every desktop mode, from Chat, the Terminal and a project file).
  *
  * The desktop's SelectionPopup builds the same request inline, around its window
@@ -215,7 +215,7 @@ export async function requestFloatingSpawn(req: FloatingSpawnRequest): Promise<F
   return { terminalId: data.terminalId, label: data.label || 'AI popup' };
 }
 
-/** The AI POPUPS / REVIEW row for a popup just started. Failing to save it never fails the popup. */
+/** The AI POPUPS row for a popup just started. Failing to save it never fails the popup. */
 export async function logFloatingSpawn(
   req: FloatingSpawnRequest,
   result: FloatingSpawnResult,

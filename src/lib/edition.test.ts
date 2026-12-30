@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import {
   APP_DISPLAY_NAME,
   IS_LITE,
-  IS_LITE_PLUS,
   editionProfile,
   LITE_NAV_ROUTES,
   LITE_SETTINGS_TABS,
@@ -17,10 +16,6 @@ describe('edition', () => {
   it('is the full app when no build set an edition (tests, harnesses, the npm server)', () => {
     expect(IS_LITE).toBe(false);
     expect(APP_DISPLAY_NAME).toBe('AI Agent Session Center');
-  });
-
-  it('is not Lite Plus either', () => {
-    expect(IS_LITE_PLUS).toBe(false);
   });
 
   it('keeps the mandatory top tabs and settings, and nothing else', () => {
@@ -76,10 +71,10 @@ describe('editionProfile: what each build defines __AASC_EDITION__ as', () => {
     });
   });
 
-  it('Lite Plus is Lite (every Lite hide applies) with REVIEW added', () => {
+  it('Lite Plus is Lite (every Lite hide applies) under its own name', () => {
     expect(editionProfile('liteplus')).toEqual({
       edition: 'liteplus', isLite: true, isLitePlus: true,
-      displayName: 'AI Agent Session Center Lite Plus', navRoutes: ['/', '/history', '/review'],
+      displayName: 'AI Agent Session Center Lite Plus', navRoutes: ['/', '/history'],
     });
   });
 });

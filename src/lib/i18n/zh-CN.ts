@@ -14,7 +14,6 @@ const zhCN = {
   'nav.history': '历史',
   'nav.prompts': '提示词',
   'nav.queue': '队列',
-  'nav.review': '回顾',
   'nav.resources': '资源',
   'nav.openTasks.one': '{count} 个未完成任务',
   'nav.openTasks': '{count} 个未完成任务',

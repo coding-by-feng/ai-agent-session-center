@@ -29,7 +29,7 @@ describe('verify-lite-bundle', () => {
     expect(result.status, result.stderr).toBe(0);
   });
 
-  it.each(['OfficeScene-b.js', 'AgendaView-b.js', 'PromptsView-b.js', 'QueueView-b.js', 'ReviewView-b.js'])(
+  it.each(['OfficeScene-b.js', 'AgendaView-b.js', 'PromptsView-b.js', 'QueueView-b.js'])(
     'fails on %s, which Lite should have dropped',
     (chunk) => {
       const result = check([...KEEP, chunk]);
@@ -44,23 +44,17 @@ describe('verify-lite-bundle', () => {
     expect(result.stderr).toContain(chunk.split('-')[0]);
   });
 
-  describe('Lite Plus (third argument liteplus): Lite with REVIEW', () => {
-    it('passes with ReviewView kept', () => {
-      const result = check([...KEEP, 'ReviewView-a.js', 'index-a.js'], 'liteplus');
+  describe('Lite Plus (third argument liteplus): the same tabs as Lite', () => {
+    it('passes with what Lite keeps', () => {
+      const result = check([...KEEP, 'index-a.js'], 'liteplus');
       expect(result.status, result.stderr).toBe(0);
       expect(result.stdout).toContain('Lite Plus');
-    });
-
-    it('fails without ReviewView: its REVIEW tab needs it', () => {
-      const result = check([...KEEP], 'liteplus');
-      expect(result.status).not.toBe(0);
-      expect(result.stderr).toContain('ReviewView');
     });
 
     it.each(['OfficeScene-b.js', 'AgendaView-b.js', 'PromptsView-b.js', 'QueueView-b.js'])(
       'still fails on %s, which Lite Plus drops like Lite',
       (chunk) => {
-        const result = check([...KEEP, 'ReviewView-a.js', chunk], 'liteplus');
+        const result = check([...KEEP, chunk], 'liteplus');
         expect(result.status).not.toBe(0);
         expect(result.stderr).toContain(chunk);
       },

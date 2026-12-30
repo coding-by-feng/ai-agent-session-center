@@ -1,5 +1,5 @@
 /**
- * LibraryScreen — More → History / Prompt Trace / Saved prompts / Review /
+ * LibraryScreen — More → History / Prompt Trace / Saved prompts /
  * Agenda (AASC-47). Each is a pushed screen with today's phone view inside
  * (AASC-20: one column, search on top, filters in a sheet, a row opens full
  * screen); they scroll themselves. Saved prompts is new on the phone.
@@ -16,18 +16,16 @@ import styles from '@/styles/modules/mobile/Screens.module.css';
 
 const PhoneHistory = lazy(() => import('../views/PhoneHistory'));
 const PhonePrompts = lazy(() => import('../views/PhonePrompts'));
-const PhoneReview = lazy(() => import('../views/PhoneReview'));
 const PhoneAgenda = lazy(() => import('../views/PhoneAgenda'));
 const SavedPromptsView = lazy(() => import('./SavedPromptsView'));
 const PhoneDays = lazy(() => import('../views/PhoneDays'));
 
-export type LibraryPage = 'history' | 'prompts' | 'saved-prompts' | 'review' | 'agenda' | 'days';
+export type LibraryPage = 'history' | 'prompts' | 'saved-prompts' | 'agenda' | 'days';
 
 const PAGES: Record<LibraryPage, { title: string; view: ReactNode; embedded: boolean }> = {
   history: { title: 'History', view: <PhoneHistory />, embedded: true },
   prompts: { title: 'Prompt Trace', view: <PhonePrompts />, embedded: true },
   'saved-prompts': { title: 'Saved prompts', view: <SavedPromptsView />, embedded: false },
-  review: { title: 'Review', view: <PhoneReview />, embedded: true },
   agenda: { title: 'Agenda', view: <PhoneAgenda />, embedded: true },
   days: { title: 'Days', view: <PhoneDays />, embedded: true },
 };

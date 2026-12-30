@@ -1,7 +1,7 @@
 /**
  * Translation log persistence helpers.
  *
- * Backs the REVIEW tab. Records are created when the user clicks any of the
+ * Backs the AI POPUPS tab. Records are created when the user clicks any of the
  * four select-to-translate buttons (spawn time) and updated with the captured
  * AI response when the corresponding floating session is closed.
  */
@@ -78,7 +78,7 @@ export async function captureResponse(floatTerminalId: string, rawOutput: string
 }
 
 /**
- * Re-point AI-popup/REVIEW log rows from an old origin session id to a new one.
+ * Re-point AI-popup log rows from an old origin session id to a new one.
  * Called when a session is re-keyed (clone/fork/`claude --resume` via
  * replacesId). Without this, every popup spawned before the re-key keeps
  * pointing at the dead origin id, so AiPopupHistory — which lists by
@@ -97,48 +97,10 @@ export async function migrateOriginSessionId(oldId: string, newId: string): Prom
   });
 }
 
-export interface ListFilters {
-  mode?: DbTranslationLog['mode'] | 'all';
-  archived?: 'all' | 'active' | 'archived';
-  favorite?: boolean;
-  originSessionId?: string;
-  search?: string;
-}
-
-/** List logs matching filters, newest first. */
-export async function listLogs(filters: ListFilters = {}): Promise<DbTranslationLog[]> {
-  let collection = db.translationLogs.orderBy('createdAt').reverse();
-  if (filters.mode && filters.mode !== 'all') {
-    collection = collection.filter((row) => row.mode === filters.mode);
-  }
-  if (filters.archived === 'active') {
-    collection = collection.filter((row) => row.archived === 0);
-  } else if (filters.archived === 'archived') {
-    collection = collection.filter((row) => row.archived === 1);
-  }
-  if (filters.favorite) {
-    collection = collection.filter((row) => row.favorite === 1);
-  }
-  if (filters.originSessionId) {
-    collection = collection.filter((row) => row.originSessionId === filters.originSessionId);
-  }
-  const rows = await collection.toArray();
-  if (filters.search && filters.search.trim()) {
-    const q = filters.search.trim().toLowerCase();
-    return rows.filter((row) =>
-      row.selection.toLowerCase().includes(q) ||
-      row.response.toLowerCase().includes(q) ||
-      row.contextLine.toLowerCase().includes(q) ||
-      row.notes.toLowerCase().includes(q) ||
-      row.filePath.toLowerCase().includes(q),
-    );
-  }
-  return rows;
-}
-
-/** Thin wrapper: active (non-archived) logs spawned from a given session. */
+/** The popups started from a session, newest first, archived ones included. */
 export async function listByOriginSession(sessionId: string): Promise<DbTranslationLog[]> {
-  return listLogs({ originSessionId: sessionId, archived: 'active' });
+  const rows = await db.translationLogs.where('originSessionId').equals(sessionId).toArray();
+  return rows.sort((a, b) => b.createdAt - a.createdAt);
 }
 
 export async function setArchived(uuidValue: string, archived: boolean): Promise<void> {
@@ -192,7 +154,7 @@ export async function findExplanation(originSessionId: string, key: string): Pro
 
 export interface NewExplanation {
   key: string;
-  /** What was explained, headed by its label: REVIEW's Source. */
+  /** What was explained, headed by its label: the entry's Source. */
   selection: string;
   response: string;
   originSessionId: string;
@@ -200,7 +162,7 @@ export interface NewExplanation {
   originSessionTitle: string;
 }
 
-/** Save an explanation; returns its uuid (REVIEW's `?uuid=` link). */
+/** Save an explanation; returns its uuid (what openAiPopup shows). */
 export async function saveExplanation(input: NewExplanation): Promise<string> {
   const now = Date.now();
   const id = uuid();

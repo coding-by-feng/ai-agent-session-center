@@ -1,5 +1,5 @@
-// ProjectTab.lite.test.tsx — the AI popup from a Markdown selection, and where a saved highlight opens. Lite has no
-// REVIEW, so a highlight opens in the session's AI POPUPS tab; a phone or a window with no session has no such tab.
+// ProjectTab.lite.test.tsx — the AI popup from a Markdown selection, and where a saved highlight opens: the
+// session's AI POPUPS tab, in every edition. A phone or a window with no session panel has no such tab.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
@@ -153,13 +153,24 @@ describe('ProjectTab: AI popups and saved highlights', () => {
     expect(switched).not.toHaveBeenCalled();
   });
 
-  it('Full still opens it in REVIEW', async () => {
+  it('a separate project window has no session panel: plain text there too', async () => {
+    window.history.replaceState(null, '', '/project-browser?path=/p&originSessionId=s1');
+    try {
+      mount('s1');
+      fireEvent.click(await highlight());
+      await waitFor(() => expect(screen.getByText('saved words')).not.toHaveAttribute('role', 'button'));
+      expect(switched).not.toHaveBeenCalled();
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
+  it('Full opens it in AI POPUPS too, since the REVIEW page is gone', async () => {
     edition.lite = false;
     mount('s1');
     fireEvent.click(await highlight());
-    await waitFor(() => expect(screen.getByTestId('address').textContent).toBe('?uuid=u1'));
-    expect((await highlight()).title).toMatch(/REVIEW/);
-    expect(useUiStore.getState().focusedAiPopup).toBeNull();
-    expect(switched).not.toHaveBeenCalled();
+    await waitFor(() => expect(switched).toHaveBeenCalledWith('aiPopups'));
+    expect(useUiStore.getState().focusedAiPopup).toMatchObject({ sessionId: 's1', uuid: 'u1' });
+    expect((await highlight()).title).toMatch(/AI POPUPS/);
   });
 });

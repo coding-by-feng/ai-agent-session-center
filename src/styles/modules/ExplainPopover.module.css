@@ -110,9 +110,9 @@
   padding: 8px 12px;
   border-top: 1px solid var(--border-subtle);
 }
-.reviewLink,
+.savedLink,
 .saved { margin-right: auto; font-size: 11px; }
-.reviewLink {
+.savedLink {
   min-height: 24px;
   padding: 0;
   font-family: inherit;
@@ -123,10 +123,10 @@
   border: 0;
   cursor: pointer;
 }
-.reviewLink:hover { color: var(--text-primary); }
-.reviewLink:active { opacity: 0.7; }
-.reviewLink:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; border-radius: 2px; }
-@media (pointer: coarse) { .reviewLink { min-height: 44px; } }
+.savedLink:hover { color: var(--text-primary); }
+.savedLink:active { opacity: 0.7; }
+.savedLink:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; border-radius: 2px; }
+@media (pointer: coarse) { .savedLink { min-height: 44px; } }
 .saved { color: var(--text-secondary); }
 /* Ask again failed: the earlier answer stays, the reason sits above its actions. */
 .againError { flex: 1 0 100%; margin: 0; font-size: 11px; color: var(--accent-red, #ff5c7a); }

@@ -1,8 +1,7 @@
 /**
  * Formatting for the HISTORY tab's rows and detail dialog: names, plurals,
  * durations, dates and the status chip. Pure; `now` is passed in (the query's
- * `dataUpdatedAt`) so render never reads the clock. REVIEW reuses `formatDate`,
- * so the two tabs print a date the same way.
+ * `dataUpdatedAt`) so render never reads the clock.
  */
 import type { ChipTone } from '@/components/ui/Chip';
 import { statusLabel } from '@/lib/sessionStatusStyle';

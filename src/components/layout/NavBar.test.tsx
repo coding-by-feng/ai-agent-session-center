@@ -69,7 +69,7 @@ describe('NavBar — RESOURCES tab', () => {
 
     const link = screen.getByRole('link', { name: 'RESOURCES' });
     expect(link.getAttribute('href')).toBe('/resources');
-    expect(tabLabels()).toEqual(['LIVE', 'AGENDA', 'HISTORY', 'PROMPTS', 'QUEUE', 'REVIEW', 'RESOURCES']);
+    expect(tabLabels()).toEqual(['LIVE', 'AGENDA', 'HISTORY', 'PROMPTS', 'QUEUE', 'RESOURCES']);
   });
 
   it('is hidden on a remote device even while the desktop is connected locally', () => {
@@ -81,7 +81,7 @@ describe('NavBar — RESOURCES tab', () => {
   it('leaves the tabs a remote device can open in place', () => {
     setDevices([device('me', false)]);
     renderNav();
-    expect(tabLabels()).toEqual(['LIVE', 'AGENDA', 'QUEUE', 'REVIEW']);
+    expect(tabLabels()).toEqual(['LIVE', 'AGENDA', 'QUEUE']);
   });
 });
 

@@ -37,7 +37,7 @@ export default function FloatingTerminalRoot() {
     return window.electronAPI?.onPopoutClosed?.((terminalId) => setPoppedOut(terminalId, false));
   }, [setPoppedOut]);
 
-  // Periodically snapshot each open popup's response into its REVIEW/AI-popup
+  // Periodically snapshot each open popup's response into its AI POPUPS
   // log. The response used to be captured ONLY on explicit close(), so a
   // restart/reload (or just quitting) while a popup was still open lost the
   // answer permanently. captureResponse is an idempotent overwrite keyed by

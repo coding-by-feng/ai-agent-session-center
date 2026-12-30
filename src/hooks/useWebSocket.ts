@@ -144,7 +144,7 @@ export function useWebSocket(token: string | null): WsClient | null {
               .migrateOriginSession(session.replacesId, session.sessionId);
             // A voice call with it goes on under the new id: its panel, CALL tab and 📞 marks find it by that.
             useVoiceCallStore.getState().migrateSession(session.replacesId, session.sessionId);
-            // Re-point persisted AI-popup/REVIEW rows too, so AiPopupHistory
+            // Re-point persisted AI-popup rows too, so AiPopupHistory
             // (which lists by originSessionId) doesn't go empty for the resumed
             // session after a re-key.
             migrateOriginSessionId(session.replacesId, session.sessionId).catch(() => {});

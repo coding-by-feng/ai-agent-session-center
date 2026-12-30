@@ -43,7 +43,7 @@ const EXTRA_BLANKS_RE = /\n{3,}/g;
  * readable text: strip ANSI, then remove box-drawing / block / Braille-spinner
  * chrome and collapse the whitespace those redraws leave behind.
  *
- * Used when storing an AI-popup response to the REVIEW / AI POPUPS history,
+ * Used when storing an AI-popup response to the AI POPUPS history,
  * where the raw capture is a Claude Code TUI screen, not clean prose.
  */
 export function cleanCapturedOutput(input: string): string {

@@ -1,4 +1,4 @@
-// lib/stepExplain (Dec 3 2026): keys, the POST body, REVIEW's source text and the request's errors as words.
+// lib/stepExplain (Dec 3 2026): keys, the POST body, the saved source text and the request's errors as words.
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { explainBody, explainKey, explainSelection, fetchExplanation, type ExplainTarget } from './stepExplain';
 

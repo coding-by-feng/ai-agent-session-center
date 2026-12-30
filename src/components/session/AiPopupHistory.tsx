@@ -1,8 +1,9 @@
 /**
  * AiPopupHistory — per-session list of the AI-popup (floating translate /
- * explain / vocab) sub-sessions spawned FROM the current session. Filtered by
- * originSessionId. Mirrors the expandable-row UI from ReviewView (favorite ★,
- * alias, notes, archive, delete, copy response).
+ * explain / vocab) sub-sessions spawned FROM the current session, and ✦ Explain's
+ * answers. Filtered by originSessionId. A row opens to its source, response,
+ * alias and notes. Archived ones are behind Show archived (Dec 30 2026: the
+ * REVIEW page, now removed, used to be the only place that listed them).
  *
  * On a phone (AASC-20) every control is a 44px target, delete confirms in a
  * sheet instead of `confirm()`, and a popup that is still running gets an Open
@@ -23,33 +24,10 @@ import {
   deleteLog,
 } from '@/lib/translationLog';
 import type { DbTranslationLog } from '@/lib/db';
-import { reviewEntryLanguage } from '@/lib/reviewEntry';
+import { MODE_ICONS, MODE_LABELS, popupLanguage } from '@/lib/aiPopupLog';
+import Button from '@/components/ui/Button';
 import PopupResponse from './PopupResponse';
 import styles from '@/styles/modules/AiPopupHistory.module.css';
-
-const MODE_LABELS: Record<DbTranslationLog['mode'], string> = {
-  'explain-learning': 'Explain (learning)',
-  'explain-native': 'Explain (native)',
-  'vocab-native': 'Vocabulary (native)',
-  'translate-selection-learning': 'Translate → learning',
-  'translate-selection-native': 'Translate → native',
-  'translate-answer': 'Translate answer',
-  'translate-file': 'Translate file',
-  custom: 'Custom prompt',
-  'explain-step': 'Agent step explained',
-};
-
-const MODE_ICONS: Record<DbTranslationLog['mode'], string> = {
-  'explain-learning': '🔎',
-  'explain-native': '🌐',
-  'vocab-native': '📖',
-  'translate-selection-learning': '🔤',
-  'translate-selection-native': '🔤',
-  'translate-answer': '⤴',
-  'translate-file': '📝',
-  custom: '✦',
-  'explain-step': '🤖',
-};
 
 function formatDate(ts: number): string {
   return new Date(ts).toLocaleString();
@@ -82,12 +60,13 @@ interface AiPopupHistoryProps {
 export default function AiPopupHistory({ sessionId }: AiPopupHistoryProps) {
   const [rows, setRows] = useState<DbTranslationLog[]>([]);
   const [expandedUuid, setExpandedUuid] = useState<string | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
   const isPhone = useIsMobile();
   /** A phone's delete waits on a confirm sheet; this is the row it would delete. */
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const liveFloats = useFloatingSessionsStore((s) => s.floats);
   const showOnPhone = useFloatingSessionsStore((s) => s.setPhoneShown);
-  // A saved highlight clicked in PROJECT (Lite, which has no REVIEW). Its popup may have started in another
+  // A saved highlight clicked in PROJECT, or ✦ Explain's saved answer. Its popup may have started in another
   // session, so its record joins this list until the next highlight. It opens once per click, because this tab
   // remounts on every visit and must then come back as it was left.
   const focus = useUiStore((s) => s.focusedAiPopup);
@@ -168,6 +147,10 @@ export default function AiPopupHistory({ sessionId }: AiPopupHistoryProps) {
     [reload],
   );
 
+  // A record opened by name shows even when archived.
+  const shown = rows.filter((row) => showArchived || row.archived !== 1 || row.uuid === focusUuid);
+  const archivedCount = rows.filter((row) => row.archived === 1).length;
+
   if (rows.length === 0) {
     return (
       <div className={styles.empty}>
@@ -194,7 +177,7 @@ export default function AiPopupHistory({ sessionId }: AiPopupHistoryProps) {
           onCancel={cancelDelete}
         />
       )}
-      {rows.map((row) => {
+      {shown.map((row) => {
         const expanded = expandedUuid === row.uuid;
         const sourceText =
           row.mode === 'translate-file' ? row.fileContent || row.filePath : row.selection;
@@ -231,11 +214,12 @@ export default function AiPopupHistory({ sessionId }: AiPopupHistoryProps) {
                     ) : (
                       <span className={styles.modeLabel}>{MODE_LABELS[row.mode]}</span>
                     )}
-                    {reviewEntryLanguage(row) && <span className={styles.langChip}>→ {reviewEntryLanguage(row)}</span>}
+                    {popupLanguage(row) && <span className={styles.langChip}>→ {popupLanguage(row)}</span>}
                   </div>
                   <div className={styles.rowMeta}>
                     <span>{relativeTime(row.createdAt)}</span>
                     {running && <span className={styles.runningChip}>● running</span>}
+                    {row.archived === 1 && <span>· archived</span>}
                   </div>
                   <div className={styles.rowSnippet}>
                     {(sourceText || '(no source captured)').slice(0, 180)}
@@ -313,6 +297,11 @@ export default function AiPopupHistory({ sessionId }: AiPopupHistoryProps) {
           </div>
         );
       })}
+      {archivedCount > 0 && (
+        <Button size="sm" variant="quiet" className={styles.archivedToggle} onClick={() => setShowArchived((on) => !on)}>
+          {showArchived ? 'Hide archived' : `Show archived (${archivedCount})`}
+        </Button>
+      )}
     </div>
   );
 }

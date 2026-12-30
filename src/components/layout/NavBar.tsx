@@ -34,7 +34,6 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/history', label: 'nav.history', localOnly: true },
   { to: '/prompts', label: 'nav.prompts', localOnly: true },
   { to: '/queue', label: 'nav.queue' },
-  { to: '/review', label: 'nav.review' },
   // Every Claude Code / Codex resource on this machine — reads ~/.claude and
   // ~/.codex, so /api/resources answers loopback only.
   { to: '/resources', label: 'nav.resources', localOnly: true },

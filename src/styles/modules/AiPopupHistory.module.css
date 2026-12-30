@@ -1,5 +1,5 @@
 /* AiPopupHistory — per-session list of AI-popup (translate/explain/vocab)
-   sub-sessions, mirroring the ReviewView row but scoped to the detail panel. */
+   sub-sessions in the detail panel. */
 
 .list {
   display: flex;
@@ -7,6 +7,9 @@
   gap: 8px;
   padding: 8px 4px;
 }
+
+/* The list is a column: without this the button would stretch across it. */
+.archivedToggle { align-self: flex-start; }
 
 .empty {
   text-align: center;

@@ -185,8 +185,8 @@ interface UiState {
   /** Lite's click on the queue strip, for one session. Never stored: Full reads the flag above on the
    *  same port, so Lite must not write it. See useQueueStripCollapsed. */
   queueStripChoice: { sessionId: string; collapsed: boolean; hadQueued: boolean } | null;
-  /** The AI popup record a saved highlight asked this session's AI POPUPS tab to open (Lite, which has
-   *  no REVIEW). `fresh` until the tab has opened it, once per click: the tab remounts on every visit. */
+  /** The AI popup record a saved highlight or ✦ Explain asked this session's AI POPUPS tab to open.
+   *  `fresh` until the tab has opened it, once per click: the tab remounts on every visit. */
   focusedAiPopup: { sessionId: string; uuid: string; fresh: boolean } | null;
   /** The calls focus panel fills the window (Dec 24 2026, Full only; voice-ui-spec Part 5). Kept across reloads. */
   callFocusOpen: boolean;

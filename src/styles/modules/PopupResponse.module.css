@@ -1,5 +1,5 @@
-/* PopupResponse — shared response display for the AI POPUPS tab and the REVIEW
-   history view. Renders a captured AI answer as themed markdown, with a raw
+/* PopupResponse — the response display of the AI POPUPS tab.
+   Renders a captured AI answer as themed markdown, with a raw
    fallback. Theme-aware (canonical CSS vars) and horizontally contained so long
    code / tables scroll inside the box instead of blowing out a docked panel. */
 

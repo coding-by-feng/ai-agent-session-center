@@ -2,19 +2,17 @@
  * rehype plugin: wrap occurrences of saved (favorited) selection strings in the
  * rendered markdown with a clickable <mark className="saved-selection">, so a
  * user sees which phrases they've looked up via the AI popup — and can click to
- * open the saved record in the REVIEW tab (Lite's AI POPUPS).
+ * open the saved record in the session's AI POPUPS tab.
  *
  * Kept as a tree transform (not a per-paragraph hack) so it works for text
  * anywhere in the document. Code/links/existing marks are skipped.
  *
  * Local minimal hast types avoid a hard dependency on the `hast` type package.
  */
-import { IS_LITE } from '@/lib/edition';
-
 export interface SavedSelectionTerm {
   /** The exact selected text to highlight. */
   text: string;
-  /** uuid of the DbTranslationLog record (used for the REVIEW deep-link). */
+  /** uuid of the DbTranslationLog record (what a click opens). */
   uuid: string;
   /** Optional user alias, shown in the hover tooltip. */
   alias: string;
@@ -111,7 +109,7 @@ function markNode(text: string, term: SavedSelectionTerm): HastElement {
     properties: {
       className: ['saved-selection'],
       dataSavedUuid: term.uuid,
-      title: term.alias || `Saved lookup — click to open in ${IS_LITE ? 'AI POPUPS' : 'REVIEW'}`,
+      title: term.alias || 'Saved lookup — click to open in AI POPUPS',
     },
     children: [{ type: 'text', value: text }],
   };

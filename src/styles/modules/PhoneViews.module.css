@@ -1,4 +1,4 @@
-/* PhoneViews — HISTORY, PROMPTS, REVIEW and AGENDA on a phone (AASC-20):
+/* PhoneViews — HISTORY, PROMPTS and AGENDA on a phone (AASC-20):
    components/mobile/views/*. Mounted only under useIsMobile(), so nothing here
    reaches the desktop.
 
@@ -445,11 +445,6 @@
   font-size: 16px;
 }
 
-/* ---- REVIEW --------------------------------------------------------------- */
-
-.rowStar { flex: none; align-self: center; }
-.detailFavorite { align-self: flex-start; margin: 0 0 4px; }
-
 /* ---- AGENDA --------------------------------------------------------------- */
 
 /* The checkbox's target is the 44px label around it. */
@@ -483,12 +478,6 @@
   padding: 8px 0 16px;
 }
 .alignStart { align-self: flex-start; }
-/* The entry's body full screen: no list indent. Two classes beat
-   ReviewView.module.css's .detail in any load order. */
-.detailScroll .reviewDetailBody { padding: 16px 0 8px; }
-.detailScroll .reviewDetailBody input,
-.detailScroll .reviewDetailBody textarea { font-size: 16px; }
-
 /* Dec 19 2026 (plan D12): Archived on a remote device; a room's heading carries its Resume all. */
 .groupHeadingRow {
   display: flex;

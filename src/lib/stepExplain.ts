@@ -3,10 +3,10 @@
  * ✦ Explain in the AGENTS tab (Dec 3 2026): what one step, or one subagent, is doing or did, in plain words.
  *
  *   ✦ click ─▶ stepExplainStore.ask ─▶ POST /api/sessions/:id/explain ─▶ server/stepExplain.ts (claude -p, haiku, no tools)
- *                                   ◀─ { text } ─▶ saved as a REVIEW entry (mode 'explain-step')
+ *                                   ◀─ { text } ─▶ saved as an AI POPUPS entry (mode 'explain-step')
  *
  * The request names the step or subagent; the server builds the text the model sees from its own record.
- * This file holds the request shape, the key an answer is kept under and the label REVIEW shows.
+ * This file holds the request shape, the key an answer is kept under and the label AI POPUPS shows.
  */
 import type { RowExplainTarget } from './agentFlow';
 
@@ -22,7 +22,7 @@ export type ExplainTarget =
   | Extract<RowExplainTarget, { kind: 'step' }>
   | (Extract<RowExplainTarget, { kind: 'subagent' }> & { version: string });
 
-/** One explanation the person asked for: the target, and the words around it for the popup and REVIEW. */
+/** One explanation the person asked for: the target, and the words around it for the popup and AI POPUPS. */
 export interface ExplainSubject {
   sessionId: string;
   target: ExplainTarget;
@@ -48,7 +48,7 @@ export function explainBody(target: ExplainTarget, depth: ExplainDepth): Record<
     : { kind: 'subagent', agentId: target.agentId, depth };
 }
 
-/** REVIEW's Source for a saved explanation: its label and depth, then what was explained. */
+/** AI POPUPS' Source for a saved explanation: its label and depth, then what was explained. */
 export function explainSelection(subject: Pick<ExplainSubject, 'title' | 'text'>, depth: ExplainDepth): string {
   const head = `${subject.title} · ${EXPLAIN_DEPTH_LABEL[depth]}`;
   return subject.text.trim() ? `${head}\n${subject.text}` : head;

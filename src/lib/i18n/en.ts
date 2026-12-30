@@ -20,7 +20,6 @@ export const en = {
   'nav.history': 'HISTORY',
   'nav.prompts': 'PROMPTS',
   'nav.queue': 'QUEUE',
-  'nav.review': 'REVIEW',
   'nav.resources': 'RESOURCES',
   'nav.openTasks.one': '{count} open task',
   'nav.openTasks': '{count} open tasks',

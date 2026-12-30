@@ -3,22 +3,16 @@
 // A hidden route that stays in the bundle costs size without showing anywhere, and a lost
 // phone chunk only shows up on a paired phone, so neither would be noticed by looking at the app.
 //   node scripts/verify-lite-bundle.mjs [client-folder] [edition]
-//     edition: lite (default, folder dist/client-lite) or liteplus (Lite + REVIEW, dist/client-liteplus)
+//     edition: lite (default, folder dist/client-lite) or liteplus (the same tabs, dist/client-liteplus)
 import { readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const LITE_DROPPED = ['OfficeScene', 'AgendaView', 'PromptsView', 'QueueView', 'ReviewView'];
+const LITE_DROPPED = ['OfficeScene', 'AgendaView', 'PromptsView', 'QueueView'];
 // ResourcesView: Lite's own window has no RESOURCES, but a paired phone's Manage resources is that page (Dec 24 2026).
 const LITE_KEPT = ['ResourcesView', 'HistoryView', 'PhoneAppFrame', 'ProjectTab', 'AiPopupHistory', 'PopoutTerminalView'];
-// Lite Plus (docs/plans/lite-plus.md) is Lite with the REVIEW tab: ReviewView moves from dropped to kept.
 const EDITIONS = {
   lite: { label: 'Lite', dropped: LITE_DROPPED, kept: LITE_KEPT, build: 'npm run build:lite' },
-  liteplus: {
-    label: 'Lite Plus',
-    dropped: LITE_DROPPED.filter((name) => name !== 'ReviewView'),
-    kept: [...LITE_KEPT, 'ReviewView'],
-    build: 'npm run build:liteplus',
-  },
+  liteplus: { label: 'Lite Plus', dropped: LITE_DROPPED, kept: LITE_KEPT, build: 'npm run build:liteplus' },
 };
 
 const editionName = process.argv[3] ?? 'lite';

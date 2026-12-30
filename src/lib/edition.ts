@@ -21,7 +21,7 @@ export interface EditionProfile {
   edition: AascEdition;
   /** Lite's hides apply: true in Lite and in Lite Plus. */
   isLite: boolean;
-  /** Lite Plus (docs/plans/lite-plus.md): Lite with REVIEW added. */
+  /** Lite Plus (docs/plans/lite-plus.md): Lite, built with Tauri. The same tabs as Lite since REVIEW was removed (Dec 30 2026). */
   isLitePlus: boolean;
   displayName: string;
   /** The top tabs a Lite-family build shows. Full ignores this list. */
@@ -30,14 +30,14 @@ export interface EditionProfile {
 
 /**
  * What a build's `__AASC_EDITION__` means. Pure, so each edition is testable without a build.
- * Lite Plus is Lite plus REVIEW: `isLite` stays true there, so every Lite hide carries over and
- * only what Lite Plus adds needs an `IS_LITE_PLUS` check. Anything else reads as Full.
+ * Lite Plus is Lite in another shell: `isLite` stays true there, so every Lite hide carries over.
+ * Anything else reads as Full.
  */
 export function editionProfile(raw: unknown): EditionProfile {
   if (raw === 'liteplus') {
     return {
       edition: 'liteplus', isLite: true, isLitePlus: true,
-      displayName: 'AI Agent Session Center Lite Plus', navRoutes: ['/', '/history', '/review'],
+      displayName: 'AI Agent Session Center Lite Plus', navRoutes: ['/', '/history'],
     };
   }
   if (raw === 'lite') {
@@ -54,11 +54,10 @@ const RAW_EDITION: unknown = typeof __AASC_EDITION__ === 'string' ? __AASC_EDITI
 // Written out from the raw define (not read off the profile object) so each stays a constant
 // Rollup can fold: what a build never renders must drop out of its bundle.
 export const IS_LITE: boolean = RAW_EDITION === 'lite' || RAW_EDITION === 'liteplus';
-export const IS_LITE_PLUS: boolean = RAW_EDITION === 'liteplus';
 
 export const APP_DISPLAY_NAME = editionProfile(RAW_EDITION).displayName;
 
-/** The top tabs Lite shows (HISTORY is how a user reopens an old session); Lite Plus adds REVIEW. */
+/** The top tabs Lite shows (HISTORY is how a user reopens an old session). */
 export const LITE_NAV_ROUTES: ReadonlySet<string> = new Set(editionProfile(RAW_EDITION).navRoutes);
 
 /** The Settings tabs Lite shows. `account` is its Devices page: no sign-in, teams or sync (Dec 28 2026). */

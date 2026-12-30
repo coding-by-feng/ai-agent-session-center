@@ -1,4 +1,4 @@
-// AiPopupHistory.focus.test.tsx — a saved highlight clicked in PROJECT opens its record here on Lite, which has no REVIEW.
+// AiPopupHistory.focus.test.tsx — a saved highlight clicked in PROJECT opens its record here.
 // The record may have come from another session, whose popups this list wouldn't otherwise show.
 import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
@@ -105,5 +105,47 @@ describe('AiPopupHistory opening a saved highlight', () => {
 
     expect(await screen.findByTestId('response')).toBeInTheDocument();
     expect(scrolled).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('AiPopupHistory and archived popups', () => {
+  const archived = { ...record('old', 'put away'), archived: 1 as const };
+  beforeEach(() => {
+    log.list.mockReset();
+    log.find.mockReset();
+    useUiStore.setState({ focusedAiPopup: null });
+  });
+
+  it('keeps them out of the list until Show archived', async () => {
+    log.list.mockResolvedValue([record('mine', 'my selection'), archived]);
+    render(<AiPopupHistory sessionId="s1" />);
+    await screen.findByText(/my selection/);
+    expect(screen.queryByText(/put away/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show archived (1)' }));
+    expect(screen.getByText(/put away/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide archived' }));
+    expect(screen.queryByText(/put away/)).toBeNull();
+  });
+
+  it('still reaches them when every popup is archived', async () => {
+    log.list.mockResolvedValue([archived]);
+    render(<AiPopupHistory sessionId="s1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Show archived (1)' }));
+    expect(screen.getByText(/put away/)).toBeInTheDocument();
+  });
+
+  it('offers no switch when none are archived', async () => {
+    log.list.mockResolvedValue([record('mine', 'my selection')]);
+    render(<AiPopupHistory sessionId="s1" />);
+    await screen.findByText(/my selection/);
+    expect(screen.queryByRole('button', { name: /archived/ })).toBeNull();
+  });
+
+  it('opens an archived record a highlight asked for', async () => {
+    log.list.mockResolvedValue([archived]);
+    log.find.mockResolvedValue(archived);
+    useUiStore.getState().setFocusedAiPopup({ sessionId: 's1', uuid: 'old' });
+    render(<AiPopupHistory sessionId="s1" />);
+    expect(await screen.findByTestId('response')).toBeInTheDocument();
   });
 });

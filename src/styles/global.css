@@ -43,7 +43,7 @@
 
 /* Saved (favorited) AI-popup selections, highlighted back in the markdown viewer.
    Injected as <mark className="saved-selection"> by makeSavedSelectionsPlugin;
-   clicking opens the saved record in the REVIEW tab (Lite's AI POPUPS). */
+   clicking opens the saved record in the session's AI POPUPS tab. */
 .saved-selection {
   background: rgba(0, 229, 255, 0.18);
   color: inherit;

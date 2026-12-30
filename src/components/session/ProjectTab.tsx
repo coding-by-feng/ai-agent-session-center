@@ -22,10 +22,10 @@ import TexViewer from './TexViewer';
 import { useFileReadingPosition } from '@/hooks/useFileReadingPosition';
 import { readingKey, pdfReadingKey, readPositionValue, writePositionValue } from '@/lib/fileReadingPosition';
 const PdfViewer = lazy(() => import('./PdfViewer'));
-import { useNavigate } from 'react-router';
 import { useIsMobile } from '@/lib/platform';
 import { useUiStore } from '@/stores/uiStore';
-import { findByUuid, listFavoritedByFile } from '@/lib/translationLog';
+import { listFavoritedByFile } from '@/lib/translationLog';
+import { hasSessionPanel, openAiPopup } from '@/lib/openAiPopup';
 import { setProjectEditing } from '@/lib/projectEditGuard';
 import { makeSavedSelectionsPlugin, type SavedSelectionTerm } from '@/lib/rehypeSavedSelections';
 import { scrollIntoContainer } from '@/lib/scrollWithinContainer';
@@ -57,7 +57,6 @@ import Tooltip from '@/components/ui/Tooltip';
 import { tooltips } from '@/lib/tooltips';
 import SelectionPopup from '@/components/translate/SelectionPopup';
 import { useSelectionPopup } from '@/hooks/useSelectionPopup';
-import { IS_LITE } from '@/lib/edition';
 import { extractDomSelection } from '@/lib/selectionExtractors';
 import { useSettingsStore } from '@/stores/settingsStore';
 import styles from '@/styles/modules/ProjectTab.module.css';
@@ -2170,11 +2169,10 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
     return currentPath;
   }, [showingFile, showingEditor, currentPath, editingNewFile]);
 
-  const navigate = useNavigate();
   const isPhone = useIsMobile();
 
   // Favorited saved selections for the open markdown file — highlighted inline
-  // (click a highlight → open the saved record in the REVIEW tab; Lite's AI POPUPS).
+  // (click a highlight → open the saved record in the session's AI POPUPS tab).
   const [savedSelTerms, setSavedSelTerms] = useState<SavedSelectionTerm[]>([]);
   // Key on the extension, not the whole `file` object — the highlight set only
   // depends on which file is open, so editing its content must not re-query.
@@ -2191,27 +2189,13 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
     return () => { cancelled = true; };
   }, [activeTabPath, activeFileExt]);
 
-  // Lite has no REVIEW, so a highlight opens in this session's AI POPUPS tab. A phone or a window with no
-  // session has no such tab to switch to: there it stays plain text. The highlights are only read when a file
-  // opens, so one can outlive its record: say so rather than switch to a tab that doesn't show it.
+  // A highlight opens in this session's AI POPUPS tab. A phone, or a window with no session panel, has no such
+  // tab to switch to: there it stays plain text. The highlights are only read when a file opens, so one can
+  // outlive its record: openAiPopup says so rather than switch to a tab that doesn't show it.
   const openSavedSelection = useMemo(() => {
-    if (!IS_LITE) return (uuid: string) => navigate(`/review?uuid=${encodeURIComponent(uuid)}`);
-    if (isPhone || !originSessionId) return null;
-    return async (uuid: string) => {
-      try {
-        if (!(await findByUuid(uuid))) {
-          showToast('This saved lookup was deleted', 'info');
-          return;
-        }
-      } catch {
-        showToast('Could not read this saved lookup', 'error');
-        return;
-      }
-      setShowFullscreen(false);
-      useUiStore.getState().setFocusedAiPopup({ sessionId: originSessionId, uuid });
-      document.dispatchEvent(new CustomEvent('detailTabs:switchTab', { detail: { tabId: 'aiPopups' } }));
-    };
-  }, [navigate, isPhone, originSessionId]);
+    if (isPhone || !originSessionId || !hasSessionPanel()) return null;
+    return (uuid: string) => openAiPopup(originSessionId, uuid, () => setShowFullscreen(false));
+  }, [isPhone, originSessionId]);
 
   const mdRehypePlugins = useMemo(
     () => [rehypeHighlight, makeSavedSelectionsPlugin(savedSelTerms)],
@@ -2267,7 +2251,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
     h5: ({ children, ...props }: React.HTMLAttributes<HTMLHeadingElement>) => <h5 id={headingSlug(childrenToText(children))} {...props}>{children}</h5>,
     h6: ({ children, ...props }: React.HTMLAttributes<HTMLHeadingElement>) => <h6 id={headingSlug(childrenToText(children))} {...props}>{children}</h6>,
     // Saved-selection highlight marks injected by makeSavedSelectionsPlugin carry
-    // a data-saved-uuid; clicking opens the record in REVIEW. Other <mark>s pass through.
+    // a data-saved-uuid; clicking opens the record in AI POPUPS. Other <mark>s pass through.
     mark: ({ children, ...props }: React.HTMLAttributes<HTMLElement>) => {
       const uuid = (props as Record<string, unknown>)['data-saved-uuid'] as string | undefined;
       if (!uuid) return <mark {...props}>{children}</mark>;

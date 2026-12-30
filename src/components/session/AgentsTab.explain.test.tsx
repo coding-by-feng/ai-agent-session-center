@@ -1,5 +1,5 @@
 // ✦ Explain in the AGENTS tab (Dec 3 2026): an opened row, a subagent card and a subagent's header open a popup
-// that asks the server once per depth, shows the answer, and saves it for REVIEW.
+// that asks the server once per depth, shows the answer, and saves it for AI POPUPS.
 // fetch is stubbed per URL and the IndexedDB helpers are mocked: no request leaves the test, nothing is stored.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -8,11 +8,13 @@ import type { Session, SubagentRun } from '@/types';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useStepExplainStore } from '@/stores/stepExplainStore';
 import { findExplanation, saveExplanation } from '@/lib/translationLog';
+import { useUiStore } from '@/stores/uiStore';
 import AgentsTab from './AgentsTab';
 
 vi.mock('@/lib/translationLog', () => ({
   findExplanation: vi.fn(async () => undefined),
   saveExplanation: vi.fn(async () => 'saved-uuid'),
+  findByUuid: vi.fn(async (uuid: string) => ({ uuid })),
 }));
 
 const T0 = 1_791_000_000_000;
@@ -113,8 +115,35 @@ describe('✦ Explain on a log row', () => {
       originProjectName: 'textpier',
     }));
     expect(vi.mocked(saveExplanation).mock.calls[0][0].selection).toMatch(/· Simple\ncd \/repo && git stash/);
-    // Outside a router (a pop-out has no REVIEW page) it says where it went without a link.
-    expect(within(dialog).getByText('Saved to Review')).toBeTruthy();
+  });
+
+  it('the saved answer opens in the session\'s AI POPUPS tab', async () => {
+    const switched = vi.fn();
+    const onSwitch = (e: Event) => switched((e as CustomEvent<{ tabId: string }>).detail.tabId);
+    document.addEventListener('detailTabs:switchTab', onSwitch);
+    try {
+      const user = await openBashRow();
+      await user.click(screen.getByRole('button', { name: 'Explain' }));
+      await user.click(await screen.findByRole('button', { name: 'Open in AI popups' }));
+      await waitFor(() => expect(switched).toHaveBeenCalledWith('aiPopups'));
+      expect(useUiStore.getState().focusedAiPopup).toMatchObject({ uuid: 'saved-uuid' });
+      expect(screen.queryByTestId('explain-popover')).toBeNull();
+    } finally {
+      document.removeEventListener('detailTabs:switchTab', onSwitch);
+      useUiStore.setState({ focusedAiPopup: null });
+    }
+  });
+
+  it('a pop-out window has no such tab: it only says where the answer went', async () => {
+    window.history.replaceState(null, '', '/?popout=session');
+    try {
+      const user = await openBashRow();
+      await user.click(screen.getByRole('button', { name: 'Explain' }));
+      expect(await screen.findByText('Saved to AI popups')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Open in AI popups' })).toBeNull();
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
   });
 
   it('Detailed is asked once on its first show; going back to Simple asks nothing', async () => {

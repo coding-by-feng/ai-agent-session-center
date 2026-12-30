@@ -4,17 +4,16 @@
  *   ┌ ✦ Explain  Bash · fork · 19:42:35 ─────────────────── ✕ ┐
  *   │ [Simple]  Detailed                                       │
  *   │ What the step does and why, in plain words (scrolls)    │
- *   │ Open in Review                        Ask again   Copy   │
+ *   │ Open in AI popups                     Ask again   Copy   │
  *   └──────────────────────────────────────────────────────────┘
  *
  * Portaled to <body> at the button that opened it, flipped and pulled inside the window (placeMenu). Esc, ✕ or
  * a click outside closes it; focus goes back to that button. Each depth is asked once, on first show: the
- * answers, and their saving to REVIEW, live in stepExplainStore, so closing this early loses nothing.
+ * answers, and their saving to AI POPUPS, live in stepExplainStore, so closing this early loses nothing.
  * Lazy-loaded by AgentsTab (it brings react-markdown).
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type AnchorHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
-import { useInRouterContext, useNavigate } from 'react-router';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import Button from '@/components/ui/Button';
@@ -22,7 +21,8 @@ import IconButton from '@/components/ui/IconButton';
 import Tabs from '@/components/ui/Tabs';
 import { placeMenu } from '@/lib/menuPlacement';
 import { EXPLAIN_DEPTHS, EXPLAIN_DEPTH_LABEL, explainKey, type ExplainDepth, type ExplainSubject } from '@/lib/stepExplain';
-import { resolveWindowRole } from '@/lib/windowRole';
+import { hasSessionPanel, openAiPopup } from '@/lib/openAiPopup';
+import { useIsMobile } from '@/lib/platform';
 import { useStepExplainStore, type ExplainAnswer } from '@/stores/stepExplainStore';
 import CopyTextButton from './CopyTextButton';
 import styles from '@/styles/modules/ExplainPopover.module.css';
@@ -66,20 +66,16 @@ function AnswerBody({ answer, onRetry }: { answer: ExplainAnswer | undefined; on
   );
 }
 
-/** Opens the saved entry on the REVIEW page. Only in the dashboard window: a pop-out has no REVIEW page. */
-function ReviewLink({ uuid, onClose }: { uuid: string; onClose: () => void }) {
-  const navigate = useNavigate();
+/** Opens the saved answer in the session's AI POPUPS tab. */
+function SavedLink({ sessionId, uuid, onClose }: { sessionId: string; uuid: string; onClose: () => void }) {
   return (
     <button
       type="button"
-      className={styles.reviewLink}
-      title="Every explanation is saved on the REVIEW page"
-      onClick={() => {
-        onClose();
-        void navigate(`/review?uuid=${encodeURIComponent(uuid)}`);
-      }}
+      className={styles.savedLink}
+      title="Every explanation is saved in this session's AI POPUPS tab"
+      onClick={() => void openAiPopup(sessionId, uuid, onClose)}
     >
-      Open in Review
+      Open in AI popups
     </button>
   );
 }
@@ -90,8 +86,9 @@ export default function ExplainPopover({ subject, anchor, onClose }: ExplainPopo
   const answer = useStepExplainStore((s) => s.answers.get(explainKey(subject.sessionId, subject.target, depth)));
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  const routed = useInRouterContext();
-  const [inDashboard] = useState(() => resolveWindowRole().role === 'dashboard');
+  // A phone and a pop-out have no AI POPUPS tab beside this one: there it only says where the answer went.
+  const isPhone = useIsMobile();
+  const [panel] = useState(hasSessionPanel);
 
   // A depth is asked the first time it shows; a kept or saved answer costs nothing.
   useEffect(() => {
@@ -207,10 +204,10 @@ export default function ExplainPopover({ subject, anchor, onClose }: ExplainPopo
               {done.againError}
             </p>
           )}
-          {done.logUuid && routed && inDashboard ? (
-            <ReviewLink uuid={done.logUuid} onClose={onClose} />
+          {done.logUuid && panel && !isPhone ? (
+            <SavedLink sessionId={subject.sessionId} uuid={done.logUuid} onClose={onClose} />
           ) : (
-            <span className={styles.saved}>{done.logUuid ? 'Saved to Review' : 'Not saved: this browser has no storage'}</span>
+            <span className={styles.saved}>{done.logUuid ? 'Saved to AI popups' : 'Not saved: this browser has no storage'}</span>
           )}
           <Button size="sm" onClick={again} disabled={done.refreshing}>
             {done.refreshing ? 'Asking…' : 'Ask again'}

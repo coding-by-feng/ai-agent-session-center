@@ -3,7 +3,7 @@
  * subagent, depth). It owns each request, not the popup: closing the popup mid-answer still saves the answer
  * when it comes, and opening it again shows it.
  *
- * An answer already saved for the same key (REVIEW, mode 'explain-step') is shown instead of asking again;
+ * An answer already saved for the same key (AI POPUPS, mode 'explain-step') is shown instead of asking again;
  * only Ask again pays for a fresh one. Every fresh answer is saved.
  */
 import { create } from 'zustand';

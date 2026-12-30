@@ -1,5 +1,5 @@
 /**
- * PopupResponse — shared display for a captured AI-popup / REVIEW response.
+ * PopupResponse — shared display for a captured AI-popup response.
  *
  * The raw capture is a best-effort snapshot of a Claude Code TUI screen, so it
  * can carry shell command-echo, heredoc prompts and CLI banner chrome around
@@ -8,8 +8,7 @@
  * lists and tables — instead of raw monospace text. A raw ⇆ formatted toggle
  * always exposes the exact capture, and copy grabs whatever is on screen.
  *
- * Used by AiPopupHistory (AI POPUPS tab) and ReviewView (REVIEW history) so the
- * cleaning + rendering logic lives in one place.
+ * Used by AiPopupHistory (the AI POPUPS tab).
  */
 import { useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -20,7 +19,7 @@ import styles from '@/styles/modules/PopupResponse.module.css';
 interface PopupResponseProps {
   /** Raw captured response as stored in IndexedDB. */
   response: string;
-  /** Section label (AI POPUPS uses "Response", REVIEW uses "Conversation"). */
+  /** Section label. */
   label?: string;
   /** Message shown when nothing was captured. */
   emptyHint?: string;

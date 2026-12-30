@@ -286,8 +286,8 @@ export interface DbTranslationLog {
   /** 1 = user-favorited (★), 0 = not. Favorited selections are highlighted
    *  back in their source markdown file. */
   favorite: 0 | 1;
-  /** Optional user-chosen short label for the record (shown in the REVIEW
-   *  header and the md-highlight tooltip). */
+  /** Optional user-chosen short label for the record (shown on its
+   *  row and the md-highlight tooltip). */
   alias: string;
   /** Path of the markdown file the selection came from (file viewer). Recorded
    *  for every selection regardless of whether it was attached to the prompt,
@@ -353,7 +353,7 @@ export class DashboardDb extends Dexie {
         'id',
     });
 
-    // v3 — adds translationLogs for the REVIEW tab (saved explanations / translations).
+    // v3 — adds translationLogs (saved explanations / translations).
     this.version(3).stores({
       sessions:
         'id, status, projectPath, startedAt, lastActivityAt, archived',
@@ -452,7 +452,7 @@ export class DashboardDb extends Dexie {
         '++id, uuid, mode, createdAt, originSessionId, archived, floatTerminalId',
     });
 
-    // v6 — REVIEW favorites + aliases + md highlighting. Adds favorite (★),
+    // v6 — AI popup favorites + aliases + md highlighting. Adds favorite (★),
     // alias, and sourceFilePath to translationLogs (indexed on favorite +
     // sourceFilePath); existing rows back-filled with defaults.
     this.version(6).stores({

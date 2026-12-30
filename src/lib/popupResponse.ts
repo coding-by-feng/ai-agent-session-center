@@ -1,5 +1,5 @@
 /**
- * Presentation-time cleanup for AI-popup / REVIEW responses.
+ * Presentation-time cleanup for AI-popup responses.
  *
  * The stored `response` is a best-effort snapshot of a Claude Code TUI screen
  * (ANSI + box/Braille chrome already stripped by `cleanCapturedOutput` at
