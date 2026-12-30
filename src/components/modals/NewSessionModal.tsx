@@ -29,6 +29,7 @@ import type {
   CreateTerminalRequest,
   ListCodexModelsResponse,
 } from '@/types/api';
+import { hostedParent } from '@/lib/hosted';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import { ALL_LAUNCHERS } from '@/components/layout/cliLaunchers';
@@ -146,13 +147,18 @@ export default function NewSessionModal() {
   const [phoneApp] = useState(() => isNativeMobileApp());
   // Claude, Codex, and each extra agent enabled in Settings → Hooks: what a phone may start.
   const launchers = useLaunchers();
-  const [workingDir, setWorkingDir] = useState(() => (
-    phoneApp && (!saved.workingDir || saved.workingDir === '~') ? '' : saved.workingDir || '~'
-  ));
+  // Set only by the order installer after verifying the root workspace.
+  const managedRoot = !phoneApp && Boolean(hostedParent()) &&
+    Boolean(document.querySelector('meta[name="xclaude-project"][content="/root/xclaude"]'));
+  const [workingDir, setWorkingDir] = useState(() => {
+    if (saved.workingDir && saved.workingDir !== '~') return saved.workingDir;
+    if (phoneApp) return '';
+    return managedRoot ? '/root/xclaude' : '~';
+  });
   const [command, setCommand] = useState(() => (
     phoneApp || IS_LITE_CLIENT
       ? (ALL_LAUNCHERS.some((c) => c.command === saved.command) ? saved.command! : 'claude')
-      : saved.command || ''
+      : saved.command || (managedRoot ? 'claude' : '')
   ));
   const [apiKey, setApiKey] = useState('');
   const [sessionTitle, setSessionTitle] = useState('');

@@ -61,6 +61,37 @@ describe('NewSessionModal Codex model picker', () => {
     vi.restoreAllMocks();
   });
 
+  it('submits the managed working folder and preserves a user-selected project', async () => {
+    const parent = document.createElement('meta');
+    parent.name = 'aasc-hosted-parent';
+    parent.content = 'https://xclaude.dev';
+    const project = document.createElement('meta');
+    project.name = 'xclaude-project';
+    project.content = '/root/xclaude';
+    document.head.append(parent, project);
+    const sent: Array<{ workingDir: string }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+      if (url === "/api/codex/models") return { ok: true, json: async () => catalog } as Response;
+      if (url === '/api/terminals' && options?.method === 'POST')
+        sent.push(JSON.parse(String(options.body)));
+      return { ok: true, json: async () => ({ ok: true, terminalId: 'managed' }) } as Response;
+    }));
+    try {
+      useUiStore.setState({ activeModal: 'new-session' });
+      const view = render(<NewSessionModal />);
+      expect(screen.getByDisplayValue('/root/xclaude')).toBeInTheDocument();
+      fireEvent.click(screen.getByText('CREATE'));
+      await waitFor(() => expect(sent[0]?.workingDir).toBe('/root/xclaude'));
+      view.unmount();
+      openCodexModal();
+      render(<NewSessionModal />);
+      expect(screen.getByDisplayValue('/tmp/project')).toBeInTheDocument();
+    } finally {
+      parent.remove();
+      project.remove();
+    }
+  });
+
   it('loads official models and submits the selected Codex model without Claude effort', async () => {
     const fetchMock = vi.fn((url: string, options?: RequestInit) => {
       if (url === '/api/codex/models') {
