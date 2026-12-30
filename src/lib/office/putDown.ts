@@ -4,7 +4,7 @@
  */
 import { showToast } from '@/components/ui/ToastContainer';
 import { freeRoomName, plainRoomName, type RoomPurpose } from '@/lib/roomPurpose';
-import { requestRoomChange } from '@/lib/roomSync';
+import { ROOM_RESYNC_MS, requestRoomChange } from '@/lib/roomSync';
 import type { useT } from '@/stores/languageStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { useSessionStore } from '@/stores/sessionStore';
@@ -36,6 +36,18 @@ function stillNew(roomId: string, sessionId: string): boolean {
   return room !== undefined && room.sessionIds.every((id) => id === sessionId) && rooms.every((r) => r.parentId !== roomId);
 }
 
+/** The room just made for the session. On a device that asked the Mac for it, the new list follows the answer a moment later. */
+function madeRoom(id: string, before: ReadonlySet<string>, wait: boolean): Promise<string | null> {
+  const look = () => { const now = homeOf(id); return now !== null && !before.has(now) ? now : null; };
+  const there = look();
+  if (there || !wait) return Promise.resolve(there);
+  return new Promise((resolve) => {
+    const done = (roomId: string | null) => { clearTimeout(timer); stop(); resolve(roomId); };
+    const timer = setTimeout(() => done(null), ROOM_RESYNC_MS);
+    const stop = useRoomStore.subscribe(() => { const roomId = look(); if (roomId) done(roomId); });
+  });
+}
+
 /** `working`: it stays at its desk in Working until its turn is over. */
 export async function putDown(sessionId: string, drop: Drop, opts: { isWriter: boolean; working: boolean; t: Words }): Promise<void> {
   if (drop.type !== 'room' && drop.type !== 'new') return;
@@ -51,10 +63,11 @@ export async function putDown(sessionId: string, drop: Drop, opts: { isWriter: b
 
   const undo = async (): Promise<void> => {
     const id = idNow(sessionId, terminalId);
-    const now = homeOf(id);
-    const made = drop.type === 'new' && now !== null && !before.has(now) && stillNew(now, id) ? now : null;
-    // The room it came from can be gone by now: then it is in no room.
-    const back = useRoomStore.getState().rooms.some((r) => r.id === from) ? from : null;
+    const now = drop.type === 'new' ? await madeRoom(id, before, !isWriter) : null;
+    const made = now !== null && stillNew(now, id) ? now : null;
+    // The room it came from can be gone by now: then it is in no room. Another device can't tell: a room left with only
+    // sessions it doesn't see is missing from its list too, so there the Mac answers.
+    const back = !isWriter || useRoomStore.getState().rooms.some((r) => r.id === from) ? from : null;
     if (!(await ask({ type: 'move', sessionId: id, roomId: back }))) return;
     if (made) await ask({ type: 'delete', roomId: made, onlyIfEmpty: true });
   };

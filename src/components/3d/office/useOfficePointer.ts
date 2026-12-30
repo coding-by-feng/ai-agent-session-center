@@ -4,7 +4,7 @@
  * picks a robot or a room.
  */
 import { useEffect, type RefObject } from 'react';
-import { grab } from '@/lib/office/carry';
+import { carryOn, grab } from '@/lib/office/carry';
 import { groundAt, panBy, pickRobot, zoomAt } from '@/lib/office/view';
 import type { OfficeLayout } from '@/lib/office/layout';
 import { aim, letGo, type OfficeStage } from './stage';
@@ -32,6 +32,7 @@ export function useOfficePointer(ref: RefObject<HTMLElement | null>, stage: Offi
     let travelled = 0;
     /** The robot the first finger or button went down on, until the press turns into something else. */
     let pressed: string | null = null;
+    let pressedAt = { x: 0, y: 0 };
     /** That pointer has a robot, or had one that was put back meanwhile: either way it no longer moves the map. */
     let holding = false;
     let hold: ReturnType<typeof setTimeout> | undefined;
@@ -63,7 +64,7 @@ export function useOfficePointer(ref: RefObject<HTMLElement | null>, stage: Offi
       const how = latest.current.onLift(spot.id);
       if (how === 'map') return;
       holding = true;
-      if (how === 'carry') stage.carried = grab(spot, stage.view, stage.size, p.x, p.y);
+      if (how === 'carry') stage.carried = carryOn(grab(spot, stage.view, stage.size, pressedAt.x, pressedAt.y), p.x, p.y);
       if (!el.hasPointerCapture(pointerId)) el.setPointerCapture(pointerId);
       el.dataset.over = how;
       latest.current.onHover({ sessionId: null, roomId: null });
@@ -73,6 +74,8 @@ export function useOfficePointer(ref: RefObject<HTMLElement | null>, stage: Offi
       pressed = null;
       if (!holding) return;
       holding = false;
+      // Whatever the fingers still down do now, it is no click.
+      travelled = Infinity;
       latest.current.onRelease(dropped);
       letGo(stage);
       el.dataset.over = '';
@@ -85,6 +88,7 @@ export function useOfficePointer(ref: RefObject<HTMLElement | null>, stage: Offi
       pointers.set(e.pointerId, at(e));
       if (pointers.size > 1) return;
       const p = at(e);
+      pressedAt = p;
       pressed = pickRobot(stage.spots.values(), stage.view, stage.size, p.x, p.y);
       if (pressed && e.pointerType !== 'mouse') hold = setTimeout(() => lift(e.pointerId), HOLD_MS);
     };
@@ -100,7 +104,7 @@ export function useOfficePointer(ref: RefObject<HTMLElement | null>, stage: Offi
       const before = pointers.size === 2 ? spread() : null;
       pointers.set(e.pointerId, p);
       travelled += Math.hypot(p.x - from.x, p.y - from.y);
-      if (stage.carried && holding) stage.carried = { ...stage.carried, x: p.x, y: p.y };
+      if (stage.carried && holding) stage.carried = carryOn(stage.carried, p.x, p.y);
       if (holding) return;
       if (travelled < DRAG_PX) return;
       clearTimeout(hold);
@@ -123,8 +127,9 @@ export function useOfficePointer(ref: RefObject<HTMLElement | null>, stage: Offi
       const held = holding;
       release(e.type === 'pointerup');
       const hover = under(at(e));
-      if (pointers.size === 0) show(e.pointerType === 'mouse' ? hover : { sessionId: null, roomId: null });
-      if (held || e.type !== 'pointerup' || travelled >= DRAG_PX) return;
+      // One just put down is on its way to its desk: its card waits for the next move.
+      if (pointers.size === 0) show(e.pointerType === 'mouse' && !held ? hover : { sessionId: null, roomId: null });
+      if (e.type !== 'pointerup' || travelled >= DRAG_PX) return;
       if (hover.sessionId) latest.current.onRobot(hover.sessionId);
       else if (hover.roomId) latest.current.onRoom(hover.roomId);
     };

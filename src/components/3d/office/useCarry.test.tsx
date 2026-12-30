@@ -25,7 +25,7 @@ let under: Element | null;
 const over = (id: string) => {
   const desk = crew(everyone).layout.desks.find((d) => d.id === id)!;
   const p = project(stage.view, stage.size, [desk.x, 0, desk.z]);
-  stage.carried = { ...grab({ id: 's1', x: desk.x, y: 0, z: desk.z, grow: 1 }, stage.view, stage.size, p.x, p.y) };
+  stage.carried = { ...grab({ id: 's1', x: desk.x, y: 0, z: desk.z, grow: 1 }, stage.view, stage.size, p.x, p.y), moved: true };
   act(() => stage.listeners.forEach((f) => f()));
 };
 const setup = (off = false) => renderHook(({ people }) => useCarry({ current: el }, stage, crew(people), off), { initialProps: { people: everyone } });
@@ -66,6 +66,17 @@ describe('useCarry', () => {
     over('s2');
     expect(result.current.held?.text).toBe('Let go to put it back');
     pad.remove();
+  });
+
+  it('puts it back when it is let go where it was taken, whatever the shifted view brought under it', () => {
+    const { result } = setup();
+    act(() => { result.current.onLift('s1'); });
+    over('s2');
+    stage.carried = { ...stage.carried!, moved: false };
+    act(() => stage.listeners.forEach((f) => f()));
+    expect(result.current.held?.text).toBe('Let go to put it back');
+    act(() => result.current.onRelease(true));
+    expect(put.putDown).toHaveBeenCalledWith('s1', { type: 'back' }, expect.anything());
   });
 
   it('goes back on Escape, and letting go after it changes nothing', () => {

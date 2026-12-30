@@ -55,6 +55,8 @@ describe('officeLayout', () => {
     expect(nook.d).toBeGreaterThan(1.6);
     expect(inside(lab, nook.x - NOOK_W / 2, nook.z - nook.d / 2) && inside(lab, nook.x + NOOK_W / 2, nook.z + nook.d / 2 + 0.5)).toBe(true);
     for (const d of o.desks.filter((x) => x.roomId === 'lab')) expect(d.x - 0.71).toBeGreaterThan(nook.x + NOOK_W / 2 - 0.01);
+    // It ends before the sub-room, whose name stands at the left wall.
+    expect(nook.z + nook.d / 2).toBeLessThanOrEqual(o.dividers.find((x) => x.roomId === 'lab')!.z);
     const small = o.nooks.find((n) => n.roomId === 'spare')!;
     expect(small.small && inside(of(o, 'spare'), small.x, small.z)).toBe(true);
     expect(o.nooks).toHaveLength(2);

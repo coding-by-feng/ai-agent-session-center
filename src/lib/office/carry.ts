@@ -7,13 +7,19 @@ import { CENTRAL_ID, WORKING_ID, type Box, type FreeDesk, type OfficeLayout } fr
 import { NO_ROOM_ID } from './people';
 import { groundAt, project, type OfficeViewState, type RobotSpot, type Size } from './view';
 
-/** A robot in the hand: the pointer, in the scene's own pixels, and how far from it the robot's place on the floor lies, in world units, so it neither jumps when it is taken nor slips away while the view zooms. */
-export interface Carried { id: string; x: number; y: number; gripX: number; gripY: number }
+/** A robot in the hand: the pointer, in the scene's own pixels, and how far from it the robot's place on the floor lies, in world units, so it neither jumps when it is taken nor slips away while the view zooms. `from`: where it was taken. `moved`: it has been carried a way from there; until then letting go puts it back, because the view shifts to make room for the pads and another room can come to lie under a hand that never moved. */
+export interface Carried { id: string; x: number; y: number; gripX: number; gripY: number; from: { x: number; y: number }; moved: boolean }
+
+/** Further than a hand trembles, in pixels. */
+const MOVED_PX = 16;
 
 export function grab(spot: RobotSpot, view: OfficeViewState, size: Size, x: number, y: number): Carried {
   const feet = project(view, size, [spot.x, 0, spot.z]);
-  return { id: spot.id, x, y, gripX: (feet.x - x) / view.zoom, gripY: (feet.y - y) / view.zoom };
+  return { id: spot.id, x, y, gripX: (feet.x - x) / view.zoom, gripY: (feet.y - y) / view.zoom, from: { x, y }, moved: false };
 }
+
+export const carryOn = (carried: Carried, x: number, y: number): Carried =>
+  ({ ...carried, x, y, moved: carried.moved || Math.hypot(x - carried.from.x, y - carried.from.y) >= MOVED_PX });
 
 /** The point of the floor under the carried robot. */
 export const carriedTo = ({ x, y, gripX, gripY }: Carried, view: OfficeViewState, size: Size): { x: number; z: number } =>

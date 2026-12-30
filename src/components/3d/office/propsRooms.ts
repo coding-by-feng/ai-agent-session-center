@@ -117,10 +117,12 @@ const PIECES: Readonly<Record<RoomPurpose, readonly Piece[]>> = {
 
 const SMALL = 0.55;
 const FLOOR = 0.03;
+/** Room for two pieces one behind the other. */
+const TWO_DEEP = 1.9;
 
 export function furnishNook(b: Builder, nook: Nook, palette: Palette, dark: boolean): void {
-  const pieces = PIECES[nook.purpose];
-  const at = (i: number): V3 => [nook.x, FLOOR, nook.z + (pieces.length === 1 || nook.small ? 0 : (i - 0.5) * nook.d * 0.5)];
+  const pieces = PIECES[nook.purpose].slice(0, nook.small || nook.d < TWO_DEEP ? 1 : 2);
+  const at = (i: number): V3 => [nook.x, FLOOR, nook.z + (pieces.length === 1 ? 0 : (i - 0.5) * nook.d * 0.5)];
   // In a small one the back wall is the nearest: turned to face the front.
   if (nook.small) b.at(at(0), { s: SMALL, r: [0, -Math.PI / 2, 0] }, () => pieces[0](b, palette, dark));
   else pieces.forEach((piece, i) => b.at(at(i), {}, () => piece(b, palette, dark)));

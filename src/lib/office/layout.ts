@@ -107,7 +107,8 @@ function furnish(room: RoomInput, box: Box): { desks: DeskSpot[]; dividers: Divi
     if (group.ids.length < rows * cols) free.push(seat(group.ids.length));
     top += rows * DESK_D;
   });
-  const [back, front] = [box.z - box.d / 2 + PAD / 2, box.z + box.d / 2 - NAME_STRIP];
+  // As far as the first sub-room, whose name stands on the floor there.
+  const [back, front] = [box.z - box.d / 2 + PAD / 2, dividers[0] ? dividers[0].z - 0.12 : box.z + box.d / 2 - NAME_STRIP];
   const nooks = room.purpose ? [{ roomId: room.id, purpose: room.purpose, x: box.x - box.w / 2 + PAD / 2 + NOOK_W / 2, z: (back + front) / 2, d: front - back, small: false }] : [];
   return { desks, dividers, nooks, free };
 }

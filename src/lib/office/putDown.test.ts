@@ -2,13 +2,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { en } from '@/lib/i18n/en';
 import { useRoomStore } from '@/stores/roomStore';
 import { useSessionStore } from '@/stores/sessionStore';
-import type { Room, Session } from '@/types';
+import type { Room, RoomOp, Session } from '@/types';
 import { clearLocalStorage } from '../../__tests__/setup';
 import type { Place } from './carry';
 import { homeOf, putDown } from './putDown';
 
 const toast = vi.hoisted(() => ({ showToast: vi.fn() }));
 vi.mock('@/components/ui/ToastContainer', () => toast);
+const sent = vi.hoisted(() => ({ sendRoomOp: vi.fn() }));
+vi.mock('@/lib/roomSync', async (original) => {
+  const real = await original<typeof import('@/lib/roomSync')>();
+  const { applyRoomOp } = await import('@/lib/roomOps');
+  return { ...real, requestRoomChange: async (op: RoomOp, isWriter: boolean) => { if (isWriter) applyRoomOp(op); else sent.sendRoomOp(op); return { ok: true }; } };
+});
 
 const t = ((key: keyof typeof en, vars: Record<string, string> = {}) => Object.entries(vars).reduce((s, [k, v]) => s.replace(`{${k}}`, v), en[key] as string)) as never;
 const room = (id: string, sessionIds: string[]): Room => ({ id, name: id.toUpperCase(), sessionIds, collapsed: false, createdAt: 1, roomIndex: 0 });
@@ -72,6 +78,27 @@ describe('putting a robot down', () => {
     useRoomStore.getState().deleteRoom('a');
     await undo();
     expect(homeOf('s1')).toBeNull();
+  });
+
+  describe('on another device, which asks the Mac', () => {
+    const ops = () => sent.sendRoomOp.mock.calls.map(([op]) => op);
+    const ask = (drop: Parameters<typeof putDown>[1]) => putDown('s1', drop, { isWriter: false, working: false, t });
+
+    it('sends it back to a room it no longer sees: the Mac knows whether that is there', async () => {
+      await ask({ type: 'room', place: place('b') });
+      useRoomStore.setState({ rooms: [room('b', ['s1'])] });
+      await undo();
+      expect(ops()).toEqual([{ type: 'move', sessionId: 's1', roomId: 'b' }, { type: 'move', sessionId: 's1', roomId: 'a' }]);
+    });
+
+    it('waits for the new room to show up, so Undo can take it away too', async () => {
+      await ask({ type: 'new', purpose: 'testing' });
+      await undo();
+      expect(ops()).toHaveLength(1);
+      useRoomStore.setState({ rooms: [room('a', ['s2']), room('b', []), room('new', ['s1'])] });
+      await vi.waitFor(() => expect(ops()).toHaveLength(3));
+      expect(ops().slice(1)).toEqual([{ type: 'move', sessionId: 's1', roomId: 'a' }, { type: 'delete', roomId: 'new', onlyIfEmpty: true }]);
+    });
   });
 
   it('changes nothing when it is put back', async () => {

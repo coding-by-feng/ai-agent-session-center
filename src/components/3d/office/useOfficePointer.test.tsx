@@ -56,13 +56,16 @@ describe('useOfficePointer on a robot', () => {
     fireEvent.pointerMove(el, press(40));
     expect(on.onLift).toHaveBeenCalledWith('s1');
     fireEvent.pointerMove(el, press(90));
-    expect(stage.carried).toMatchObject({ id: 's1', x: press(90).clientX });
+    // Taken where it was pressed, however far the first move went.
+    expect(stage.carried).toMatchObject({ id: 's1', x: press(90).clientX, from: { x: press().clientX }, moved: true });
+    on.onHover.mockClear();
     expect(stage.view.x).toBe(0);
     on.onRelease.mockImplementationOnce(() => expect(stage.carried).not.toBeNull());
     fireEvent.pointerUp(el, press(90, { buttons: 0 }));
     expect(on.onRelease.mock.calls).toEqual([[true]]);
     expect(stage.carried).toBeNull();
     expect(on.onRobot).not.toHaveBeenCalled();
+    expect(on.onHover).toHaveBeenLastCalledWith({ sessionId: null, roomId: null });
   });
 
   it('still opens it on a click', () => {
@@ -95,6 +98,7 @@ describe('useOfficePointer on a robot', () => {
     fireEvent.pointerDown(el, touch());
     vi.advanceTimersByTime(HOLD_MS + 10);
     expect(stage.carried?.id).toBe('s1');
+    expect(stage.carried?.moved).toBe(false);
     // Held and let go without moving: put down where it was, not opened.
     fireEvent.pointerUp(el, touch(0, { buttons: 0 }));
     expect(on.onRelease).toHaveBeenCalledWith(true);
@@ -106,7 +110,9 @@ describe('useOfficePointer on a robot', () => {
     vi.advanceTimersByTime(HOLD_MS + 10);
     fireEvent.pointerDown(el, touch(80, { pointerId: 2 }));
     expect(on.onRelease).toHaveBeenLastCalledWith(false);
-    for (const id of [1, 2]) fireEvent.pointerCancel(el, touch(0, { pointerId: id, buttons: 0 }));
+    // Both fingers lifted: no click on the robot.
+    for (const id of [2, 1]) fireEvent.pointerUp(el, touch(0, { pointerId: id, buttons: 0 }));
+    expect(on.onRobot).not.toHaveBeenCalled();
     for (const end of [() => fireEvent.pointerCancel(el, press(40)), () => fireEvent.pointerMove(el, press(40, { buttons: 0 }))]) {
       on.onRelease.mockClear();
       fireEvent.pointerDown(el, press());

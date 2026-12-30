@@ -44,6 +44,7 @@ export function useCarry(surface: RefObject<HTMLElement | null>, stage: OfficeSt
     const { carried } = stage;
     const now = crewRef.current;
     if (!carried || !now || !surface.current) return null;
+    if (!carried.moved) return { type: 'back' };
     const { pad, onFloor } = whatIsAt(surface.current, carried.x, carried.y);
     return dropFor(now.layout, homeOf(carried.id), carriedTo(carried, stage.view, stage.size), pad, onFloor);
   }, [stage, surface]);
