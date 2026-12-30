@@ -7,6 +7,9 @@ const base = 'https://xclaude.dev/api/desktop/';
 const authorization =
   'https://xclaude.dev/account?view=desktop&redirect_url=%2Faccount%3Fview%3Ddesktop';
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+/** How long XClaude must go on refusing before it is believed: it answers a fault of its own the same way. */
+const refusedForMs = 2 * 60_000;
+const revokeThere = 'Signed out locally. Revoke the device in your XClaude account.';
 type Device = { id: string; key: string; code?: string; expiresAt?: number };
 interface Options {
   file: string;
@@ -43,8 +46,8 @@ export function xclaudeDesktop(o: Options) {
   let busy = false;
   // XClaude's clock minus this computer's, once a refusal showed they differ.
   let ahead = 0;
-  // XClaude refused this key twice in a row. The key stays on disk: only a new sign-in replaces it.
-  let refused = false;
+  // When XClaude began refusing this key, or null. The key stays on disk: only a new sign-in replaces it.
+  let refusedAt: number | null = null;
   const fail = (error: string): RemoteResult<XClaudeView> => ({ ok: false, error });
   const ok = (data: XClaudeView): RemoteResult<XClaudeView> => ({ ok: true, data });
   function save(d: Device) {
@@ -63,7 +66,44 @@ export function xclaudeDesktop(o: Options) {
   async function clear() {
     await closeAll();
     rmSync(o.file, { force: true });
-    refused = false;
+    refusedAt = null;
+  }
+  /** The saved sign-in; 'unreadable' when it is damaged or this computer's keychain no longer opens it. */
+  function load(): Device | null | 'unreadable' {
+    if (!existsSync(o.file)) return null;
+    try {
+      const d = JSON.parse(o.decrypt(readFileSync(o.file)));
+      return typeof d?.id === 'string' && typeof d.key === 'string' ? d : 'unreadable';
+    } catch {
+      return 'unreadable';
+    }
+  }
+  /** Start over with a new key, shown to XClaude under a code the person types there. */
+  async function start() {
+    const keys = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const r = await post('start', {
+      publicKey: keys.publicKey.export({ format: 'jwk' }),
+      name: o.label.slice(0, 64),
+    });
+    if (!r.ok) return fail('Unable to start XClaude sign-in.');
+    const data = await r.json();
+    if (
+      !uuid.test(data.deviceId) ||
+      !/^[A-Z2-9]{8}$/.test(data.code) ||
+      data.verificationUri !== authorization ||
+      !Number.isSafeInteger(data.expiresAt)
+    )
+      return fail('Invalid device authorization.');
+    save({
+      id: data.deviceId,
+      key: keys.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
+      code: data.code,
+      expiresAt: data.expiresAt,
+    });
+    refusedAt = null;
+    await closeAll();
+    await o.launch(authorization);
+    return ok({ state: 'pending', code: data.code });
   }
   async function post(path: string, payload: unknown) {
     return o.fetch(base + path, {
@@ -77,8 +117,8 @@ export function xclaudeDesktop(o: Options) {
   }
   /**
    * A signed request. XClaude answers a key it no longer accepts, a clock more than a few seconds out and a fault of
-   * its own all alike (403 desktop_unauthorized), so a refusal is tried once more by XClaude's own clock before it is
-   * believed. A 403 from anything else, such as a filter in front of the site, is no refusal.
+   * its own all alike (403 desktop_unauthorized), so a refusal is tried once more by XClaude's own clock before it
+   * counts. A 403 from anything else, such as a filter in front of the site, is no refusal.
    */
   async function signed(d: Device, path: string, order?: string) {
     const ask = async () => {
@@ -89,7 +129,9 @@ export function xclaudeDesktop(o: Options) {
     const first = await ask();
     if (!first.denied) return first;
     const theirs = Date.parse(first.r.headers.get('date') ?? '');
-    if (Number.isFinite(theirs)) ahead = theirs - Date.now();
+    // The header has whole seconds, so a difference under two is no difference.
+    if (Number.isFinite(theirs))
+      ahead = Math.abs(theirs - Date.now()) < 2000 ? 0 : theirs - Date.now();
     return ask();
   }
   return async function handle(
@@ -102,10 +144,18 @@ export function xclaudeDesktop(o: Options) {
       if (!['status', 'login', 'connect', 'logout'].includes(String(action)))
         return fail('Unknown action.');
       if (!o.available()) return fail('Secure system storage is required for XClaude.');
-      const saved: Device | null = existsSync(o.file)
-        ? JSON.parse(o.decrypt(readFileSync(o.file)))
-        : null;
-      const device = action === 'login' && refused ? null : saved;
+      const device = load();
+      if (device === 'unreadable') {
+        if (action === 'login') return await start();
+        if (action === 'logout') await clear();
+        return ok({
+          state: 'out',
+          warning:
+            action === 'logout'
+              ? revokeThere
+              : 'This computer can’t open its saved XClaude sign-in. Sign in again.',
+        });
+      }
       if (action === 'logout') {
         let revoked = false;
         try {
@@ -117,36 +167,11 @@ export function xclaudeDesktop(o: Options) {
         }
         return ok({
           state: 'out',
-          warning: revoked
-            ? undefined
-            : 'Signed out locally. Revoke the device in your XClaude account.',
+          warning: revoked ? undefined : revokeThere,
         });
       }
       if (!device) {
-        if (action !== 'login') return ok({ state: 'out' });
-        const keys = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-        const r = await post('start', {
-          publicKey: keys.publicKey.export({ format: 'jwk' }),
-          name: o.label.slice(0, 64),
-        });
-        if (!r.ok) return fail('Unable to start XClaude sign-in.');
-        const data = await r.json();
-        if (
-          !uuid.test(data.deviceId) ||
-          !/^[A-Z2-9]{8}$/.test(data.code) ||
-          data.verificationUri !== authorization ||
-          !Number.isSafeInteger(data.expiresAt)
-        )
-          return fail('Invalid device authorization.');
-        save({
-          id: data.deviceId,
-          key: keys.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
-          code: data.code,
-          expiresAt: data.expiresAt,
-        });
-        refused = false;
-        await o.launch(authorization);
-        return ok({ state: 'pending', code: data.code });
+        return action === 'login' ? await start() : ok({ state: 'out' });
       }
       const connecting = action === 'connect';
       if (connecting && (typeof order !== 'string' || !uuid.test(order)))
@@ -158,12 +183,18 @@ export function xclaudeDesktop(o: Options) {
         connecting ? String(order) : undefined,
       );
       if (denied && !connecting) {
-        // A code nobody approved in time never was a sign-in.
         if (device.code) {
+          // Until the code runs out it may just have been approved. After that it never was a sign-in.
+          if (Date.now() + ahead < (device.expiresAt ?? 0))
+            return fail('XClaude refused this computer just now. Trying again.');
           await clear();
           return ok({ state: 'out', warning: 'That code expired. Sign in again.' });
         }
-        refused = true;
+        // Pressed by hand, so the saved sign-in has had its try: a new one replaces it.
+        if (action === 'login') return await start();
+        refusedAt ??= Date.now();
+        if (Date.now() - refusedAt < refusedForMs)
+          return fail('XClaude refused this computer just now. Trying again.');
         await closeAll();
         return ok({
           state: 'out',
@@ -179,7 +210,7 @@ export function xclaudeDesktop(o: Options) {
       if (r.status === 202 && device.code && !connecting)
         return ok({ state: 'pending', code: device.code });
       if (!data) return fail('XClaude sent an unexpected answer. Try again.');
-      if (!connecting) refused = false;
+      if (!connecting) refusedAt = null;
       if (connecting) {
         const link = data.pairing?.link;
         const read = typeof link === 'string' && readRemotePairingLink(link);
@@ -195,7 +226,7 @@ export function xclaudeDesktop(o: Options) {
           data.pairing.kind !== 'desktop' ||
           data.pairing.state !== 'active' ||
           !Number.isSafeInteger(data.pairing.expiresAt) ||
-          data.pairing.expiresAt <= Date.now()
+          data.pairing.expiresAt <= Date.now() + ahead
         )
           return fail('Invalid workspace authorization.');
         const id = opened.get(String(order)) ?? 'xc-' + randomUUID();

@@ -874,9 +874,11 @@ export function registerRemoteHandlers(options: RemoteHandlerOptions = {}): void
       async open(id,link){
         const read=readRemotePairingLink(link)
         if(read.ok===false||!read.link.httpsOrigin)return false
-        const paired=await pair(clientDeps,read.link,thisComputerLabel())
+        // An order's server checks with XClaude before it answers, which can take longer than a computer on the desk.
+        const patient={...clientDeps,timeoutMs:15_000}
+        const paired=await pair(patient,read.link,thisComputerLabel())
         if(paired.ok===false||!paired.approved)return false
-        const result=await signIn(clientDeps,read.link,paired,'skip')
+        const result=await signIn(patient,read.link,paired,'skip')
         if(result.state!=='ok'||result.origin!==read.link.httpsOrigin)return false
         if(focusRemoteWindow(id))await signBackIn(id,result.origin,result.token,result.expiresIn)
         else await openRemoteWindow({id,name:read.link.name,origin:result.origin,token:result.token,expiresIn:result.expiresIn,beforeLoad:handlerOptions.beforeLoad})

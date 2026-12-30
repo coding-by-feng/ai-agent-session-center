@@ -36,11 +36,13 @@ export default function XClaudeDevices({
   useEffect(() => {
     void run('status');
   }, [run]);
+  // Signed out with something to say, it keeps looking too: XClaude's own faults read as refusals, and pass.
+  const troubled = message !== '' || (view.state === 'out' && view.warning !== undefined);
   useEffect(() => {
-    if (view.state !== 'pending' && view.state !== 'ready') return;
+    if (view.state === 'out' && !troubled) return;
     const timer = setInterval(() => void run('status'), view.state === 'pending' ? 5000 : 60000);
     return () => clearInterval(timer);
-  }, [view.state, run]);
+  }, [view.state, troubled, run]);
   return (
     <section
       aria-label="XClaude"

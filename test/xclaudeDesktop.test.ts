@@ -3,7 +3,7 @@
 // is the same 403 {"error":"desktop_unauthorized"}.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPublicKey, randomUUID, verify } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { xclaudeDesktop } from '../electron/remote/xclaude.js'
@@ -61,7 +61,7 @@ const backend = vi.fn(async (input: string | URL | Request, init?: RequestInit):
   if (!approved) return action === 'workspaces' ? answer({ pending: true }, 202) : deny()
   if (action === 'workspaces') return answer({ workspaces: [{ id: ORDER, name: 'Sydney', access: 'use' }] })
   return claims.orderId === ORDER
-    ? answer({ pairing: { kind: 'desktop', state: 'active', link: pairingLink, expiresAt: Date.now() + 55_000 } })
+    ? answer({ pairing: { kind: 'desktop', state: 'active', link: pairingLink, expiresAt: serverNow() + 55_000 } })
     : deny()
 })
 
@@ -82,7 +82,12 @@ async function signedIn() {
   return handle
 }
 
+/** Let time pass, on this computer's clock and the website's alike. */
+const pass = (ms: number) => vi.setSystemTime(Date.now() + ms)
+const REFUSED_FOR = 2 * 60_000
+
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
   dir = mkdtempSync(path.join(tmpdir(), 'xclaude-desktop-'))
   file = path.join(dir, 'xclaude-device.bin')
   serverAhead = 0
@@ -93,7 +98,10 @@ beforeEach(() => {
   pairingLink = `https://xclaude.dev/pair#${new URLSearchParams({ v: '2', name: 'VPS 11111111', https: ORDER_ORIGIN, p: '443', mc: 'ABCDEFGHJK' })}`
   vi.clearAllMocks()
 })
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  vi.useRealTimers()
+  rmSync(dir, { recursive: true, force: true })
+})
 
 describe('XClaude sign-in', () => {
   it('signs in through the browser, lists the workspaces and opens one', async () => {
@@ -169,13 +177,67 @@ describe('what does not sign a computer out', () => {
     expect(await handle('status')).toMatchObject({ ok: true, data: { state: 'ready' } })
   })
 
-  it('refusals that pass: the key is kept, so the next look finds it signed in again', async () => {
+  it('a fault of the website’s own that lasts a minute: nothing closes, and the next look is fine', async () => {
+    const handle = await signedIn()
+    await handle('connect', ORDER)
+    next = [deny, deny]
+    expect(await handle('status')).toMatchObject({ ok: false })
+    pass(60_000)
+    next = [deny, deny]
+    expect(await handle('status')).toMatchObject({ ok: false })
+    expect(close).not.toHaveBeenCalled()
+    pass(60_000)
+    expect(await handle('status')).toMatchObject({ ok: true, data: { state: 'ready' } })
+  })
+
+  it('a longer one: the key is kept, so the next look finds it signed in again', async () => {
     const handle = await signedIn()
     const kept = readFileSync(file)
-    next = [deny, deny]
+    next = [deny, deny, deny, deny]
+    await handle('status')
+    pass(REFUSED_FOR)
     expect(await handle('status')).toMatchObject({ ok: true, data: { state: 'out', warning: expect.any(String) } })
     expect(readFileSync(file).equals(kept)).toBe(true)
     expect(await handle('status')).toMatchObject({ ok: true, data: { state: 'ready' } })
+  })
+
+  it('pressing Sign in after such a fault: the old sign-in comes back, and no second computer is added', async () => {
+    const handle = await signedIn()
+    next = [deny, deny]
+    await handle('status')
+    calls = []
+    expect(await handle('login')).toMatchObject({ ok: true, data: { state: 'ready' } })
+    expect(calls).toEqual(['workspaces'])
+  })
+
+  it('a refusal while the code is still good: it may just have been approved', async () => {
+    const handle = app()
+    await handle('login')
+    next = [deny, deny]
+    expect(await handle('status')).toMatchObject({ ok: false })
+    approved = true
+    expect(await handle('status')).toMatchObject({ ok: true, data: { state: 'ready' } })
+  })
+})
+
+describe('a saved sign-in this computer can’t open', () => {
+  const damaged = async () => {
+    await signedIn()
+    writeFileSync(file, 'not what was saved')
+    return app()
+  }
+
+  it('says so instead of failing for good, and a new sign-in replaces it', async () => {
+    const handle = await damaged()
+    expect(await handle('status')).toMatchObject({ ok: true, data: { state: 'out', warning: expect.any(String) } })
+    approved = false
+    expect(await handle('login')).toMatchObject({ ok: true, data: { state: 'pending' } })
+  })
+
+  it('can be signed out: the file goes, and the person is told to remove the computer at XClaude', async () => {
+    const handle = await damaged()
+    expect(await handle('logout')).toMatchObject({ ok: true, data: { state: 'out', warning: expect.any(String) } })
+    expect(existsSync(file)).toBe(false)
   })
 })
 
@@ -184,9 +246,12 @@ describe('a computer removed in the XClaude account', () => {
     const handle = await signedIn()
     await handle('connect', ORDER)
     revoked = true
+    await handle('status')
+    pass(REFUSED_FOR)
     expect(await handle('status')).toMatchObject({ ok: true, data: { state: 'out', warning: expect.any(String) } })
     expect(close).toHaveBeenCalledTimes(1)
     const old = device?.id
+    device = null
     revoked = approved = false
     expect(await handle('login')).toMatchObject({ ok: true, data: { state: 'pending' } })
     expect(device?.id).not.toBe(old)
@@ -196,7 +261,8 @@ describe('a computer removed in the XClaude account', () => {
     await signedIn()
     revoked = true
     const handle = app()
-    expect(await handle('status')).toMatchObject({ ok: true, data: { state: 'out' } })
+    expect(await handle('status')).toMatchObject({ ok: false })
+    device = null
     revoked = approved = false
     expect(await handle('login')).toMatchObject({ ok: true, data: { state: 'pending' } })
   })
@@ -205,6 +271,7 @@ describe('a computer removed in the XClaude account', () => {
     const handle = app()
     await handle('login')
     revoked = true
+    pass(5 * 60_000)
     expect(await handle('status')).toMatchObject({ ok: true, data: { state: 'out' } })
     expect(existsSync(file)).toBe(false)
   })
