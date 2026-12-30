@@ -9,12 +9,14 @@ import { useEffect } from 'react';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useUiStore } from '@/stores/uiStore';
+import { useAttentionStore } from '@/stores/attentionStore';
+import { unseenFinishIds } from '@/lib/attentionInbox';
 import { useCardEffectStore } from '@/stores/cardEffectStore';
 import { stillStopped } from '@/lib/cardEffect';
 import { playReminder } from '@/lib/alarmEngine';
 import { fireCardEffects } from '@/lib/sessionCardEffect';
 import { sessionAlertOf } from '@/lib/sessionAlertLevel';
-import { REMINDER_TICK_MS, reminderNotice, reminderStep, remindsByNotification, type ReminderState } from '@/lib/urgentRepeat';
+import { REMINDER_TICK_MS, reminderNotice, reminderStep, remindsByNotification, settleFinishes, type ReminderState } from '@/lib/urgentRepeat';
 import type { AlertMoment } from '@/lib/alertNotify';
 import type { Session } from '@/types';
 
@@ -60,11 +62,18 @@ export function useUrgentRepeat(): void {
     const unsubscribeUi = useUiStore.subscribe((now, prev) => {
       if (now.detailPanelMinimized !== prev.detailPanelMinimized) look();
     });
+    // Opened, cleared in the bell or stopped with ✓✓, on any device.
+    const unsubscribeSeen = useAttentionStore.subscribe((now, prev) => {
+      if (now.records === prev.records) return;
+      const open = unseenFinishIds(now.records);
+      state = settleFinishes(state, new Set([...unseenFinishIds(prev.records)].filter((id) => !open.has(id))));
+    });
     window.addEventListener('focus', look);
     const tick = setInterval(look, REMINDER_TICK_MS);
     return () => {
       unsubscribeSessions();
       unsubscribeUi();
+      unsubscribeSeen();
       window.removeEventListener('focus', look);
       clearInterval(tick);
     };

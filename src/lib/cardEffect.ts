@@ -103,21 +103,25 @@ export function toneOfMoment(kind: AlertKind, session: { pendingProceedAt?: numb
 
 // ---- Stop flashing (Dec 30 2026): one press takes the glow off every card that has it ----
 
-/** The moment a card flashes for: a wait, dated when the session says so, or a finished turn. */
+/** The moment a card flashes for: a wait or a finished turn, dated when the session says so. */
 export interface Flash {
   kind: SessionWaitKind | 'finished';
-  /** When it was asked; null when unknown (an approval guessed from a timer) or for a finished turn. */
+  /**
+   * When it was asked: the wait's own time, or for a finish its prompt's, so a turn that ran while this window was
+   * asleep or offline is a new moment. Null when unknown (an approval guessed from a timer).
+   */
   askedAt: number | null;
 }
 
 export interface FlashSession extends WaitKindSession {
   sessionId: string;
   pendingRequest?: { kind: 'permission' | 'question' | 'plan'; tool: string; raisedAt?: number } | null;
+  promptHistory?: ReadonlyArray<{ timestamp: number }>;
 }
 
 export function flashOf(s: FlashSession): Flash {
   const kind = waitKindOf(s);
-  if (kind === null) return { kind: 'finished', askedAt: null };
+  if (kind === null) return { kind: 'finished', askedAt: s.promptHistory?.at(-1)?.timestamp ?? null };
   return { kind, askedAt: (kind === 'proceed' ? s.pendingProceedAt : s.pendingRequest?.raisedAt) ?? null };
 }
 
@@ -125,8 +129,10 @@ export function flashOf(s: FlashSession): Flash {
 export function stillStopped(stopped: Flash | undefined, s: FlashSession): boolean {
   if (!stopped) return false;
   const now = flashOf(s);
+  // An answered question: its request goes a moment before its status does.
+  if (stopped.kind === 'question' && s.status === 'approval' && !s.pendingRequest) return true;
   if (now.kind !== stopped.kind) return false;
-  if (now.kind === 'finished') return s.status === 'waiting' || s.status === 'idle';
+  if (now.kind === 'finished' && s.status !== 'waiting' && s.status !== 'idle') return false;
   return now.askedAt === null || stopped.askedAt === null || now.askedAt === stopped.askedAt;
 }
 

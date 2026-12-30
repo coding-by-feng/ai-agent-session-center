@@ -103,6 +103,19 @@ describe('stopped flashes (Dec 30 2026)', () => {
     expect(flashOf(done('waiting', 7))).toEqual({ kind: 'proceed', askedAt: 7 });
   });
 
+  it('a finish of a later prompt is a new moment, though the turn between was never seen', () => {
+    const turn = (timestamp: number) => ({ ...done(), promptHistory: [{ timestamp: 1 }, { timestamp }] });
+    expect(stillStopped(flashOf(turn(5)), turn(5))).toBe(true);
+    expect(stillStopped(flashOf(turn(5)), turn(9))).toBe(false);
+  });
+
+  it('stays while an answered question waits for its session to move on', () => {
+    const question = { sessionId: 'a', status: 'approval', pendingRequest: { kind: 'question' as const, tool: 'AskUserQuestion', raisedAt: 5 } };
+    const stopped = flashOf(question);
+    expect(stillStopped(stopped, { ...question, pendingRequest: null })).toBe(true);
+    expect(stillStopped(stopped, ask(9))).toBe(false);
+  });
+
   it('dates a guessed approval once its request comes, so the next one flashes', () => {
     const first = new Map([['a', flashOf(ask())]]);
     const dated = keepStopped(first, new Map([['a', ask(5)]]));

@@ -26,6 +26,7 @@ import { IS_LITE } from '@/lib/edition';
 import { useLabelStore } from '@/stores/labelStore';
 import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
 import { putDownToday } from '@/lib/recentPutDown';
+import { flashOf } from '@/lib/cardEffect';
 import { nextCompletionAttention } from '@/lib/sessionAttention';
 import type { Session } from '@/types';
 
@@ -110,7 +111,10 @@ export function useSessionStrip(
       // detectCli: the card's Claude/Codex mark, when the CLI is identified after the card first drew.
       // remark: the search box reads it, and a remark can change from another device with nothing else.
       // pinOrder: a drag in PINNED (here or on another device) moves cards and their numbers, nothing else.
-      parts.push(`${s.sessionId}|${s.status}|${s.pendingProceedAt ?? ''}|${s.compacting?.since ?? ''}|${s.backgroundTaskCount ?? 0}|${s.interruption?.kind ?? ''}:${s.interruption?.detectedAt ?? ''}|${detectCli(s) ?? ''}|${s.pinned ? 1 : 0}:${s.pinOrder ?? ''}|${s.title ?? ''}|${s.projectName ?? ''}|${s.projectPath ?? ''}|${s.sshHost ?? ''}|${s.colorIndex ?? ''}|${s.accentColor ?? ''}|${s.terminalId ?? ''}|${s.remark ?? ''}${activity}`);
+      // pendingRequest and the last prompt's time date the moment a card glows for (cardEffect.ts flashOf), and alertLevel
+      // and cardEffectOff decide whether it glows: without them a card and the ✓✓ count could disagree (Dec 30 2026).
+      const flash = flashOf(s);
+      parts.push(`${s.sessionId}|${flash.kind}:${flash.askedAt ?? ''}:${s.alertLevel ?? ''}:${s.cardEffectOff ? 1 : 0}|${s.status}|${s.pendingProceedAt ?? ''}|${s.compacting?.since ?? ''}|${s.backgroundTaskCount ?? 0}|${s.interruption?.kind ?? ''}:${s.interruption?.detectedAt ?? ''}|${detectCli(s) ?? ''}|${s.pinned ? 1 : 0}:${s.pinOrder ?? ''}|${s.title ?? ''}|${s.projectName ?? ''}|${s.projectPath ?? ''}|${s.sshHost ?? ''}|${s.colorIndex ?? ''}|${s.accentColor ?? ''}|${s.terminalId ?? ''}|${s.remark ?? ''}${activity}`);
     });
     parts.sort();
     return parts.join('\n');

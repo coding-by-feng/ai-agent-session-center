@@ -39,6 +39,12 @@ export interface ReminderLook<S extends AlertSession> {
   lookingAt: string | null;
 }
 
+/** The finishes of these sessions were seen or cleared, here or on another device: nothing is owed for them. */
+export function settleFinishes(state: ReminderState, seenIds: ReadonlySet<string>): ReminderState {
+  const owed = new Map([...state.owed].filter(([id, o]) => !(o.kind === 'done' && seenIds.has(id))));
+  return owed.size === state.owed.size ? state : { ...state, owed };
+}
+
 function stillStands(kind: AlertKind, status: string): boolean {
   if (kind === 'done') return status === 'waiting' || status === 'idle';
   return status === kind;

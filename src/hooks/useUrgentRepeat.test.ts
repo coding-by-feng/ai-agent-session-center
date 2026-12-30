@@ -9,6 +9,8 @@ import { useUrgentRepeat } from './useUrgentRepeat';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUiStore } from '@/stores/uiStore';
 import { useCardEffectStore } from '@/stores/cardEffectStore';
+import { useAttentionStore } from '@/stores/attentionStore';
+import type { NotificationRecord } from '@/types/notification';
 import { stopFlashing } from '@/lib/stopFlashing';
 import type { Session } from '@/types';
 
@@ -77,6 +79,17 @@ describe('useUrgentRepeat', () => {
     expect(notify.mock.calls).toEqual([[{ sessionId: 'b', title: 'b', body: 'Reminder · Needs your approval' }]]);
     expect([...useCardEffectStore.getState().stopped.keys()]).toEqual(['a']);
     vi.unstubAllGlobals();
+  });
+
+  it('a finish seen on another device is settled here too', () => {
+    const record = { key: 'local|a:finished', kind: 'finished', sessionId: 'a', computerId: null, raisedAt: 1, endedAt: null, dismissedAt: null } as unknown as NotificationRecord;
+    put(mk('a', 'working', 'urgent'));
+    renderHook(() => useUrgentRepeat());
+    put(mk('a', 'waiting', 'urgent'));
+    act(() => useAttentionStore.setState({ records: [record] }));
+    act(() => useAttentionStore.setState({ records: [] }));
+    minutes(10);
+    expect(playReminder).not.toHaveBeenCalled();
   });
 
   it('a restored session standing on a moment is a first sighting: nothing repeats', () => {

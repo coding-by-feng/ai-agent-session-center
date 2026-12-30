@@ -57,6 +57,20 @@ describe('SessionSwitcher — stop flashing', () => {
     expect(screen.getByRole('button', { name: 'Stop 1 flashing session' })).toBeTruthy();
   });
 
+  it('the cards follow a request that replaces another under the same status, in the Rooms view', () => {
+    useUiStore.setState({ sessionSortMode: 'room' });
+    useRoomStore.setState({ rooms: [room({ sessionIds: ['cur', 'b'] })] });
+    const asks = (raisedAt: number) => ({ ...make('b', 'approval'), pendingRequest: { kind: 'permission', tool: 'Bash', raisedAt } }) as unknown as Session;
+    show([make('cur', 'idle'), asks(100)]);
+    show([make('cur', 'idle'), asks(200)]);
+    fireEvent.click(screen.getByTestId('stop-flashing'));
+    expect(glowing()).toEqual([]);
+    expect(screen.getByRole('status').textContent).toBe('Stopped 1 flashing session');
+    show([make('cur', 'idle'), asks(300)]);
+    expect(new Set(glowing())).toEqual(new Set(['b']));
+    expect(screen.getByTestId('stop-flashing')).toBeTruthy();
+  });
+
   it('counts a session in a folded room, never the open one, and none while card effects are off', () => {
     useUiStore.setState({ sessionSortMode: 'room' });
     useRoomStore.setState({ rooms: [room({ sessionIds: ['b'], collapsed: true })] });
