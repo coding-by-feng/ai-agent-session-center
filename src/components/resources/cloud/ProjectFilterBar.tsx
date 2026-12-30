@@ -3,10 +3,12 @@
  * (FilterBar): search, ♥ Favourites and a Tags menu whose choices show under the row as removable
  * chips, so a hidden filter never explains a short list by itself. ♥ and Tags are left out while
  * AASC Cloud keeps no project tags, and all of them while nothing is listed. Then the List / Cards
- * switch, and the row ends with the tab's one action, Add a GitHub link.
+ * switch, and the row ends with the tab's one action, Add a GitHub link. The search field says how many
+ * projects there are, and a filter says how many it leaves (Dec 30 2026: a heading repeated the tab).
  */
 import type { ReactNode } from 'react';
 import type { ProjectViewMode } from '@/stores/uiStore';
+import { cloudCount } from '@/lib/cloudFormat';
 import Button from '@/components/ui/Button';
 import { HeartIcon } from '@/components/ui/icons';
 import Menu from '@/components/ui/Menu';
@@ -16,7 +18,8 @@ import res from '@/styles/modules/Resources.module.css';
 import lib from '@/styles/modules/ResourceLibrary.module.css';
 
 export default function ProjectFilterBar({
-  empty,
+  total,
+  shown,
   query,
   onQuery,
   withMeta,
@@ -30,8 +33,10 @@ export default function ProjectFilterBar({
   onView,
   children,
 }: {
-  /** Nothing is listed: there is nothing to search or filter. */
-  empty: boolean;
+  /** Projects listed before any filter. With none there is nothing to search or filter. */
+  total: number;
+  /** How many the filters leave; null while none is on. */
+  shown: number | null;
   query: string;
   onQuery: (query: string) => void;
   /** AASC Cloud keeps project ♥ and tags. */
@@ -48,7 +53,7 @@ export default function ProjectFilterBar({
   /** The row's action, after the filters. */
   children?: ReactNode;
 }) {
-  if (empty) return <div className={res.filters}>{children}</div>;
+  if (total === 0) return <div className={res.filters}>{children}</div>;
   return (
     <>
       <div className={res.filters}>
@@ -58,9 +63,12 @@ export default function ProjectFilterBar({
           value={query}
           onChange={onQuery}
           debounceMs={150}
-          placeholder="Search name, folder, repository, tag…"
+          placeholder={`Search ${cloudCount(total, 'project')} by name, folder, repository or tag…`}
           ariaLabel="Search projects"
         />
+        <span className={res.matchCount} role="status">
+          {shown === null ? '' : `${shown} of ${total}`}
+        </span>
         {withMeta && (
           <Button pressed={favOnly} icon={<HeartIcon filled={favOnly} />} onClick={onFav}>
             Favourites

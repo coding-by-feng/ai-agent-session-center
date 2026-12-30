@@ -32,7 +32,8 @@ export default function CloudSessionProvider({ children, borrow = null }: { chil
     [epoch, setEpoch] = useState(0),
     [changed, setChanged] = useState(false),
     [error, setError] = useState<string | null>(null),
-    [loaded, setLoaded] = useState(false);
+    [loaded, setLoaded] = useState(false),
+    [checking, setChecking] = useState(false);
   const current = useRef(0),
     observed = useRef<CloudStatus>(status),
     request = useRef<AbortController | null>(null);
@@ -47,14 +48,24 @@ export default function CloudSessionProvider({ children, borrow = null }: { chil
     setChanged(false);
     setLoaded(true);
     setError(null);
+    setChecking(false);
   }, []);
   const refresh = useCallback(
     (recheck = false) => {
       request.current?.abort();
       const c = new AbortController();
       request.current = c;
+      setChecking(recheck);
       const binding = observed.current.connection;
-      void (recheck && binding ? cloudApi.recheck(binding, c.signal) : cloudApi.status(c.signal))
+      // A recheck that fails is an answer, not a broken connection: this computer's own server then knows
+      // whether the cloud is away or signed it out. Only when that can't be read either is it an error.
+      const read = recheck && binding
+        ? cloudApi.recheck(binding, c.signal).catch((e: unknown) => {
+            if (c.signal.aborted) throw e;
+            return cloudApi.status(c.signal);
+          })
+        : cloudApi.status(c.signal);
+      void read
         .then((next) => {
           if (!c.signal.aborted) apply(next);
         })
@@ -62,6 +73,7 @@ export default function CloudSessionProvider({ children, borrow = null }: { chil
           if (!c.signal.aborted) {
             setError(cloudError(e));
             setLoaded(true);
+            setChecking(false);
             setStatus((old) => ({ ...old, state: old.connection ? 'offline' : 'disconnected' }));
           }
         });
@@ -99,9 +111,10 @@ export default function CloudSessionProvider({ children, borrow = null }: { chil
       changed,
       apply,
       loaded,
+      checking,
       error,
     }),
-    [status, epoch, refresh, changed, apply, loaded, error],
+    [status, epoch, refresh, changed, apply, loaded, checking, error],
   );
   return <CloudContext.Provider value={borrow ?? value}>{children}</CloudContext.Provider>;
 }

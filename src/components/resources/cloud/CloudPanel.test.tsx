@@ -1,8 +1,7 @@
 // CloudPanel.test.tsx — RESOURCES › Projects' frame (Nov 13 2026: Cloud sync was removed and
-// Connection became the cloud account dialog, so Projects is all this panel holds). The status bar
-// shows only when the connection needs you; a revoked Mac's one Reconnect is the header's account
-// button (ResourcesView.test.tsx). Projects' own lists are CloudProjects.test.tsx.
-import { render, screen, waitFor } from '@testing-library/react';
+// Connection became the cloud account dialog, so Projects is all this panel holds). One line
+// says what is wrong with the cloud, with the one thing to do (Dec 30 2026: it replaced the status bar). Projects' own lists are CloudProjects.test.tsx.
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import { CloudHarness } from '@/__tests__/cloudHarness';
 import { CATALOG } from '@/__tests__/fixtures/resourceCatalog';
@@ -25,38 +24,67 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 function show() {
+  const onConnect = vi.fn();
   render(
     <CloudHarness>
-      <CloudPanel catalog={CATALOG} open />
+      <CloudPanel catalog={CATALOG} open onConnect={onConnect} />
     </CloudHarness>,
   );
+  return onConnect;
 }
 
-it('a revoked Mac shows the status bar, without a Reconnect of its own', async () => {
+it('a computer signed out elsewhere says so once, and Reconnect opens the account', async () => {
   vi.spyOn(cloudApi, 'status').mockResolvedValue({ connection: binding, state: 'revoked', lastError: 'revoked' });
-  show();
-  expect(await screen.findByText(/Cloud · revoked/)).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Refresh connection' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument();
+  const onConnect = show();
+  expect(await screen.findAllByText('This computer was signed out of AASC Cloud.')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
+  expect(onConnect).toHaveBeenCalledTimes(1);
 });
 
-it('a working connection keeps the bar out of the way', async () => {
-  const status = vi
-    .spyOn(cloudApi, 'status')
-    .mockResolvedValue({ connection: binding, state: 'connected', lastError: null });
+it('a working connection shows no message', async () => {
+  vi.spyOn(cloudApi, 'status').mockResolvedValue({ connection: binding, state: 'connected', lastError: null });
   show();
-  await waitFor(() => expect(status).toHaveBeenCalled());
-  await waitFor(() => expect(screen.queryByText(/Cloud · checking connection/)).not.toBeInTheDocument());
-  expect(screen.queryByText(/Cloud · connected/)).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Refresh connection' })).not.toBeInTheDocument();
+  // "Add a GitHub link" needs a working cloud, so it marks the moment the status has been read.
+  expect(await screen.findByRole('button', { name: /Add a GitHub link/ })).toBeInTheDocument();
+  expect(screen.queryByText(/AASC Cloud/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Try again|Reconnect|^Connect$/ })).not.toBeInTheDocument();
 });
 
-it('an offline Mac shows the bar with Refresh connection, without Reconnect', async () => {
+it('offline offers Try again, which asks the cloud again, and never Connect', async () => {
   vi.spyOn(cloudApi, 'status').mockResolvedValue({ connection: binding, state: 'offline', lastError: null });
+  const recheck = vi
+    .spyOn(cloudApi, 'recheck')
+    .mockResolvedValue({ connection: binding, state: 'connected', lastError: null });
+  const onConnect = show();
+  expect(await screen.findByText('AASC Cloud isn’t answering.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /connect/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Add a GitHub link/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(screen.queryByText('AASC Cloud isn’t answering.')).not.toBeInTheDocument());
+  expect(recheck).toHaveBeenCalledTimes(1);
+  expect(onConnect).not.toHaveBeenCalled();
+});
+
+it('a Try again that fails keeps saying the cloud isn’t answering', async () => {
+  vi.spyOn(cloudApi, 'status').mockResolvedValue({ connection: binding, state: 'offline', lastError: null });
+  const recheck = vi.spyOn(cloudApi, 'recheck').mockRejectedValue(new Error('unreachable'));
   show();
-  expect(await screen.findByText(/Cloud · offline/)).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Refresh connection' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument();
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(cloudApi.status).toHaveBeenCalledTimes(2));
+  expect(await screen.findByRole('button', { name: 'Try again' })).toBeEnabled();
+  expect(recheck).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('AASC Cloud isn’t answering.')).toBeInTheDocument();
+  expect(screen.queryByText('The cloud connection couldn’t be read.')).not.toBeInTheDocument();
+});
+
+it('a Try again that finds this computer signed out offers Reconnect', async () => {
+  vi.spyOn(cloudApi, 'status')
+    .mockResolvedValueOnce({ connection: binding, state: 'offline', lastError: null })
+    .mockResolvedValue({ connection: binding, state: 'revoked', lastError: 'revoked' });
+  vi.spyOn(cloudApi, 'recheck').mockRejectedValue(new Error('revoked'));
+  show();
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('button', { name: 'Reconnect' })).toBeInTheDocument();
 });
 
 it('never shows Cloud sync', async () => {

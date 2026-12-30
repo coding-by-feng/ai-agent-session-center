@@ -3,6 +3,8 @@
  * in the cloud, or that it isn't connected, and opens the User Center (Settings › Account; its own dialog until
  * Dec 28 2026). It also lends the page's cloud session to the User Center, so both act in one account epoch.
  *
+ * A dot on the cloud says it needs you (offline, signed out, unreadable); the page under it says why.
+ *
  *   Library · Sync · Projects                    ☁ kason-mac   ⟳ Rescan
  */
 import { useEffect, useRef, useState } from 'react';
@@ -21,7 +23,7 @@ function accountWords(status: CloudStatus, loaded: boolean, failed: boolean): { 
   if (!loaded) return { text: 'Cloud', spoken: 'Cloud account: checking' };
   if (failed) return { text: 'Cloud', spoken: 'Cloud account: status unavailable' };
   const device = status.connection?.deviceName;
-  if (status.state === 'revoked') return { text: 'Reconnect', spoken: 'Cloud account: reconnect needed' };
+  if (status.state === 'revoked') return { text: 'Signed out', spoken: 'Cloud account: signed out' };
   if (device) return { text: device, spoken: `Cloud account: ${device}, ${status.state}` };
   return { text: 'Not connected', spoken: 'Cloud account: not connected' };
 }
@@ -59,10 +61,15 @@ export default function CloudAccountButton({
     wasSettingsOpen.current = settingsOpen;
   }, [settingsOpen, onClose]);
   const words = label ?? accountWords(status, loaded, Boolean(error));
+  const trouble = loaded && (Boolean(error) || status.state === 'offline' || status.state === 'revoked');
   return (
     <Button
       className={className ? `${styles.accountButton} ${className}` : styles.accountButton}
-      icon={<CloudAccountIcon />}
+      icon={
+        <span className={trouble ? `${styles.accountIcon} ${styles.accountTrouble}` : styles.accountIcon}>
+          <CloudAccountIcon />
+        </span>
+      }
       aria-label={words.spoken}
       aria-haspopup="dialog"
       title={words.text}

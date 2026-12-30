@@ -95,17 +95,20 @@
   background: var(--bg-subtle);
   overflow-wrap: anywhere;
 }
-/* The panel's one-line status: text, then its actions, wrapping on a phone. */
-.statusBar {
+/* CloudNotice: one line over Projects, wrapping on a phone. */
+.notice {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
+  margin: 0 0 16px;
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-subtle);
 }
-.statusBar > p {
-  flex-basis: 100%;
-  margin: 0;
-}
+.noticeWarning { border-left: 3px solid var(--accent-yellow); }
+.notice > p { flex: 1 1 240px; min-width: 0; margin: 0; overflow-wrap: break-word; }
 .title {
   display: flex;
   flex-wrap: wrap;
@@ -433,6 +436,17 @@
    name truncates and the button is capped, or it pushes Rescan out of the header. Two classes, like
    .dialog, so the cap beats Button's own rule whichever chunk loads last. */
 .accountButton.accountButton { max-width: 28ch; }
+.accountIcon { position: relative; display: inline-flex; }
+.accountTrouble::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent-yellow) 80%, var(--text-primary));
+}
 .accountName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Save to cloud's review (CloudReview.tsx; restored Dec 7 2026 with the Library bulk bar): one line
@@ -521,5 +535,3 @@
   min-height: 44px;
   overflow-wrap: break-word;
 }
-.connectionState { font-weight: 600; color: var(--accent-text); }
-.identity { flex: 1 1 240px; min-width: 0; overflow-wrap: break-word; }

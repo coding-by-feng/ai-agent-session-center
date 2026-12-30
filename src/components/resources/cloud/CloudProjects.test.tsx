@@ -457,7 +457,7 @@ it('adds a tag from the ⋯ menu, shows it on the row, and filters by it', async
   fireEvent.click(screen.getByRole('button', { name: 'Tags' }));
   fireEvent.click(screen.getByRole('menuitemcheckbox', { name: '#work-stuff · 1' }));
   await waitFor(() => expect(rows()).toHaveLength(1));
-  expect(screen.getByText('1 shown')).toBeInTheDocument();
+  expect(screen.getByText('1 of 4')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Remove the #work-stuff filter' }));
   expect(rows()).toHaveLength(4);
 });
@@ -562,16 +562,14 @@ it('a lone folder with a saved project’s repository offers itself, with the pr
   );
 });
 
-it('lists this Mac’s folders with no connection; saving them waits for one', async () => {
+it('lists this Mac’s folders with no connection, and offers Open instead of a Save that can’t work', async () => {
   render(tree(true, { connection: null, state: 'disconnected', lastError: null }));
   expect(await screen.findAllByText('Not saved')).toHaveLength(2);
   expect(cloudApi.projectFolders).toHaveBeenCalledWith(null, expect.any(AbortSignal));
   expect(cloudApi.listProjects).not.toHaveBeenCalled();
   expect(names()).toEqual(['project', 'scratch', 'notes']);
-  expect(within(row('scratch')).getByRole('button', { name: 'Save' })).toBeDisabled();
-  expect(
-    screen.getByText('Connect to AASC Cloud to save, clone, pull or push.'),
-  ).toBeInTheDocument();
+  expect(within(row('scratch')).queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  expect(within(row('scratch')).getByRole('link', { name: 'Open' })).toBeInTheDocument();
 });
 
 it('offline: the saved projects from the last visit, with this Mac’s folders and checkouts read now', async () => {
@@ -587,12 +585,8 @@ it('offline: the saved projects from the last visit, with this Mac’s folders a
   expect(cloudApi.listProjects).not.toHaveBeenCalled();
   expect(cloudApi.checkProject).not.toHaveBeenCalled();
   expect(within(row('site')).getByText('Not on this device')).toBeInTheDocument();
-  expect(within(row('site')).getByRole('button', { name: 'Clone' })).toBeDisabled();
-  expect(
-    screen.getByText(
-      'Saved projects are from this browser’s last visit. Connect to AASC Cloud to save, clone, pull or push.',
-    ),
-  ).toBeInTheDocument();
+  // Cloning needs the cloud, so the row offers nothing it can't do; the page's notice says why.
+  expect(within(row('site')).queryByRole('button', { name: 'Clone' })).not.toBeInTheDocument();
 });
 
 it('reads everything again each time the tab is shown', async () => {

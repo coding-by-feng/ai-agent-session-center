@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
 import { CloudApiError } from '@/lib/cloudApi';
 import { cloudError } from './cloudSession';
@@ -18,4 +19,9 @@ describe('cloudError', () => {
       'Cloud job was not found.',
     );
   });
+});
+
+it('says an unreadable answer in words, never as raw schema issues', () => {
+  const bad = z.object({ state: z.enum(['connected']) }).safeParse({ state: 'online' });
+  expect(cloudError(bad.error)).toBe('AASC sent an answer this page can’t read. Reload the page, or update AASC.');
 });

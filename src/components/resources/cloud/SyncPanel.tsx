@@ -27,6 +27,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import SectionHeader from '@/components/ui/SectionHeader';
 import { cacheKey } from './cloudCache';
 import { useCloudAction, useCloudSession } from './cloudSession';
+import { cloudNotice } from './cloudNoticeText';
 import { openCloudDialog } from './cloudActions';
 import { followJobs, reloadSyncStatus, useSyncStatus } from './syncStatusStore';
 import { syncAllPlan } from './syncPlan';
@@ -51,11 +52,32 @@ export default function SyncPanel({ onConnect }: { onConnect: () => void }) {
   const [openGroups, setOpenGroups] = useState<ReadonlySet<SyncGroup>>(OPEN_GROUPS);
   const connected = session.status.state === 'connected' && !session.changed;
 
+  // Until the first answer, nothing is known: not "Connect", which a signed-in computer flashed on every open.
+  if (!session.loaded) return <EmptyState fill busy title="Checking AASC Cloud…" />;
+  const notice = cloudNotice(session);
+  if (notice && (session.error || session.status.state !== 'disconnected')) {
+    return (
+      <EmptyState
+        fill
+        title={notice.title}
+        hint={notice.hint}
+        action={
+          <Button
+            disabled={session.checking}
+            aria-busy={session.checking || undefined}
+            onClick={() => (notice.action === 'connect' ? onConnect() : session.refresh(true))}
+          >
+            {session.checking ? 'Checking…' : notice.label}
+          </Button>
+        }
+      />
+    );
+  }
   if (!connected) {
     return (
       <EmptyState
         fill
-        title="Connect this Mac to your AASC Cloud account to sync skills, memory and rules between your devices."
+        title="Connect this computer to your AASC Cloud account to sync skills, memory and rules between your devices."
         hint="Projects sync through GitHub instead: see the Projects tab."
         action={<Button variant="primary" onClick={onConnect}>Connect</Button>}
       />

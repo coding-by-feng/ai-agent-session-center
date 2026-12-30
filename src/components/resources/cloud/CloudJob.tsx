@@ -222,7 +222,7 @@ export default function CloudJob({
           {action.error}
         </div>
       )}
-      {session.changed && <p className={styles.hint}>Refresh connection before another action.</p>}
+      {session.changed && <p className={styles.hint}>Check the connection again before another action.</p>}
     </article>
   );
 }

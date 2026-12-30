@@ -13,7 +13,7 @@
  * (the lazy CloudPanel, which never uses ProjectTab or `/api/files/*`). The ☁ button at the end of
  * the tab row opens the User Center (Settings › Account), where the account, the devices and this
  * computer's remote access live since Dec 28 2026; the Machines tab's old links lead there too.
- * Dec 17 2026 also calmed the header: Rescan and Skill suites became icon buttons, the
+ * Dec 17 2026 also calmed the header: Rescan and Skill suites (Library only since Dec 30 2026) became icon buttons, the
  * counts line shows only while scanning, Library rows group a resource's copies across agents
  * (lib/resourceGroups.ts) and the rail counts those rows. The cloud session
  * (CloudSessionProvider) wraps the whole tab: Projects and the account need it.
@@ -455,7 +455,8 @@ function ResourcesScreen() {
     <div className={detailOpen ? `${styles.view} ${styles.viewDetailOpen}` : styles.view}>
       <header className={styles.header}>
         <div className={styles.titleRow}>
-          {!onPhone && <h1 className={styles.title}>Resources</h1>}
+          {/* For screen readers: the top tab above already says it. The phone has its own title. */}
+          {!onPhone && <h1 className={styles.visuallyHidden}>Resources</h1>}
           <SectionTabs baseId={baseId} section={params.section} badges={badges} onSelect={goSection} />
           <div className={styles.titleActions}>
             {!onPhone && <CloudAccountButton onClose={closeAccount} />}
@@ -473,18 +474,23 @@ function ResourcesScreen() {
             )}
             {/* Dec 17 2026: icon buttons, so the header holds one word button (Checks) beside the
                 account. Skill suites (Dec 8 2026): starter skill sets by topic (lib/skillSuites.ts). */}
-            <IconButton label="Skill suites…" description="Starter sets of agent skills by topic." onClick={() => openModal(SKILL_SUITES_MODAL)}>
-              <SuitesIcon />
-            </IconButton>
-            <IconButton
-              label="Rescan"
-              description="Look through every agent folder again."
-              disabled={!catalog || busy}
-              aria-busy={busy || undefined}
-              onClick={() => rescan(extraRoots)}
-            >
-              <RefreshListIcon />
-            </IconButton>
+            {inLibrary && (
+              <IconButton label="Skill suites…" description="Starter sets of agent skills by topic." onClick={() => openModal(SKILL_SUITES_MODAL)}>
+                <SuitesIcon />
+              </IconButton>
+            )}
+            {/* Not on Sync, whose own Check again reads its list. */}
+            {params.section !== 'sync' && (
+              <IconButton
+                label="Rescan"
+                description="Look through every agent folder again."
+                disabled={!catalog || busy}
+                aria-busy={busy || undefined}
+                onClick={() => rescan(extraRoots)}
+              >
+                <RefreshListIcon />
+              </IconButton>
+            )}
           </div>
         </div>
         {inList && resources.length > 0 && (
@@ -552,7 +558,7 @@ function ResourcesScreen() {
           // Kept mounted once opened (hidden, not unmounted) so a running job and its draft survive a tab switch.
           <div hidden={params.section !== 'projects'} className={styles.cloudSection}>
             <Suspense fallback={<EmptyState busy title="Loading Projects…" />}>
-              <CloudPanel catalog={catalog} open={params.section === 'projects'} />
+              <CloudPanel catalog={catalog} open={params.section === 'projects'} onConnect={openAccount} />
             </Suspense>
           </div>
         )}

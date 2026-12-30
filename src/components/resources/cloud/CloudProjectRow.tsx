@@ -45,6 +45,7 @@ export default function CloudProjectRow({
   tagSuggestions,
   accounts,
   disabled,
+  cloudAway,
   working,
   checking,
   checkError,
@@ -75,6 +76,8 @@ export default function CloudProjectRow({
   accounts: GithubAccounts | null;
   /** No action can start (offline, busy, stale list). */
   disabled: boolean;
+  /** AASC Cloud can't be used now: the row's button opens its folder. */
+  cloudAway: boolean;
   /** A Clone, Pull or Push of this project is running. */
   working: boolean;
   /** The tab is reading it right now: its checkout here, or GitHub. */
@@ -120,7 +123,7 @@ export default function CloudProjectRow({
   const openSync = sync?.menuItems.find((i) => i.id === 'sync')?.onSelect;
   const transfer = useTransferMenu(path, openSync);
   const menu: MenuItem[] = [
-    ...(openUrl && status.primary !== 'open'
+    ...(openUrl && status.primary !== 'open' && !cloudAway
       ? [
           {
             kind: 'action' as const,
@@ -185,6 +188,7 @@ export default function CloudProjectRow({
         <PrimaryButton
           status={status}
           openUrl={openUrl}
+          cloudAway={cloudAway}
           disabled={off}
           onRun={(action) =>
             action === 'clone'

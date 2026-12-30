@@ -25,6 +25,7 @@ export default function ProjectFolderRow({
   linkedPath,
   alike,
   disabled,
+  cloudAway,
   onSave,
   onLink,
   onFav,
@@ -40,6 +41,8 @@ export default function ProjectFolderRow({
   /** Folders here not linked yet with the same saved project, this one included. */
   alike: number;
   disabled: boolean;
+  /** AASC Cloud can't be used now: the row's button opens its folder. */
+  cloudAway: boolean;
   onSave: () => void;
   onLink: () => void;
   /** The ♥ of the saved project an 'unlinked' folder stands for. */
@@ -65,7 +68,7 @@ export default function ProjectFolderRow({
   const openSync = sync?.menuItems.find((i) => i.id === 'sync')?.onSelect;
   const transfer = useTransferMenu(folder.path, openSync);
   const items: MenuItem[] = [
-    ...(openUrl && status.primary !== 'open'
+    ...(openUrl && status.primary !== 'open' && !cloudAway
       ? [
           {
             kind: 'action' as const,
@@ -105,6 +108,7 @@ export default function ProjectFolderRow({
         <PrimaryButton
           status={status}
           openUrl={openUrl}
+          cloudAway={cloudAway}
           disabled={disabled}
           onRun={(action) => (action === 'save' ? onSave() : action === 'link' && onLink())}
         />

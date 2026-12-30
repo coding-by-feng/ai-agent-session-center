@@ -9,25 +9,25 @@
  */
 import type { ResourceCatalog } from '@/types/resources';
 import CloudProjects from './CloudProjects';
-import CloudStatusBar from './CloudStatusBar';
+import CloudNotice from './CloudNotice';
 import { useCloudSession } from './cloudSession';
 import styles from '@/styles/modules/CloudResources.module.css';
 
 export default function CloudPanel({
   catalog,
   open,
+  onConnect,
 }: {
   catalog: ResourceCatalog;
   /** Projects is the open RESOURCES tab. */
   open: boolean;
+  /** Opens the cloud account. */
+  onConnect: () => void;
 }) {
-  const { status, loaded, error, changed } = useCloudSession();
-  // Projects is this Mac's folder list first (Oct 29 2026): the bar shows only when the
-  // connection needs you (offline, revoked, changed or unreadable).
-  const quiet = loaded && status.state === 'connected' && !changed && !error;
+  const { loaded } = useCloudSession();
   return (
     <div className={styles.panel}>
-      <CloudStatusBar quiet={quiet} />
+      <CloudNotice onConnect={onConnect} />
       {loaded && <CloudProjects visible={open} catalog={catalog} />}
     </div>
   );

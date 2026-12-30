@@ -179,9 +179,9 @@ describe('ResourcesView — shell', () => {
     status.mockRestore();
   });
 
-  // A revoked Mac on Projects: the status bar says so, and the header's account button is the one
-  // Reconnect. The bar used to carry a second one, 150px away, opening the same dialog.
-  it('a revoked Mac offers Reconnect once, on the account button', async () => {
+  // A revoked Mac on Projects: the notice says so with the one Reconnect; the header's account button
+  // only says "Signed out". Two Reconnects 150px apart opened the same dialog.
+  it('a revoked Mac offers Reconnect once, in the notice', async () => {
     const { cloudApi } = await import('@/lib/cloudApi');
     const binding = {
       backendOrigin: 'https://fixture.invalid',
@@ -193,7 +193,8 @@ describe('ResourcesView — shell', () => {
     const status = vi.spyOn(cloudApi, 'status').mockResolvedValue({ connection: binding, state: 'revoked', lastError: 'revoked' });
     const projects = vi.spyOn(cloudApi, 'listProjects').mockResolvedValue({ items: [], nextCursor: null });
     renderView('/resources?section=projects'); await ready();
-    expect(await screen.findByText(/Cloud · revoked/, undefined, LAZY)).toBeInTheDocument();
+    expect(await screen.findByText('This computer was signed out of AASC Cloud.', undefined, LAZY)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cloud account: signed out' })).toHaveTextContent('Signed out');
     const reconnect = screen.getAllByRole('button', { name: /reconnect/i });
     expect(reconnect).toHaveLength(1);
     fireEvent.click(reconnect[0]);

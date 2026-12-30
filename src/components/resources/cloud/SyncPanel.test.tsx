@@ -111,6 +111,17 @@ describe('the Sync tab', () => {
     expect(onConnect).toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
   });
+
+  // Dec 30 2026: signed in with the cloud away, it asked the person to connect again.
+  it('signed in but offline, it says the cloud isn’t answering and never offers Connect', async () => {
+    const user = userEvent.setup();
+    const refresh = vi.fn();
+    render(wrap(<SyncPanel onConnect={() => undefined} />, { ...session('offline'), refresh }));
+    expect(screen.getByText('AASC Cloud isn’t answering.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /connect/i })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(refresh).toHaveBeenCalledWith(true);
+  });
 });
 
 describe('the detail pane cloud control', () => {

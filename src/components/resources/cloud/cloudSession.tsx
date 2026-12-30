@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { ZodError } from 'zod';
 import { CloudApiError, type CloudReviewBinding } from '@/lib/cloudApi';
 import type { CloudStatus } from '@/types/cloud';
 export const bindingKey = (b: CloudReviewBinding | null) =>
@@ -14,6 +15,8 @@ export interface CloudSession {
   apply: (next: CloudStatus) => void;
   /** The first status answer arrived (views wait for it). */
   loaded: boolean;
+  /** A `refresh(true)` is still waiting for the cloud's answer. */
+  checking?: boolean;
   /** Why the last status read failed, if it did. */
   error: string | null;
 }
@@ -24,10 +27,12 @@ export function useCloudSession() {
   return c;
 }
 export function cloudError(error: unknown) {
+  // An answer of another shape (a newer or older server): its message is the raw list of schema issues.
+  if (error instanceof ZodError) return 'AASC sent an answer this page can’t read. Reload the page, or update AASC.';
   if (error instanceof CloudApiError) {
     const messages: Record<string, string> = {
       connection_changed:
-        'Connection changed. Refresh connection and review again; your draft is preserved.',
+        'Connection changed. Check the connection again and review once more; your draft is preserved.',
       version_conflict:
         'Cloud version changed. Your draft is preserved. Load latest for comparison before making a new edit.',
       review_required:
@@ -75,7 +80,7 @@ export function useCloudAction() {
     const epoch = session.epoch,
       binding = session.status.connection;
     if (!local && (!binding || session.status.state !== 'connected' || session.changed)) {
-      setError('Reconnect or refresh the connection before reviewing this action.');
+      setError('Connect to AASC Cloud, or check the connection again, before reviewing this action.');
       return;
     }
     if (session.current() !== epoch) {

@@ -31,7 +31,6 @@ import Button from '@/components/ui/Button';
 import EmptyState from '@/components/ui/EmptyState';
 import Field from '@/components/ui/Field';
 import SectionHeader from '@/components/ui/SectionHeader';
-import StaleNote from '@/components/ui/StaleNote';
 import TextInput from '@/components/ui/TextInput';
 import CloudDialog from './CloudDialog';
 import CloudJob from './CloudJob';
@@ -363,23 +362,11 @@ export default function CloudProjects({
   const signedIn = (accounts?.accounts ?? []).filter((a) => a.ok);
   const home = view.folders?.home ?? null;
   const checkoutOf = (id: string | undefined) => (id ? (locals[id]?.path ?? null) : null);
-  // The folders are read live even offline; the saved projects then come from the last visit.
-  const staleNote = [
-    view.stale && view.projects.length > 0 && 'Saved projects are from this browser’s last visit.',
-    !connected && 'Connect to AASC Cloud to save, clone, pull or push.',
-  ]
-    .filter(Boolean)
-    .join(' ');
   return (
     <>
-      <SectionHeader
-        label="Projects"
-        count={rows.length}
-        countLabel={cloudCount(rows.length, 'project')}
-        aside={filtering ? `${shown.length} shown` : undefined}
-      />
       <ProjectFilterBar
-        empty={rows.length === 0}
+        total={rows.length}
+        shown={filtering ? shown.length : null}
         query={filter.query}
         onQuery={(query) => setFilter((f) => ({ ...f, query }))}
         withMeta={view.metaAvailable}
@@ -397,11 +384,12 @@ export default function CloudProjects({
         view={layout}
         onView={setLayout}
       >
-        <Button disabled={!action.enabled || action.busy} onClick={() => setAdding(true)}>
-          Add a GitHub link
-        </Button>
+        {action.enabled && (
+          <Button disabled={action.busy} onClick={() => setAdding(true)}>
+            Add a GitHub link
+          </Button>
+        )}
       </ProjectFilterBar>
-      {rows.length > 0 && !action.busy && staleNote && <StaleNote>{staleNote}</StaleNote>}
       {action.error && !adding && !cloning && (
         <div role="alert" className={styles.error}>
           {action.error}
@@ -416,7 +404,9 @@ export default function CloudProjects({
           <EmptyState
             compact
             title="No projects on this Mac yet."
-            hint="Folders where you run Claude Code or Codex show here, most used first. Add a GitHub link to save a repository that isn’t on this Mac."
+            hint={`Folders where you run Claude Code or Codex show here, most used first.${
+              action.enabled ? ' Add a GitHub link to save a repository that isn’t on this Mac.' : ''
+            }`}
           />
         ))}
       {rows.length > 0 && !shown.length && (
@@ -446,6 +436,7 @@ export default function CloudProjects({
                 linkedPath={checkoutOf(row.project?.id)}
                 alike={row.project ? (unlinked.get(row.project.id) ?? 0) : 0}
                 disabled={off}
+                cloudAway={!action.enabled}
                 onFav={(favorite) => row.project && changeMeta(row.project.id, { favorite })}
                 sync={syncCards.cardFor(row.folder.path, folderName(row.folder.path))}
                 onSave={() =>
@@ -473,6 +464,7 @@ export default function CloudProjects({
                 tagSuggestions={tagChoices.map((t) => t.tag)}
                 accounts={accounts}
                 disabled={off}
+                cloudAway={!action.enabled}
                 working={runningFor(row.project.id).length > 0}
                 checking={
                   reads.checking === row.project.id ||

@@ -3,8 +3,8 @@ const base = '/api/resources/cloud';
 // Nov 13 2026: Cloud sync's UI (AASC-62: save from the Library, the sync list, Keep mine / Use
 // cloud's, Activity restore) was removed, and with it this test's second half. Its server routes
 // stay until step 2, so the publish test below still covers them. The pages open on
-// Projects, whose status bar this test drives.
-test('a saved connection that reloads offline recovers with Refresh connection, reading only /v1/health', async ({
+// Projects, whose cloud notice this test drives.
+test('a saved connection that reloads offline recovers with Try again, reading only /v1/health', async ({
   topology: t,
   a,
   b,
@@ -18,14 +18,14 @@ test('a saved connection that reloads offline recovers with Refresh connection, 
   expect((await t.control('reload-cloud', { device: 'a' })).state).toBe('offline');
   const trafficBefore = (await t.control('traffic')).length;
   await a.reload();
-  await expect(a.getByText(/Cloud · offline/)).toBeVisible();
+  await expect(a.getByText('AASC Cloud isn’t answering.')).toBeVisible();
   expect(
     await a.evaluate(() => (window as any).cloudAcceptanceNotes.getState().identity),
   ).toBeNull();
-  await a.getByRole('button', { name: 'Refresh connection', exact: true }).click();
-  // The bar shows only while the connection needs you, so a recovered one takes it away.
-  await expect(a.getByText(/Cloud · offline/)).toHaveCount(0);
-  await expect(a.getByRole('button', { name: 'Refresh connection', exact: true })).toHaveCount(0);
+  await a.getByRole('button', { name: 'Try again', exact: true }).click();
+  // The notice shows only while the connection needs you, so a recovered one takes it away.
+  await expect(a.getByText('AASC Cloud isn’t answering.')).toHaveCount(0);
+  await expect(a.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
   const recoveryTraffic = (await t.control('traffic'))
     .slice(trafficBefore)
     .filter((r: any) => r.device === 'a');

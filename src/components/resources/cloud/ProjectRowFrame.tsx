@@ -61,19 +61,25 @@ export function FavToggle({
   );
 }
 
-/** The row's one button. Open is a link to the project browser; Pull and Push stand out. */
+/**
+ * The row's one button. Open is a link to the project browser; Pull and Push stand out. While the cloud
+ * can't be used (`cloudAway`) the row opens its folder instead: a dead Save on every card says nothing
+ * the line above the list hasn't said.
+ */
 export function PrimaryButton({
   status,
   openUrl,
   disabled,
+  cloudAway = false,
   onRun,
 }: {
   status: ProjectStatus;
   openUrl: string | null;
   disabled: boolean;
+  cloudAway?: boolean;
   onRun: (action: ProjectAction) => void;
 }) {
-  const action = status.primary;
+  const action = status.primary && cloudAway ? 'open' : status.primary;
   if (!action) return null;
   if (action === 'open')
     return openUrl ? (
