@@ -117,6 +117,9 @@ export function createHostedAccess(config: HostedConfig, onOwnerChanged: () => v
         (claims.accessMode !== 'use' && claims.pairingKind !== 'desktop') ||
         !['get', 'regenerate'].includes(claims.pairingAction))) ||
       claims.orderId !== config.orderId ||
+      (claims.desktopGrant !== undefined && (!pairing || claims.accessMode !== 'use' ||
+        claims.pairingKind !== 'desktop' || claims.pairingAction !== 'regenerate' ||
+        typeof claims.desktopGrant !== 'string' || !UUID.test(claims.desktopGrant))) ||
       (claims.edition !== undefined && claims.edition !== 'lite' && claims.edition !== 'full') ||
       (!['verify','use','admin'].includes(claims.accessMode)) ||
       (claims.accessMode === 'admin' && (!UUID.test(claims.adminGrant ?? '') || claims.ownerEpoch !== 0 || (pairing && claims.pairingKind !== 'desktop'))) ||
@@ -225,6 +228,7 @@ export function createHostedAccess(config: HostedConfig, onOwnerChanged: () => v
       sub: claims.sub as string,
       ownerEpoch: claims.ownerEpoch as number,
       accessMode: claims.accessMode as 'verify' | 'use',
+      ...(claims.desktopGrant ? {desktopGrant: claims.desktopGrant as string} : {}),
       ...(pairing ? { pairingAction: claims.pairingAction as 'get' | 'regenerate', pairingKind: (claims.pairingKind ?? 'phone-browser') as 'desktop' | 'phone-browser' } : {}),
     };
   }

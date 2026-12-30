@@ -258,7 +258,13 @@ export interface AccountDirectory {
   machines: AccountMachine[]
 }
 
+export type XClaudeView =
+  | {state:'out';warning?:string}
+  | {state:'pending';code:string}
+  | {state:'ready';workspaces:{id:string;name:string}[]}
+  | {state:'opened'}
 export interface RemoteComputersAPI {
+  xclaude?: (action:'status'|'login'|'connect'|'logout',order?:string)=>Promise<RemoteResult<XClaudeView>>
   list(): Promise<RemoteComputer[]>
   /**
    * The key this window sends to its own server's /api/computers (plan Part A, Dec 19 2026); null to any other page.

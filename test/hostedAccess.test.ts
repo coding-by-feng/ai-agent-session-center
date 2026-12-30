@@ -852,3 +852,38 @@ it('ACP accepts the owner in another browser and on paired desktop, refuses admi
  expect((await post({action:'available'},{bearer:desktop})).status).toBe(403)
  expect((await post({action:'available'},{cookie:replacement})).status).toBe(200)
 })
+it('separates XClaude device grants and refuses revoked device and legacy authority', async () => {
+ const desktopGrant=randomUUID();
+ const issue=(grant:string)=>call('/hosted/order-pairing',{json:{ticket:ticket({aud:env.AASC_HOSTED_RUNTIME_ORIGIN+'/hosted/order-pairing',pairingKind:'desktop',pairingAction:'regenerate',desktopGrant:grant})}});
+ expect((await issue(desktopGrant)).status).toBe(403);
+ let allowed=true;
+ vi.stubGlobal('fetch',async (_url:string,opts:RequestInit)=>{
+  const {assertion}=JSON.parse(String(opts.body));
+  const body=JSON.parse(Buffer.from(assertion.split('.')[1],'base64url').toString());
+  return Response.json({authorized:allowed,desktopGrant:body.desktopGrant});
+ });
+ const result=await issue(desktopGrant);
+ expect(result.status).toBe(200);
+ const data=JSON.parse(result.body);
+ expect(data.desktopGrant).toBe(desktopGrant);
+ expect(data.expiresAt-Date.now()).toBeLessThanOrEqual(60000);
+ const code=new URLSearchParams(new URL(data.link).hash.slice(1)).get('mc');
+ expect((await issue(randomUUID())).status).toBe(200);
+ const json=(body:unknown)=>({origin:env.AASC_HOSTED_RUNTIME_ORIGIN,json:body});
+ const pair=()=>call('/api/mobile/pair',json({platform:'desktop',label:'Windows',code}));
+ allowed=false;
+ expect((await pair()).status).toBe(403);
+ allowed=true;
+ const response=await pair();
+ expect(response.status).toBe(201);
+ expect((await pair()).status).toBe(401);
+ const device=JSON.parse(response.body).data;
+ const challenge=JSON.parse((await call('/api/mobile/challenge',json({deviceId:device.deviceId}))).body).data;
+ const session=await call('/api/mobile/session',json({deviceId:device.deviceId,nonce:challenge.nonce,proof:proofForToken(device.deviceToken,challenge.nonce)}));
+ expect(session.status).toBe(200);
+ const token=JSON.parse(session.body).data.token;
+ expect(getTokenHostedIdentity(token)?.desktopGrant).toBe(desktopGrant);
+ allowed=false;
+ expect((await call('/api/mobile/challenge',json({deviceId:device.deviceId}))).status).toBe(403);
+ expect((await call('/api/private',{bearer:token})).status).toBe(401);
+});

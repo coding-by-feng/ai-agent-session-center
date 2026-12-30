@@ -21,6 +21,7 @@ interface AuthState {
   token: string | null;
   loading: boolean;
   needsLogin: boolean;
+  hosted?: boolean;
   /** Seconds left of this address's login block when the status was read; absent when not blocked. */
   lockedFor?: number;
   /** This address has a passkey to offer (server/passkeys.ts); absent otherwise. */
@@ -155,6 +156,7 @@ export function useAuth(): UseAuthReturn {
     needsLogin: false,
   });
 
+  const hostedRuntime = useRef(false);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   /** Schedule a token refresh `expiresIn` seconds from now (minus buffer). */
@@ -181,7 +183,7 @@ export function useAuth(): UseAuthReturn {
           return;
         }
         clearToken();
-        setState({ token: null, loading: false, needsLogin: true });
+        setState({ token: null, loading: false, needsLogin: true, hosted: hostedRuntime.current });
       }
     }, delayMs);
   }, []);
@@ -208,6 +210,7 @@ export function useAuth(): UseAuthReturn {
 
           if (cancelled) return;
 
+          hostedRuntime.current = data.hosted === true;
           if (!data.passwordRequired || data.authenticated) {
             setState({ token: getStoredToken(), loading: false, needsLogin: false });
             // NOT gated on getStoredToken(): the session lives in an HttpOnly
@@ -230,7 +233,7 @@ export function useAuth(): UseAuthReturn {
               return;
             }
             const lockedFor = count(data.lockedFor);
-            setState({ token: null, loading: false, needsLogin: true, ...(lockedFor ? { lockedFor } : {}), ...(data.passkeys === true ? { passkeys: true } : {}) });
+            setState({ token: null, loading: false, needsLogin: true, hosted: data.hosted === true, ...(lockedFor ? { lockedFor } : {}), ...(data.passkeys === true ? { passkeys: true } : {}) });
           }
           return; // success — stop retrying
         } catch {
@@ -239,7 +242,7 @@ export function useAuth(): UseAuthReturn {
             await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
           } else {
             // All retries exhausted — show login screen
-            setState({ token: null, loading: false, needsLogin: true });
+            setState({ token: null, loading: false, needsLogin: true, hosted: hostedRuntime.current });
           }
         }
       }
@@ -261,7 +264,7 @@ export function useAuth(): UseAuthReturn {
       // The lists kept on this device go too (not in the phone app, and not when the Mac can't be reached).
       signedOut();
       clearToken();
-      setState({ token: null, loading: false, needsLogin: true });
+      setState({ token: null, loading: false, needsLogin: true, hosted: hostedRuntime.current });
     }
     document.addEventListener('ws-auth-failed', handleAuthFailed);
 
@@ -338,7 +341,7 @@ export function useAuth(): UseAuthReturn {
     clearLists();
     // Also tell server to clear the cookie
     fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
-    setState({ token: null, loading: false, needsLogin: true });
+    setState({ token: null, loading: false, needsLogin: true, hosted: hostedRuntime.current });
   }, []);
 
   return { ...state, login, passkeyLogin, logout };

@@ -22,6 +22,7 @@
  * `[data-menu-popover]`, and this module's CSS lifts it above the panel.
  */
 import { useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+import XClaudeDevices from './XClaudeDevices';
 import Button from '@/components/ui/Button';
 import Field from '@/components/ui/Field';
 import TextArea from '@/components/ui/TextArea';
@@ -64,6 +65,7 @@ function RemoteComputersSection({ api, client }: { api: RemoteComputersAPI; clie
 
   return (
     <section className={client ? `${styles.section} ${styles.clientSection}` : styles.section} aria-label="Remote computers">
+      {api.xclaude && <XClaudeDevices request={api.xclaude} />}
       <AddComputer api={api} buttonRef={addButtonRef} onAdded={added} client={client} />
 
       {waiting.map((w) => (
