@@ -26,15 +26,17 @@ let member: string | null;
 beforeEach(async () => {
   dir = await realpath(await mkdtemp(join(tmpdir(), 'peer-full-')));
   project = join(dir, 'app');
+  await mkdir(join(dir, 'store'));
   await mkdir(project);
   await writeFile(join(project, 'README.md'), '# app\n');
   await writeFile(join(project, '.env'), 'TOKEN=x\n');
-  levels = createPeerLevelStore(dir);
+  levels = createPeerLevelStore(join(dir, 'store'));
   calls = [];
   changes = 0;
   member = null;
   const sessions: Session[] = [
     makeSession('shared-1', { projectPath: project, remoteVisible: true }),
+    makeSession('central-2', { projectPath: project, remoteVisible: true, terminalId: 'term-3', central: { centralId: 'cen-2', kind: 'global', scopeRef: null } }),
     makeSession('central-1', { projectPath: project, remoteVisible: false, terminalId: 'term-2', central: { centralId: 'cen-1', kind: 'global', scopeRef: null } }),
     makeSession('private-1', { projectPath: project, remoteVisible: false, terminalId: 'term-1' }),
   ];
@@ -51,7 +53,7 @@ beforeEach(async () => {
     levels,
     mayGrantFull: (req) => req.headers['x-aasc-window'] === 'the-window',
     onLevelsChanged: () => { changes += 1; },
-    activity: createPeerActivityLog(dir),
+    activity: createPeerActivityLog(join(dir, 'store')),
     acts: { call: async (_id, call, as) => { calls.push({ path: call.path, body: call.body, as }); return { status: 200, data: { ok: true, terminalId: 'term-new' } }; } },
     memberRule: (id) => (id === member ? () => null : null),
   }));
@@ -108,7 +110,7 @@ describe('what it opens', () => {
   it('every session, their files and new sessions; one level lower: shared sessions only', async () => {
     await grant({ people: 'manage' });
     const before = await ask('/sessions');
-    expect(ids(before.json)).toEqual(['shared-1']);
+    expect(ids(before.json)).toEqual(['central-2', 'shared-1']);
     expect(before.json.data).toMatchObject({ level: 'manage', hidden: 2 });
     expect(before.json.data.full).toBeUndefined();
     expect(before.json.data.start).toBeUndefined();
@@ -118,7 +120,7 @@ describe('what it opens', () => {
 
     await grant({ people: 'full' });
     const all = await ask('/sessions');
-    expect(ids(all.json)).toEqual(['central-1', 'private-1', 'shared-1']);
+    expect(ids(all.json)).toEqual(['central-1', 'central-2', 'private-1', 'shared-1']);
     // An older AASC reads no level it doesn't know: it is told `manage`.
     expect(all.json.data).toMatchObject({ level: 'manage', full: true, hidden: 0, start: { folders: 'any' } });
     expect((all.json.data.sessions as Array<{ files: string }>).every((s) => s.files === 'write')).toBe(true);
@@ -150,8 +152,8 @@ describe('what it opens', () => {
     // Never this computer's own central: theirs would steer it and borrow its tools.
     const central = await ask('/sessions', { actor: 'central' });
     expect(ids(central.json)).toEqual(['private-1', 'shared-1']);
-    expect((await ask('/sessions/central-1/act', { method: 'POST', actor: 'central', body: { action: 'proceed' } })).status).toBe(404);
-    expect(ids((await ask('/sessions')).json)).toEqual(['shared-1']);
+    for (const id of ['central-1', 'central-2']) expect((await ask(`/sessions/${id}/act`, { method: 'POST', actor: 'central', body: { action: 'proceed' } })).status, id).toBe(404);
+    expect(ids((await ask('/sessions')).json)).toEqual(['central-2', 'shared-1']);
   });
 
   it('nothing over plain HTTP, and nothing for a team member’s device', async () => {
@@ -225,6 +227,47 @@ describe('AASC’s own data and the home folder', () => {
     await expect(memberWrite(project2, 'data/peer-control.json', 'new')).rejects.toMatchObject({ reason: 'not-found' });
     await expect(memberWrite(project2, 'Data/peer-control.json', 'new')).rejects.toMatchObject({ reason: 'not-found' });
     expect(await readFile(join(repoData, 'peer-control.json'), 'utf8')).toBe('old');
+
+    // A second AASC's data, which isn't this server's.
+    process.env.APP_USER_DATA = data;
+    await writeFile(join(repoData, 'server-config.json'), '{}');
+    for (const p of ['data', 'data/server-config.json', 'data/peer-control.json']) await expect(memberRead(project2, p), p).rejects.toMatchObject({ reason: 'not-found' });
+    // …and one that keeps its database a folder further down.
+    await mkdir(join(home, 'other', 'data'), { recursive: true });
+    await writeFile(join(home, 'other', 'server-config.json'), '{}');
+    await writeFile(join(home, 'other', 'data', 'sessions.db'), '');
+    await expect(memberRead(join(home, 'other'), 'server-config.json')).rejects.toMatchObject({ reason: 'not-found' });
+    await expect(memberWrite(project2, 'src/owner.token', 'x')).rejects.toMatchObject({ reason: 'not-found' });
+  });
+
+  // Found in the second review: macOS reaches the same folders through its data volume's own path.
+  it('leave the projects of a home folder open when AASC keeps its data in that home folder', async () => {
+    const home = join(dir, 'home2');
+    await mkdir(join(home, 'app'), { recursive: true });
+    await writeFile(join(home, 'peer-control.json'), '{}');
+    await writeFile(join(home, 'app', 'a.txt'), 'a');
+    process.env.HOME = home;
+    process.env.APP_USER_DATA = home;
+    expect(await memberRead(join(home, 'app'), 'a.txt')).toMatchObject({ text: 'a' });
+    await expect(memberRead(home, 'app')).rejects.toMatchObject({ reason: 'not-found' });
+  });
+
+  it.runIf(process.platform === 'darwin')('are the same folders under /System/Volumes/Data', async () => {
+    const home = await realpath(await mkdtemp(join(tmpdir(), 'aasc-home-')));
+    const data = join(home, 'code', 'data');
+    await mkdir(data, { recursive: true });
+    await writeFile(join(data, 'notes.txt'), 'old');
+    process.env.HOME = home;
+    process.env.APP_USER_DATA = data;
+    const other = (p: string) => `/System/Volumes/Data${p}`;
+    expect(await realpath(other(home))).toBe(other(home)); // else this proves nothing
+    await expect(memberRead(other(home), '')).rejects.toMatchObject({ reason: 'not-found' });
+    await expect(memberRead(other(data), 'notes.txt')).rejects.toMatchObject({ reason: 'not-found' });
+    await expect(memberWrite(other(data), 'notes.txt', 'new')).rejects.toMatchObject({ reason: 'not-found' });
+    for (const up of ['/System/Volumes/Data', '/System/Volumes']) await expect(memberRead(up, ''), up).rejects.toMatchObject({ reason: 'not-found' });
+    expect(await memberStartFolder(other(data), () => true, true)).toBeNull();
+    expect(await memberStartFolder(other(home), () => true, false)).toBeNull();
+    await rm(home, { recursive: true, force: true });
   });
 });
 

@@ -13,6 +13,7 @@ import { createFileOpsRouter } from './fileOps.js';
 import { bindRemoteClientId } from './clientBinding.js';
 import { canSeeSession, remoteSeesSession, filterVisibleSessions, countHiddenSessions } from './sessionVisibility.js';
 import { hasFullComputer } from './peerControl/fullAccess.js';
+import { AASC_FILE_NAMES, aascDataInside, keepInRemoteZip } from './protectedPaths.js';
 
 // Express 5 types req.params as string | string[] and req.query similarly.
 // Our routes always use single-value params. This helper safely extracts a string.
@@ -21,7 +22,7 @@ function str(val: unknown): string {
   if (Array.isArray(val)) return String(val[0] ?? '');
   return val != null ? String(val) : '';
 }
-import { findClaudeProcess, killSession, archiveSession, setSessionTitle, setSessionCentralName, setSessionRemark, setSessionPinned, setPinnedOrder, setSessionRecap, setSessionRemoteVisible, setSessionAiPopupEnabled, setSessionHookLevel, setSessionAlertLevel, setSessionCardEffect, setSessionAccentColor, setSessionCharacterModel, setSummary, getSession, getAllSessions, detectSessionSource, createTerminalSession, findActiveSessionByConfig, deleteSessionFromMemory, clearAllSessions, resumeSession, reconnectSessionTerminal, reconnectOpsTerminal, registerSessionAlias, resolveSessionId, resumeQueueAfterCancel, syncPlanUsage, getSessionIdByTerminalId, clearSessionCentral, hasSplitTwin, healSplitCard, setLaunchResumeId, resumableIdOf, setSessionAgent } from './sessionStore.js';
+import { findClaudeProcess, killSession, archiveSession, setSessionTitle, setSessionCentralName, setSessionRemark, setSessionPinned, setPinnedOrder, setSessionRecap, setSessionRemoteVisible, setSessionAiPopupEnabled, setSessionHookLevel, setSessionAlertLevel, setSessionCardEffect, setSessionAccentColor, setSessionCharacterModel, setSummary, getSession, getAllSessions, detectSessionSource, createTerminalSession, findActiveSessionByConfig, deleteSessionFromMemory, clearAllSessions, resumeSession, reconnectSessionTerminal, reconnectOpsTerminal, registerSessionAlias, resolveSessionId, resumeQueueAfterCancel, syncPlanUsage, getSessionIdByTerminalId, getSessionByTerminalId, clearSessionCentral, hasSplitTwin, healSplitCard, setLaunchResumeId, resumableIdOf, setSessionAgent } from './sessionStore.js';
 import { planSwitch, prepareHandoff, switchRefusal } from './agentSwitch.js';
 import { noSessionIdError, relaunchLosesNothing } from './restartGuard.js';
 import { config as serverConfig, CONFIG_PATH as SERVER_CONFIG_PATH, CONFIG_DIR as SERVER_DATA_DIR } from './serverConfig.js';
@@ -199,11 +200,13 @@ function requestSees(req: Request, session: Parameters<typeof canSeeSession>[1])
 /**
  * Is a copy (fork, clone, AI popup) that another device asks for shared? With an ordinary device it is, as the session
  * it came from is (AASC-28), or the device couldn't see what it just made. A computer with Full control sees it anyway,
- * and may copy a session that isn't shared: the copy stays as private as that one, for every other device.
+ * and may copy a session that isn't shared: the copy stays as private as that one, for every other device. A popup opened
+ * inside another popup carries that one's conversation, so both must be shared.
  */
-function sharedCopy(req: Request, origin: Session | null | undefined): { remoteVisible?: true } {
+function sharedCopy(req: Request, ...origins: Array<Session | null | undefined>): { remoteVisible?: boolean } {
   if (requestIsLocal(req)) return {};
-  return hasFullComputer(req) && origin?.remoteVisible !== true ? {} : { remoteVisible: true };
+  // Said outright: left unset, this computer's "share new sessions" would share it.
+  return { remoteVisible: !hasFullComputer(req) || origins.every((s) => s?.remoteVisible === true) };
 }
 
 /** Desktop-only routes: invisible (404) to every remote device. */
@@ -2255,7 +2258,9 @@ router.post('/sessions/spawn-floating', async (req: Request, res: Response) => {
     // An AI popup a remote device asks for is shared with it, like a fork
     // (AASC-28): the phone watches it in a sheet (AASC-20). The gate above
     // already checked that the device can see the session it comes from.
-    const result = await spawnFloatingSession(body, { remoteVisible: sharedCopy(req, getSession(body.originSessionId)).remoteVisible === true });
+    const root = getSession(body.originSessionId);
+    const inside = body.spawnTerminalId ? getSessionByTerminalId(body.spawnTerminalId) : null;
+    const result = await spawnFloatingSession(body, sharedCopy(req, root, inside ?? root));
     res.json({ ok: true, ...result });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -4609,7 +4614,7 @@ router.post('/files/write', (req: Request, res: Response) => {
 });
 
 // PUT /api/files/upload (raw bytes, no base64) and GET /api/files/archive (a folder as .zip), Dec 9 2026.
-router.use(createFileTransferRouter({ isAllowedRoot: isAllowedProjectRoot, resolvePath: resolveProjectPath, onWritten: invalidateCache }));
+router.use(createFileTransferRouter({ isAllowedRoot: isAllowedProjectRoot, resolvePath: resolveProjectPath, onWritten: invalidateCache, zipKeep: (req) => (requestIsLocal(req) ? undefined : keepInRemoteZip) }));
 // Move, copy, trash with restore (Dec 16 2026, VPS file management P2). The trash is AASC's own, never in the project.
 router.use(createFileOpsRouter({
   isAllowedRoot: isAllowedProjectRoot,
@@ -4715,7 +4720,7 @@ router.get('/files/search', (req: Request, res: Response) => {
 });
 
 /** GET /api/files/grep?root=<projectPath>&q=<query>&glob=<pattern> — search file contents */
-router.get('/files/grep', (req: Request, res: Response) => {
+router.get('/files/grep', async (req: Request, res: Response) => {
   const root = str(req.query.root);
   if (!root) { res.status(400).json({ error: 'root query param required' }); return; }
   if (!isAllowedProjectRoot(root)) { res.status(400).json({ error: 'Invalid project root' }); return; }
@@ -4726,6 +4731,10 @@ router.get('/files/grep', (req: Request, res: Response) => {
 
   const globPattern = str(req.query.glob).trim() || undefined;
   const MAX_RESULTS = 500;
+  // Another device never searches AASC's own data when it is kept inside the project (the guard above refuses its paths).
+  const isLocal = requestIsLocal(req);
+  const dataInside = isLocal ? null : await aascDataInside(root);
+  const hiddenNames = isLocal ? [] : [...AASC_FILE_NAMES, 'server-config.json'];
 
   // Try ripgrep first, fall back to grep
   const tryRipgrep = () => {
@@ -4751,6 +4760,9 @@ router.get('/files/grep', (req: Request, res: Response) => {
     if (globPattern) {
       args.push('-g', globPattern);
     }
+    // After the caller's own pattern: the last one that matches decides.
+    for (const name of hiddenNames) args.push('--iglob', `!${name}`);
+    if (dataInside) args.push('--iglob', `!/${dataInside.split(sep).join('/').replace(/[*?[\]{}\\!]/g, '\\$&')}/**`);
     args.push('--', query, '.');
 
     return new Promise<{ matches: Array<{ file: string; line: number; text: string }>; truncated: boolean }>((resolve, reject) => {
@@ -4792,6 +4804,7 @@ router.get('/files/grep', (req: Request, res: Response) => {
       '--include=*.c', '--include=*.cpp', '--include=*.h',
       '--exclude-dir=node_modules', '--exclude-dir=.git', '--exclude-dir=dist',
       '--exclude-dir=build', '--exclude-dir=coverage', '--exclude-dir=__pycache__',
+      ...hiddenNames.map((name) => `--exclude=${name}`), ...(dataInside ? [`--exclude-dir=${basename(dataInside)}`] : []),
       '--', query, '.',
     ];
 

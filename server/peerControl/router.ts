@@ -245,11 +245,11 @@ export function createPeerControlRouter(deps: PeerControlRouterDeps): Router {
   type Peer = { id: string; label: string; central: string; actor: PeerActor; member: MemberRule | null; full: boolean };
   /**
    * What this caller may see: its team's grants for a member; sharing for a paired computer, everything with Full
-   * control. A central there never gets this computer's own centrals from it: no central steers another
+   * control. A central there never gets this computer's own centrals, shared or not: no central steers another
    * (mcp/policy.ts), and theirs would lend it their tools.
    */
   const sees = (p: Peer) => (s: Session): boolean =>
-    (p.member ? p.member(s) !== null : (p.full && !(p.actor === 'central' && s.central)) || deps.canSee(s));
+    p.member ? p.member(s) !== null : !(p.actor === 'central' && s.central) && (p.full || deps.canSee(s));
   const recent = new Map<string, number[]>();
   /** A sliding minute per computer; true when this call is over the limit. */
   const overLimit = (computerId: string, now = Date.now()): boolean => {

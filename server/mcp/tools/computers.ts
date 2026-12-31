@@ -12,7 +12,7 @@
 // Given to global centrals only (registry.ts `toolsFor`), and each tool checks again. Everything another computer
 // wrote (names, titles, folders, prompts, answers) is fenced as untrusted, and a refusal is AASC's own fixed words.
 
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { peerAccess, type PeerAccess, type PeerInfo } from '../../peers/peerAccess.js';
 import { markAskReported, noteAsk } from '../../peers/askWatch.js';
@@ -668,21 +668,29 @@ const computerSessionAct = defineTool({
 });
 
 /**
- * Acts that would happen twice if sent twice. The same one again within this long is a retry of one that got no answer:
- * that computer replays what it did. The others name a state (a title, a pin), so repeating one is harmless.
+ * Acts that would happen twice if sent twice. One that got no answer keeps its key, so the same act again is a retry and
+ * that computer replays what it did; an answered one is over, and the next is a new act. The others name a state (a
+ * title, a pin), so repeating one is harmless.
  */
 const ONCE_ACTS: ReadonlySet<string> = new Set(['queue_add', 'proceed', 'answer', 'restart', 'switch_agent']);
-const ACT_SAME_WINDOW_MS = 30_000;
-function actKeyOf(ctx: ToolContext, peerId: string, id: string, action: string, args: Record<string, unknown>): string | null {
+/** Shorter than that computer keeps a key's answer (ACT_KEY_TTL_MS, 10 minutes). */
+const UNANSWERED_FOR_MS = 5 * 60_000;
+const unanswered = new Map<string, { key: string; at: number }>();
+function actKeyOf(ctx: ToolContext, peerId: string, id: string, action: string, args: Record<string, unknown>): { key: string; answered: () => void } | null {
   if (!ONCE_ACTS.has(action)) return null;
-  const bucket = Math.floor(ctx.now() / ACT_SAME_WINDOW_MS);
-  return `act-${createHash('sha256').update(JSON.stringify([ctx.central.centralId, peerId, id, action, args, bucket])).digest('hex').slice(0, 24)}`;
+  const now = ctx.now();
+  for (const [old, sent] of unanswered) if (now - sent.at > UNANSWERED_FOR_MS) unanswered.delete(old);
+  const same = createHash('sha256').update(JSON.stringify([ctx.central.centralId, peerId, id, action, args])).digest('hex');
+  const sent = unanswered.get(same) ?? { key: `act-${randomUUID()}`.slice(0, 40), at: now };
+  unanswered.set(same, sent);
+  return { key: sent.key, answered: () => unanswered.delete(same) };
 }
 
 /** One act on that computer, and what it said it did. */
 async function act(ctx: ToolContext, access: PeerAccess, peer: PeerInfo, id: string, action: string, args: Record<string, unknown>, notAllowed: string) {
-  const key = actKeyOf(ctx, peer.id, id, action, args);
-  const r = await peerPost<unknown>({ access }, peer, `/sessions/${encodeURIComponent(id)}/act`, { action, args, ...(key ? { key } : {}) }, centralName(ctx));
+  const once = actKeyOf(ctx, peer.id, id, action, args);
+  const r = await peerPost<unknown>({ access }, peer, `/sessions/${encodeURIComponent(id)}/act`, { action, args, ...(once ? { key: once.key } : {}) }, centralName(ctx));
+  if (r.ok || (r.reason !== 'offline' && r.reason !== 'error')) once?.answered();
   if (!r.ok) {
     // The connection ended before an answer: it may have been done all the same.
     if (r.reason === 'offline') {

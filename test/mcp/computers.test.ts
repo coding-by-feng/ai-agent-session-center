@@ -313,7 +313,7 @@ describe('computer_session_end and computer_session_start', () => {
     const started = await run('computer_session_start', { computer: 'macbook-air', folder: '~/exmouth' }, ctx);
     expect((started.data as { sessionId: string }).sessionId).toBe('term-9');
     const bodies = fetchMock.mock.calls.map((c) => c as unknown as [string, RequestInit]).filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(String(init.body)));
-    expect(bodies).toEqual([{ action: 'switch_agent', args: { to: 'codex' }, key: expect.stringMatching(/^act-[0-9a-f]{24}$/) }, { folder: '~/exmouth', agent: 'claude' }]);
+    expect(bodies).toEqual([{ action: 'switch_agent', args: { to: 'codex' }, key: expect.stringMatching(/^act-[0-9a-f-]{36}$/) }, { folder: '~/exmouth', agent: 'claude' }]);
   });
 
   it('names the setting that is missing there', async () => {
@@ -328,21 +328,24 @@ describe('computer_session_act', () => {
 
   // Found in review: a call that gave up after 8 s was sent again, and "proceed" was typed twice.
   it('names a retry of what would happen twice, and says an unanswered act may have been done', async () => {
-    answers = { [`${AIR}/sessions/air-sess-1/act`]: () => json(200, { success: true, data: { sessionId: 'air-sess-1', action: 'proceed', done: 'typed' } }) };
     const ctx = makeCtx().ctx;
     const sent = () => fetchMock.mock.calls.map((c) => c as unknown as [string, RequestInit]).filter(([, i]) => i?.method === 'POST').map(([, i]) => JSON.parse(String(i.body)) as { key?: string });
-    await run('computer_session_act', { computer: 'macbook-air', id: 'air-sess-1', action: 'proceed' }, ctx);
-    await run('computer_session_act', { computer: 'macbook-air', id: 'air-sess-1', action: 'proceed' }, ctx);
-    const [a, b] = sent();
+    const proceed = { computer: 'macbook-air', id: 'air-sess-1', action: 'proceed' };
+    answers = { [`${AIR}/sessions/air-sess-1/act`]: () => { throw new Error('timed out'); } };
+    const err = await runRefused('computer_session_act', proceed, ctx);
+    expect(err.message).toMatch(/may or may not have been done/);
+    answers = { [`${AIR}/sessions/air-sess-1/act`]: () => json(200, { success: true, data: { sessionId: 'air-sess-1', action: 'proceed', done: 'typed' } }) };
+    await run('computer_session_act', proceed, ctx);
+    // Answered: the next one is the person's or the central's new act, not a retry.
+    await run('computer_session_act', proceed, ctx);
+    const [a, b, c] = sent();
     expect(a.key).toMatch(/^act-/);
     expect(b.key).toBe(a.key);
+    expect(c.key).not.toBe(a.key);
     fetchMock.mockClear();
     answers = { [`${AIR}/sessions/air-sess-1/act`]: () => json(200, { success: true, data: { sessionId: 'air-sess-1', action: 'pin', done: 'pinned' } }) };
     await run('computer_session_act', { computer: 'macbook-air', id: 'air-sess-1', action: 'pin', args: { pinned: true } }, ctx);
     expect(sent()[0].key).toBeUndefined();
-    answers = { [`${AIR}/sessions/air-sess-1/act`]: () => { throw new Error('timed out'); } };
-    const err = await runRefused('computer_session_act', { computer: 'macbook-air', id: 'air-sess-1', action: 'proceed' }, ctx);
-    expect(err.message).toMatch(/may or may not have been done/);
   });
 
   it('pins, prompts and answers, but never “always allow”', async () => {

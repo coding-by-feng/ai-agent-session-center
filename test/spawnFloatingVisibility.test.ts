@@ -124,10 +124,10 @@ describe('spawn-floating from a remote device', () => {
 });
 
 describe('spawn-floating on the Mac', () => {
-  it('keeps the popup local', async () => {
+  it('shares nothing itself: “share new sessions” decides, as for any new session here', async () => {
     const res = await call('POST', '/sessions/spawn-floating', {}, { ...BODY, originSessionId: 'fv-hidden' });
     expect(res.status).toBe(200);
-    expect(spawner.spawnFloatingSession.mock.calls[0][1]).toEqual({ remoteVisible: false });
+    expect(spawner.spawnFloatingSession.mock.calls[0][1]).toEqual({});
   });
 });
 

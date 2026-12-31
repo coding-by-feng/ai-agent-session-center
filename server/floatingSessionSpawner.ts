@@ -144,7 +144,8 @@ export function buildForkCommand(cli: 'claude' | 'codex', originSessionId: strin
  * caller is responsible for surfacing the error to the client.
  */
 export interface SpawnFloatingOptions {
-  /** Share the new session with remote devices: set when a remote device asked for it (AASC-20). */
+  /** Share the new session with remote devices: set when a remote device asked for it (AASC-20). False: never, whatever
+   *  "share new sessions" says. Unset: that setting decides. */
   remoteVisible?: boolean;
 }
 
@@ -288,7 +289,7 @@ export async function spawnFloatingSession(
     isFork: true,
     isFloating: true,
     originSessionId: args.originSessionId,
-    ...(options.remoteVisible ? { remoteVisible: true } : {}),
+    ...(options.remoteVisible === undefined ? {} : { remoteVisible: options.remoteVisible }),
   });
 
   let prefix = '';

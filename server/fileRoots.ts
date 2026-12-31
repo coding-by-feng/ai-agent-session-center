@@ -6,10 +6,12 @@
  * reach less: only folders AASC already knows as projects (a live session's folder, a Claude project, a folder a
  * session ran in), and folders inside them. Never the home folder, a folder above it, or a folder under a home
  * dot-folder (`~/.ssh`, `~/.aws`, `~/.config`…), even when a session once ran there. A paired phone reaches none of
- * these routes at all (`phoneProfile.ts`).
+ * these routes at all (`phoneProfile.ts`). Nor AASC's own data or `~/Library`, wherever the project is: that is asked of
+ * the disk, for the root and every path a request names (`protectedPaths.ts`, Dec 31 2026).
  */
 import { homedir } from 'node:os';
-import { isAbsolute, normalize, sep } from 'node:path';
+import { isAbsolute, normalize, resolve, sep } from 'node:path';
+import { aascDataInside, protectedPlaceOf } from './protectedPaths.js';
 
 export interface FileRootDeps {
   home?: string;
@@ -53,10 +55,32 @@ export function rootFromRequest(req: RootRequest): string {
   const fromQuery = first(req.query.root);
   const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
   const fromBody = first(body.root);
+  // It looks up its absolute `path`, whatever root comes with it.
+  if (/^\/files\/resolve\/?$/i.test(req.path)) return first(req.query.path);
   if (fromQuery && fromBody && fromQuery !== fromBody) return '';
-  if (fromQuery || fromBody) return fromQuery || fromBody;
-  if (req.path === '/files/resolve') return first(req.query.path);
-  return '';
+  return fromQuery || fromBody;
+}
+
+const strings = (v: unknown): string[] =>
+  typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(strings) : v && typeof v === 'object' ? Object.values(v).flatMap(strings) : [];
+
+/** Every path inside the root a Files request names: `path`, `paths`, and both ends of each of a move's `items`. */
+export function pathsFromRequest(req: RootRequest): string[] {
+  const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+  return [req.query.path, req.query.paths, body.path, body.paths, body.items].flatMap(strings);
+}
+
+/** Routes that take a whole folder with what is in it: not one that holds AASC's data. */
+const WHOLE_FOLDER_ROUTES = /^\/files\/(archive|move|copy|trash|delete)\/?$/i;
+
+/** Does this request reach a protected place under `root`, which `remoteFileAccess` allowed? */
+export async function reachesProtected(root: string, req: RootRequest): Promise<boolean> {
+  const named = /^\/files\/resolve\/?$/i.test(req.path) ? [] : pathsFromRequest(req);
+  const targets = [root, ...named.map((p) => resolve(root, p.replace(/^[\\/]+/, '')))];
+  for (const t of targets) if (await protectedPlaceOf(t)) return true;
+  if (!WHOLE_FOLDER_ROUTES.test(req.path)) return false;
+  for (const t of named.length > 0 ? targets.slice(1) : targets) if ((await aascDataInside(t)) !== null) return true;
+  return false;
 }
 
 export interface RemoteFileGuardDeps extends FileRootDeps {
@@ -73,10 +97,17 @@ export interface RemoteFileGuardDeps extends FileRootDeps {
 export function createRemoteFileGuard(deps: RemoteFileGuardDeps): import('express').RequestHandler {
   return (req, res, next) => {
     if (deps.isLocal(req)) { next(); return; }
-    const target = rootFromRequest({ query: req.query as Record<string, unknown>, body: req.body, path: req.path.startsWith('/files') ? req.path : `/files${req.path}` });
+    const asked: RootRequest = { query: req.query as Record<string, unknown>, body: req.body, path: req.path.startsWith('/files') ? req.path : `/files${req.path}` };
+    const target = rootFromRequest(asked);
+    const refuse = (reason: string): void => {
+      deps.onRefused?.(target, reason);
+      res.status(403).json({ error: reason, code: 'root_not_allowed' });
+    };
     const access = remoteFileAccess(target, deps);
-    if (access.ok) { next(); return; }
-    deps.onRefused?.(target, access.reason);
-    res.status(403).json({ error: access.reason, code: 'root_not_allowed' });
+    if (!access.ok) { refuse(access.reason); return; }
+    void reachesProtected(target, asked).then(
+      (yes) => { if (yes) refuse('That folder is never opened from another device'); else next(); },
+      () => refuse('That folder could not be checked'),
+    );
   };
 }

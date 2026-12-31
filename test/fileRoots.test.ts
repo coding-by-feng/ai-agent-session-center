@@ -44,17 +44,19 @@ describe('rootFromRequest', () => {
     expect(rootFromRequest({ query: {}, body: { root: '/c/d' }, path: '/files/write' })).toBe('/c/d');
     expect(rootFromRequest({ query: { path: '/e/f/g.txt' }, body: undefined, path: '/files/resolve' })).toBe('/e/f/g.txt');
     expect(rootFromRequest({ query: {}, body: {}, path: '/files/list' })).toBe('');
+    // Its path is what it looks up, so a known root beside it changes nothing.
+    expect(rootFromRequest({ query: { root: '/a/b', path: '/etc/passwd' }, body: undefined, path: '/files/resolve' })).toBe('/etc/passwd');
   });
 });
 
 describe('createRemoteFileGuard (mounted on /files)', () => {
-  const rig = async (local: boolean) => {
+  const rig = async (local: boolean, known = ['/home/kason/apps/shop'], home = HOME) => {
     const express = (await import('express')).default;
     const { createServer } = await import('node:http');
     const { createRemoteFileGuard } = await import('../server/fileRoots.js');
     const app = express();
     app.use(express.json());
-    app.use('/api/files', createRemoteFileGuard({ ...deps(['/home/kason/apps/shop']), isLocal: () => local }));
+    app.use('/api/files', createRemoteFileGuard({ home, knownRoots: () => known, isLocal: () => local }));
     app.all('/api/files/{*rest}', (_req, res) => { res.json({ ok: true }); });
     const server = createServer(app);
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -75,6 +77,76 @@ describe('createRemoteFileGuard (mounted on /files)', () => {
     expect((await fetch(`${remote.url}/files/resolve?path=/etc/passwd`)).status).toBe(403);
     expect((await fetch(`${remote.url}/files/upload?root=/srv/x&path=a`, { method: 'PUT', body: 'x' })).status).toBe(403);
     await remote.close();
+  });
+});
+
+// Found in review (Dec 31 2026): AASC's data inside a known project could be rewritten from the Files tab, levels and all.
+describe('AASC’s own data inside a known project', () => {
+  it('is out of reach of every Files route, for a remote device only', async () => {
+    const { mkdtemp, mkdir, writeFile, symlink, realpath, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const express = (await import('express')).default;
+    const { createServer } = await import('node:http');
+    const { createRemoteFileGuard } = await import('../server/fileRoots.js');
+    const project = await realpath(await mkdtemp(join(tmpdir(), 'aasc-files-')));
+    await mkdir(join(project, 'data'));
+    await mkdir(join(project, 'src'));
+    await writeFile(join(project, 'data', 'notes.txt'), 'x');
+    await symlink(join(project, 'data'), join(project, 'src', 'link'));
+    const before = process.env.APP_USER_DATA;
+    process.env.APP_USER_DATA = join(project, 'data');
+    const app = express();
+    app.use(express.json());
+    app.use('/api/files', createRemoteFileGuard({ ...deps([project]), isLocal: (req) => req.headers['x-local'] === '1' }));
+    app.all('/api/files/{*rest}', (_req, res) => { res.json({ ok: true }); });
+    const server = createServer(app);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/files`;
+    const get = (path: string, headers = {}) => fetch(`${url}${path}${path.includes('?') ? '&' : '?'}root=${encodeURIComponent(project)}`, { headers }).then((r) => r.status);
+    const post = (path: string, body: object) => fetch(`${url}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ root: project, ...body }) }).then((r) => r.status);
+    try {
+      for (const p of ['/read?path=data/notes.txt', '/list?path=/data', '/read?path=src/link/notes.txt', '/read?path=src/../data/notes.txt', '/archive', '/archive?paths=src&paths=data', '/ARCHIVE']) expect(await get(p), p).toBe(403);
+      expect(await post('/write', { path: '/data/peer-control.json', content: '{}' })).toBe(403);
+      expect(await post('/write', { path: 'data/new/deep.txt', content: '' })).toBe(403);
+      for (const items of [[{ from: 'data/notes.txt', to: 'a.txt' }], [{ from: 'src/a.ts', to: 'data/peer-control.json' }]]) expect(await post('/move', { items })).toBe(403);
+      expect(await post('/trash', { paths: ['src', 'data'] })).toBe(403);
+      expect(await fetch(`${url}/resolve?path=${encodeURIComponent(join(project, 'data', 'notes.txt'))}`).then((r) => r.status)).toBe(403);
+      for (const p of ['/read?path=src/a.ts', '/list?path=/', '/archive?path=src/new', '/search?q=data']) expect(await get(p), p).toBe(200);
+      expect(await get('/read?path=data/notes.txt', { 'x-local': '1' })).toBe(200);
+    } finally {
+      if (before === undefined) delete process.env.APP_USER_DATA;
+      else process.env.APP_USER_DATA = before;
+      await new Promise<void>((r) => server.close(() => r()));
+      await rm(project, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('protectedPaths', () => {
+  it.runIf(process.platform === 'darwin')('refuses a folder named by its number on the disk, which opens but has no real path', async () => {
+    const { stat, realpath } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { protectedPlaceOf } = await import('../server/protectedPaths.js');
+    const s = await stat(tmpdir());
+    const byNumber = `/.vol/${s.dev}/${s.ino}`;
+    expect((await stat(byNumber)).ino).toBe(s.ino); // it opens
+    await expect(realpath(byNumber)).rejects.toThrow();
+    expect(await protectedPlaceOf(byNumber)).toBe('unknown');
+    expect(await protectedPlaceOf(`${byNumber}/new-file`)).toBe('unknown');
+  });
+
+  it('leaves another AASC’s data out of a .zip for another device', async () => {
+    const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { listArchiveEntries } = await import('../server/fileTransfer.js');
+    const { keepInRemoteZip } = await import('../server/protectedPaths.js');
+    const dir = await mkdtemp(join(tmpdir(), 'aasc-zip-'));
+    await mkdir(join(dir, 'app', 'data'), { recursive: true });
+    for (const f of ['app/a.ts', 'app/data/server-config.json', 'app/data/sessions.db', 'app/owner.token.md']) await writeFile(join(dir, f), 'x');
+    expect((await listArchiveEntries(dir, 100, keepInRemoteZip))!.map((e) => e.name).sort()).toEqual(['app/a.ts', 'app/owner.token.md']);
+    await rm(dir, { recursive: true, force: true });
   });
 });
 

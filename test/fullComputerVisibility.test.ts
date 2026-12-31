@@ -153,8 +153,8 @@ describe('who a session came from', () => {
 });
 
 describe('the session routes', () => {
-  const get = async (path: string, computer: string, over: Record<string, string> = {}, method = 'GET') => {
-    const res = await fetch(`${base}${path}`, { method, headers: { 'X-Forwarded-For': '100.70.0.2', 'x-test-secure': '1', Authorization: `Bearer ${auth.createComputerToken(computer)}`, ...over } });
+  const get = async (path: string, computer: string, over: Record<string, string> = {}, method = 'GET', body?: object) => {
+    const res = await fetch(`${base}${path}`, { method, ...(body ? { body: JSON.stringify(body) } : {}), headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), 'X-Forwarded-For': '100.70.0.2', 'x-test-secure': '1', Authorization: `Bearer ${auth.createComputerToken(computer)}`, ...over } });
     return { status: res.status, json: await res.json().catch(() => ({})) as Record<string, unknown> };
   };
 
@@ -179,10 +179,20 @@ describe('the session routes', () => {
 
   // Found in review: a copy it made of an unshared session was shared with every phone and computer.
   it('keep a copy as private as the session it came from', async () => {
-    for (const [origin, computer, shared] of [['fc-hidden', FULL, undefined], ['fc-shared', FULL, true], ['fc-shared', LOWER, true]] as const) {
+    for (const [origin, computer, shared] of [['fc-hidden', FULL, false], ['fc-shared', FULL, true], ['fc-shared', LOWER, true]] as const) {
       const res = await get(`/sessions/${origin}/clone`, computer, {}, 'POST');
       expect(res.status, origin).toBe(200);
-      expect(store.getSession(String(res.json.terminalId))?.remoteVisible || undefined, `${origin} by ${computer}`).toBe(shared);
+      expect(store.getSession(String(res.json.terminalId))?.remoteVisible, `${origin} by ${computer}`).toBe(shared);
+    }
+  });
+
+  // A popup opened inside another popup carries that one's conversation, not only the first session's.
+  it('keep a popup private when either session behind it is', async () => {
+    const hiddenTerminal = store.getSession('fc-hidden')!.terminalId!;
+    for (const [spawnTerminalId, shared] of [[undefined, true], [hiddenTerminal, false]] as const) {
+      const res = await get('/sessions/spawn-floating', FULL, {}, 'POST', { originSessionId: 'fc-shared', spawnTerminalId, mode: 'custom', selection: 'x', customPrompt: 'why?', nativeLanguage: 'English', learningLanguage: 'Spanish' });
+      expect(res.status, JSON.stringify(res.json)).toBe(200);
+      expect(store.getSession(String(res.json.terminalId))?.remoteVisible, String(spawnTerminalId)).toBe(shared);
     }
   });
 

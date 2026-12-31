@@ -50,6 +50,8 @@ export type ExistsPolicy = 'fail' | 'replace' | 'rename';
 export interface FileTransferDeps {
   isAllowedRoot: (root: string) => boolean;
   resolvePath: (root: string, relPath: string) => string | null;
+  /** What a .zip for this request leaves out (false). Absent: nothing. */
+  zipKeep?: (req: Request) => ((abs: string) => boolean) | undefined;
   /** After a write: refresh the project's file index. */
   onWritten?: (root: string) => void;
   /** Free bytes on the disk holding `dir`; null when unknown. Injected by tests. */
@@ -262,7 +264,7 @@ async function handleSelectionArchive(req: Request, res: Response, deps: FileTra
       : basename(full);
     names.add(top.toLowerCase());
     if (info.isDirectory()) {
-      const inner = await listArchiveEntries(full, MAX_ARCHIVE_ENTRIES - entries.length);
+      const inner = await listArchiveEntries(full, MAX_ARCHIVE_ENTRIES - entries.length, deps.zipKeep?.(req));
       if (!inner) { res.status(413).json({ error: `More than ${MAX_ARCHIVE_ENTRIES} files chosen`, code: 'too_many' }); return; }
       if (inner.length === 0) entries.push({ abs: full, name: `${top}/`, dir: true });
       for (const e of inner) entries.push({ ...e, name: `${top}/${e.name}` });
@@ -289,7 +291,7 @@ async function handleArchive(req: Request, res: Response, deps: FileTransferDeps
   if (!info) { res.status(404).json({ error: 'Folder not found' }); return; }
   if (!info.isDirectory()) { res.status(400).json({ error: 'Not a folder' }); return; }
 
-  await sendFolderZip(res, full, relPath);
+  await sendFolderZip(res, full, relPath, deps.zipKeep?.(req));
 }
 
 /** One folder as "<name>.zip". `keep`: a phone's zip leaves out what it may not read (phoneFolderKeep). */
