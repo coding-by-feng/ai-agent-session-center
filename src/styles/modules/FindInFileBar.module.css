@@ -29,10 +29,10 @@
 .input {
   flex: 1;
   min-width: 80px;
-  background: #1a1a2e;
-  border: 1px solid #3a3a5c;
+  background: var(--bg-panel);
+  border: 1px solid var(--control-line);
   border-radius: 4px;
-  color: #e0e0e0;
+  color: var(--text-primary);
   font-family: 'JetBrains Mono', monospace;
   font-size: 12px;
   padding: 4px 8px;
@@ -40,8 +40,8 @@
 }
 
 .input:focus {
-  border-color: #00d4ff;
-  box-shadow: 0 0 0 1px rgba(0, 212, 255, 0.25);
+  border-color: var(--accent-cyan);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-cyan) 25%, transparent);
 }
 
 .toggleBtn {
@@ -65,8 +65,8 @@
 
 .toggleBtnActive {
   color: var(--accent-cyan, #00d4ff) !important;
-  border-color: rgba(0, 229, 255, 0.35) !important;
-  background: rgba(0, 229, 255, 0.08) !important;
+  border-color: color-mix(in srgb, var(--accent-cyan) 35%, transparent) !important;
+  background: color-mix(in srgb, var(--accent-cyan) 8%, transparent) !important;
 }
 
 .count {
@@ -84,7 +84,7 @@
 }
 
 .countWrapped {
-  background: rgba(255, 200, 0, 0.15);
+  background: color-mix(in srgb, var(--accent-yellow) 15%, transparent);
   color: var(--accent-yellow, #ffcc44);
 }
 

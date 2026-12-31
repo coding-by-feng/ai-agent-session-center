@@ -191,8 +191,8 @@
   transition: color 0.15s, background 0.15s;
   vertical-align: middle;
 }
-.splitToggle:hover { color: var(--accent-text, var(--accent-cyan)); background: rgba(0, 229, 255, 0.1); }
-.splitToggle[data-open] { color: var(--accent-text, var(--accent-cyan)); background: rgba(0, 229, 255, 0.1); }
+.splitToggle:hover { color: var(--accent-text, var(--accent-cyan)); background: color-mix(in srgb, var(--accent-cyan) 10%, transparent); }
+.splitToggle[data-open] { color: var(--accent-text, var(--accent-cyan)); background: color-mix(in srgb, var(--accent-cyan) 10%, transparent); }
 
 /* The PROJECT tab's layout menu (TabLayoutMenu, Dec 16 2026): portaled to <body>, fixed, placed and
    clamped by the component. It shares the portal-menu layer: at 60 it opened under .detailOverlay
@@ -229,8 +229,8 @@
   text-align: left;
   cursor: pointer;
 }
-.tabLayoutItem:hover { background: rgba(0, 229, 255, 0.1); }
-.tabLayoutItem:active { background: rgba(0, 229, 255, 0.18); }
+.tabLayoutItem:hover { background: color-mix(in srgb, var(--accent-cyan) 10%, transparent); }
+.tabLayoutItem:active { background: color-mix(in srgb, var(--accent-cyan) 18%, transparent); }
 .tabLayoutItem:focus-visible { outline: 1.5px solid var(--accent-cyan, #00e5ff); outline-offset: -1px; }
 .tabLayoutCheck { color: var(--accent-text, var(--accent-cyan)); }
 .tabLayoutIcon { display: inline-flex; color: var(--text-secondary); }
@@ -277,7 +277,7 @@
 }
 .splitDivider:hover {
   background: var(--accent-cyan);
-  box-shadow: 0 0 6px rgba(0, 229, 255, 0.3);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent-cyan) 30%, transparent);
 }
 .splitRight {
   flex: 1;
@@ -315,7 +315,7 @@
 }
 .stackedDivider:hover {
   background: var(--accent-cyan);
-  box-shadow: 0 0 6px rgba(0, 229, 255, 0.3);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent-cyan) 30%, transparent);
 }
 .stackedBottom {
   flex: 1;
@@ -358,7 +358,7 @@
 }
 .searchInput:focus {
   border-color: var(--accent-cyan);
-  box-shadow: 0 0 0 1px rgba(0, 229, 255, 0.2);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-cyan) 20%, transparent);
 }
 .searchCount {
   font-family: var(--font-mono);
@@ -437,12 +437,12 @@
 .convEvent { padding: 6px 12px; border-left-color: var(--text-dim, #6a6a8a); opacity: 0.7; }
 
 .convRole { font-size: 9px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; display: inline-block; padding: 1px 6px; border-radius: 2px; margin-right: 8px; }
-.convUser .convRole { color: var(--accent-text, var(--accent-cyan)); background: rgba(0, 229, 255, 0.1); }
-.convClaude .convRole { color: var(--accent-green, #00ff88); background: rgba(0, 255, 136, 0.1); }
-.convAssistant .convRole { color: var(--accent-green, #00ff88); background: rgba(0, 255, 136, 0.1); }
-.convTool .convRole { color: var(--accent-orange, #ff9100); background: rgba(255, 145, 0, 0.1); }
-.convToolFailed .convRole { color: var(--accent-red, #ff3b6b); background: rgba(255, 59, 107, 0.12); }
-.convEvent .convRole { color: var(--text-secondary); background: rgba(255, 255, 255, 0.05); }
+.convUser .convRole { color: var(--accent-text, var(--accent-cyan)); background: color-mix(in srgb, var(--accent-cyan) 10%, transparent); }
+.convClaude .convRole { color: var(--green-text); background: color-mix(in srgb, var(--accent-green) 10%, transparent); }
+.convAssistant .convRole { color: var(--green-text); background: color-mix(in srgb, var(--accent-green) 10%, transparent); }
+.convTool .convRole { color: var(--orange-text); background: color-mix(in srgb, var(--accent-orange) 10%, transparent); }
+.convToolFailed .convRole { color: var(--error-text); background: color-mix(in srgb, var(--accent-red) 12%, transparent); }
+.convEvent .convRole { color: var(--text-secondary); background: color-mix(in srgb, var(--text-primary) 5%, transparent); }
 /* A prompt the queue sent: outlined, so it reads as a qualifier of USER rather than a second role.
    Text is --text-primary: --accent-purple fails 4.5:1 in solarized/nord/cyberpunk.
    The negative margin cancels .convRole's margin-right so it sits 4px from USER. */
@@ -498,7 +498,7 @@
 .convFilterPills { display: flex; gap: 4px; }
 .convFilterPill { background: none; border: 1px solid var(--border-subtle); color: var(--text-secondary); font-family: var(--font-mono); font-size: 9px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; padding: 3px 9px; border-radius: 3px; cursor: pointer; transition: color 0.15s, border-color 0.15s, background 0.15s; }
 .convFilterPill:hover { color: var(--text-primary); border-color: var(--text-dim); }
-.convFilterPillActive { color: var(--accent-text, var(--accent-cyan)); border-color: var(--accent-cyan, #00e5ff); background: rgba(0, 229, 255, 0.1); }
+.convFilterPillActive { color: var(--accent-text, var(--accent-cyan)); border-color: var(--accent-cyan, #00e5ff); background: color-mix(in srgb, var(--accent-cyan) 10%, transparent); }
 .convJumpLatest { margin-left: auto; background: none; border: 1px solid var(--border-subtle); color: var(--text-secondary); font-family: var(--font-mono); font-size: 9px; font-weight: 700; letter-spacing: 0.8px; padding: 3px 9px; border-radius: 3px; cursor: pointer; transition: color 0.15s, border-color 0.15s; }
 .convJumpLatest:hover:not(:disabled) { color: var(--accent-cyan, #00e5ff); border-color: var(--accent-cyan, #00e5ff); }
 .convJumpLatest:disabled { opacity: 0.35; cursor: default; }
@@ -553,8 +553,8 @@
 .convSystemRow[data-kind='skill'] .convSystemLabel { color: var(--accent-yellow, #ffcc00); }
 .convSystemRow[data-kind='reminder'] { border-left-color: color-mix(in srgb, var(--accent-orange, #ff9100) 50%, transparent); }
 .convSystemRow[data-kind='reminder'] .convSystemLabel { color: var(--accent-orange, #ff9100); }
-.convSystemRow[data-kind='hook'] { border-left-color: color-mix(in srgb, #4a9eff 50%, transparent); }
-.convSystemRow[data-kind='hook'] .convSystemLabel { color: #4a9eff; }
+.convSystemRow[data-kind='hook'] { border-left-color: color-mix(in srgb, var(--accent-purple) 50%, transparent); }
+.convSystemRow[data-kind='hook'] .convSystemLabel { color: var(--purple-text); }
 .convSystemRow[data-kind='skill'] .convSystemHeader,
 .convSystemRow[data-kind='reminder'] .convSystemHeader,
 .convSystemRow[data-kind='hook'] .convSystemHeader { opacity: 0.82; }
@@ -571,42 +571,42 @@
    it read as a fourth button with nothing to click. The differentiators are
    structural, not colour: pill radius instead of 4px, no border, normal weight,
    sentence case instead of bold uppercase, and a help cursor. */
-.ctrlInterrupted { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; background: rgba(255, 184, 108, 0.1); border: none; color: var(--accent-orange, #ffb86c); font-family: var(--font-mono); font-size: 9px; font-weight: 400; letter-spacing: 0.3px; padding: 4px 9px; border-radius: 999px; cursor: help; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctrlInterrupted { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; background: color-mix(in srgb, var(--accent-orange) 10%, transparent); border: none; color: var(--orange-text); font-family: var(--font-mono); font-size: 9px; font-weight: 400; letter-spacing: 0.3px; padding: 4px 9px; border-radius: 999px; cursor: help; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ctrlBtn:hover { background: var(--bg-subtle-strong); color: var(--text-primary); }
-.ctrlBtn.resume { color: var(--accent-green); border-color: rgba(80, 250, 123, 0.3); }
-.ctrlBtn.resume:hover { background: rgba(80, 250, 123, 0.15); }
+.ctrlBtn.resume { color: var(--green-text); border-color: color-mix(in srgb, var(--accent-green) 30%, transparent); }
+.ctrlBtn.resume:hover { background: color-mix(in srgb, var(--accent-green) 15%, transparent); }
 .ctrlBtn.resume:disabled { opacity: 0.4; cursor: not-allowed; }
-.ctrlBtn.kill { color: var(--accent-red); border-color: rgba(255, 51, 85, 0.3); }
-.ctrlBtn.kill:hover { background: rgba(255, 51, 85, 0.15); }
-.ctrlBtn.archive { color: var(--accent-purple); border-color: rgba(170, 102, 255, 0.3); }
-.ctrlBtn.archive:hover { background: rgba(170, 102, 255, 0.15); }
-.ctrlBtn.delete { color: #ff4444; border-color: rgba(255, 68, 68, 0.3); }
-.ctrlBtn.delete:hover { background: rgba(255, 68, 68, 0.2); }
-.ctrlBtn.queue { color: #00e5ff; border-color: rgba(0, 229, 255, 0.4); }
-.ctrlBtn.queue:hover { background: rgba(0, 229, 255, 0.15); }
+.ctrlBtn.kill { color: var(--error-text); border-color: color-mix(in srgb, var(--accent-red) 30%, transparent); }
+.ctrlBtn.kill:hover { background: color-mix(in srgb, var(--accent-red) 15%, transparent); }
+.ctrlBtn.archive { color: var(--purple-text); border-color: color-mix(in srgb, var(--accent-purple) 30%, transparent); }
+.ctrlBtn.archive:hover { background: color-mix(in srgb, var(--accent-purple) 15%, transparent); }
+.ctrlBtn.delete { color: var(--error-text); border-color: color-mix(in srgb, var(--accent-red) 30%, transparent); }
+.ctrlBtn.delete:hover { background: color-mix(in srgb, var(--accent-red) 20%, transparent); }
+.ctrlBtn.queue { color: var(--accent-text); border-color: color-mix(in srgb, var(--accent-cyan) 40%, transparent); }
+.ctrlBtn.queue:hover { background: color-mix(in srgb, var(--accent-cyan) 15%, transparent); }
 .ctrlBtn.mute { color: var(--text-secondary); border-color: rgba(150, 150, 150, 0.3); }
 .ctrlBtn.mute:hover { background: rgba(150, 150, 150, 0.15); }
-.ctrlBtn.muted { color: var(--accent-yellow); border-color: rgba(255, 204, 0, 0.3); background: rgba(255, 204, 0, 0.1); }
-.ctrlBtn.muted:hover { background: rgba(255, 204, 0, 0.2); }
-.ctrlBtn.alert { color: var(--accent-orange); border-color: rgba(255, 145, 0, 0.3); }
-.ctrlBtn.alert:hover { background: rgba(255, 145, 0, 0.15); }
+.ctrlBtn.muted { color: var(--yellow-text); border-color: color-mix(in srgb, var(--accent-yellow) 30%, transparent); background: color-mix(in srgb, var(--accent-yellow) 10%, transparent); }
+.ctrlBtn.muted:hover { background: color-mix(in srgb, var(--accent-yellow) 20%, transparent); }
+.ctrlBtn.alert { color: var(--orange-text); border-color: color-mix(in srgb, var(--accent-orange) 30%, transparent); }
+.ctrlBtn.alert:hover { background: color-mix(in srgb, var(--accent-orange) 15%, transparent); }
 /* Remote-visibility toggle. Cyan (the "connected device" accent used by the
    presence chip) rather than green/orange, which already mean success and
    alert on this bar. The OFF state deliberately keeps the default neutral
    style — host-only is the safe default and should not read as a warning. */
-.ctrlBtn.remoteShared { color: var(--accent-text, var(--accent-cyan)); border-color: var(--accent-cyan, #00e5ff); background: rgba(0, 229, 255, 0.18); font-weight: 900; }
-.ctrlBtn.remoteShared:hover { background: rgba(0, 229, 255, 0.28); }
+.ctrlBtn.remoteShared { color: var(--accent-text, var(--accent-cyan)); border-color: var(--accent-cyan, #00e5ff); background: color-mix(in srgb, var(--accent-cyan) 18%, transparent); font-weight: 900; }
+.ctrlBtn.remoteShared:hover { background: color-mix(in srgb, var(--accent-cyan) 28%, transparent); }
 
-.ctrlBtn.alertActive { color: var(--accent-orange); border-color: var(--accent-orange); background: rgba(255, 145, 0, 0.2); font-weight: 900; }
-.ctrlBtn.alertActive:hover { background: rgba(255, 145, 0, 0.3); }
-.ctrlBtn.summarize { color: #ffcc00; border-color: rgba(255, 204, 0, 0.3); }
-.ctrlBtn.summarize:hover { background: rgba(255, 204, 0, 0.15); }
+.ctrlBtn.alertActive { color: var(--orange-text); border-color: var(--accent-orange); background: color-mix(in srgb, var(--accent-orange) 20%, transparent); font-weight: 900; }
+.ctrlBtn.alertActive:hover { background: color-mix(in srgb, var(--accent-orange) 30%, transparent); }
+.ctrlBtn.summarize { color: var(--yellow-text); border-color: color-mix(in srgb, var(--accent-yellow) 30%, transparent); }
+.ctrlBtn.summarize:hover { background: color-mix(in srgb, var(--accent-yellow) 15%, transparent); }
 .ctrlBtn.summarize:disabled { opacity: 0.5; cursor: not-allowed; }
-.ctrlBtn.terminal { color: #4caf50; border-color: rgba(76, 175, 80, 0.3); }
-.ctrlBtn.terminal:hover { background: rgba(76, 175, 80, 0.15); border-color: #4caf50; }
+.ctrlBtn.terminal { color: var(--green-text); border-color: color-mix(in srgb, var(--accent-green) 30%, transparent); }
+.ctrlBtn.terminal:hover { background: color-mix(in srgb, var(--accent-green) 15%, transparent); border-color: var(--accent-green); }
 
 .ctrlSelect { background: var(--bg-card); border: 1px solid var(--border-accent); color: var(--text-secondary); font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.5px; padding: 6px 28px 6px 10px; border-radius: 4px; cursor: pointer; transition: border-color 0.2s, box-shadow 0.2s, color 0.15s; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%238888aa'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; background-size: 10px 6px; margin-left: auto; }
-.ctrlSelect:hover, .ctrlSelect:focus { border-color: var(--accent-cyan); color: var(--text-primary); box-shadow: 0 0 8px rgba(0, 229, 255, 0.3); outline: none; }
+.ctrlSelect:hover, .ctrlSelect:focus { border-color: var(--accent-cyan); color: var(--text-primary); box-shadow: 0 0 8px color-mix(in srgb, var(--accent-cyan) 30%, transparent); outline: none; }
 
 /* ---- Notes Tab ---- */
 
@@ -777,13 +777,13 @@
 
 /* ---- Previous Session Sections ---- */
 .prevSessionSection { margin-bottom: 8px; }
-.prevSessionHeader { cursor: pointer; padding: 8px 10px; background: rgba(255, 255, 255, 0.04); border-radius: 4px; font-size: 11px; font-family: var(--font-mono); color: var(--text-secondary); display: flex; align-items: center; gap: 6px; transition: background 0.2s; }
-.prevSessionHeader:hover { background: rgba(255, 255, 255, 0.08); }
+.prevSessionHeader { cursor: pointer; padding: 8px 10px; background: color-mix(in srgb, var(--text-primary) 4%, transparent); border-radius: 4px; font-size: 11px; font-family: var(--font-mono); color: var(--text-secondary); display: flex; align-items: center; gap: 6px; transition: background 0.2s; }
+.prevSessionHeader:hover { background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
 .prevSessionToggle { font-size: 9px; transition: transform 0.2s; display: inline-block; }
 .prevSessionSection:not(.collapsed) .prevSessionToggle { transform: rotate(90deg); }
 .prevSessionSection.collapsed .prevSessionContent { display: none; }
 .prevSessionContent { padding-top: 4px; }
-.convEntry.prevSessionEntry { opacity: 0.6; border-left: 2px solid rgba(255, 255, 255, 0.1); padding-left: 10px; }
+.convEntry.prevSessionEntry { opacity: 0.6; border-left: 2px solid color-mix(in srgb, var(--text-primary) 10%, transparent); padding-left: 10px; }
 
 /* ---- Terminal + Queue layout ---- */
 
@@ -1722,7 +1722,7 @@
   font-weight: 800;
   line-height: 1;
   border-radius: 50%;
-  box-shadow: 0 0 6px rgba(0, 255, 136, 0.7);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent-green) 70%, transparent);
   z-index: 3;
   pointer-events: none;
   animation: attentionBadgePulse 1.4s ease-in-out infinite;
@@ -1763,8 +1763,8 @@
 }
 
 @keyframes attentionBadgePulse {
-  0%, 100% { box-shadow: 0 0 6px rgba(0, 255, 136, 0.7); }
-  50% { box-shadow: 0 0 12px rgba(0, 255, 136, 0.95); }
+  0%, 100% { box-shadow: 0 0 6px color-mix(in srgb, var(--accent-green) 70%, transparent); }
+  50% { box-shadow: 0 0 12px color-mix(in srgb, var(--accent-green) 95%, transparent); }
 }
 
 /* "Asks you to proceed" (Oct 23 2026): the session's last answer asks you to reply
@@ -3054,8 +3054,8 @@
 
 .opsReconnectBtn {
   padding: 10px 28px;
-  background: rgba(80, 250, 123, 0.08);
-  border: 1px solid rgba(80, 250, 123, 0.35);
+  background: color-mix(in srgb, var(--accent-green) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent-green) 35%, transparent);
   border-radius: 6px;
   color: var(--accent-green, #50fa7b);
   font-family: var(--font-mono, 'JetBrains Mono', monospace);
@@ -3067,9 +3067,9 @@
   transition: all 0.2s;
 }
 .opsReconnectBtn:hover {
-  background: rgba(80, 250, 123, 0.18);
-  border-color: rgba(80, 250, 123, 0.6);
-  box-shadow: 0 0 12px rgba(80, 250, 123, 0.25);
+  background: color-mix(in srgb, var(--accent-green) 18%, transparent);
+  border-color: color-mix(in srgb, var(--accent-green) 60%, transparent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--accent-green) 25%, transparent);
 }
 .opsReconnectBtn:disabled {
   opacity: 0.5;
@@ -3372,7 +3372,7 @@
   overflow: hidden;
   /* The hairline is what shows the bar's extent on a dark theme (a dark track on a
      dark backdrop is otherwise invisible); on a light theme the track itself stands out. */
-  border: 1px solid rgba(255, 255, 255, 0.45);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 45%, transparent);
   border-radius: 3px;
   background: var(--usage-track);
 }
@@ -3466,19 +3466,19 @@
   }
 }
 
-/* ---- Tooltip body. The tooltip surface is the same near-black in every theme (Tooltip.module.css hard-codes it), so
-   the colours inside it are fixed too: theme tokens would turn to dark-on-dark in the light themes. ---- */
+/* ---- Tooltip body. The tooltip surface is the theme's card, so its words use theme colours. Only the gauge fills are
+   fixed. ---- */
 .planUsageTip {
   display: grid;
   row-gap: 8px;
   min-width: 208px;
   margin-top: 8px;
-  color: #e0e0ff;
+  color: var(--text-primary);
   font-family: var(--font-mono);
   font-size: 11px;
 }
 .planUsageTipRow {
-  --tip-fill: #00ff88;
+  --tip-fill: var(--accent-green);
   display: grid;
   grid-template-columns: 56px 72px 36px;
   align-items: center;
@@ -3486,10 +3486,10 @@
   row-gap: 2px;
 }
 .planUsageTipRow[data-severity='warn'] {
-  --tip-fill: #ffcc00;
+  --tip-fill: var(--accent-yellow);
 }
 .planUsageTipRow[data-severity='high'] {
-  --tip-fill: #ff5577;
+  --tip-fill: var(--accent-red);
 }
 .planUsageTipName {
   white-space: nowrap;
@@ -3499,7 +3499,7 @@
   height: 6px;
   overflow: hidden;
   border-radius: 3px;
-  background: rgba(255, 255, 255, 0.18);
+  background: color-mix(in srgb, var(--text-primary) 18%, transparent);
   -webkit-mask-image: repeating-linear-gradient(90deg, #000 0, #000 calc(10% - 1px), transparent calc(10% - 1px), transparent 10%);
   mask-image: repeating-linear-gradient(90deg, #000 0, #000 calc(10% - 1px), transparent calc(10% - 1px), transparent 10%);
 }
@@ -3516,18 +3516,18 @@
 }
 .planUsageTipReset {
   grid-column: 1 / -1;
-  color: #aab0d0;
+  color: var(--text-primary);
   font-size: 10px;
 }
 .planUsageTipNote {
   margin: 0;
-  color: #aab0d0;
+  color: var(--text-primary);
   font-size: 10px;
   line-height: 1.45;
 }
 .planUsageTipAlert {
   margin: 0;
-  color: #ff8fa3;
+  color: var(--error-text);
   font-weight: 700;
 }
 /* What a click does, and what the last one found. The panel is a readout (the tooltip takes no
@@ -3539,19 +3539,19 @@
   gap: 6px;
   margin: 0;
   padding-top: 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.16);
-  color: #aab0d0;
+  border-top: 1px solid color-mix(in srgb, var(--text-primary) 16%, transparent);
+  color: var(--text-primary);
   font-size: 10px;
   line-height: 1.45;
 }
 .planUsageTipSync[data-tone='busy'] {
-  color: #e0e0ff;
+  color: var(--text-primary);
 }
 .planUsageTipSync[data-tone='ok'] {
-  color: #7dffb4;
+  color: var(--green-text);
 }
 .planUsageTipSync[data-tone='error'] {
-  color: #ff8fa3;
+  color: var(--error-text);
   font-weight: 700;
 }
 .planUsageTipSyncGlyph {

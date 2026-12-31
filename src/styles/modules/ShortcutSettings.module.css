@@ -48,8 +48,8 @@
 
 .resetAllBtn:hover {
   color: var(--accent-text, var(--accent-cyan));
-  border-color: rgba(0, 229, 255, 0.3);
-  background: rgba(0, 229, 255, 0.08);
+  border-color: color-mix(in srgb, var(--accent-cyan) 30%, transparent);
+  background: color-mix(in srgb, var(--accent-cyan) 8%, transparent);
 }
 
 .body {
@@ -126,19 +126,19 @@
 
 .kbd:hover {
   border-color: var(--accent-cyan);
-  box-shadow: 0 0 6px rgba(0, 229, 255, 0.2);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent-cyan) 20%, transparent);
 }
 
 .kbdRecording {
   border-color: var(--accent-cyan);
-  box-shadow: 0 0 8px rgba(0, 229, 255, 0.4);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent-cyan) 40%, transparent);
   animation: pulse-border 1s ease-in-out infinite;
   color: var(--accent-text, var(--accent-cyan));
 }
 
 @keyframes pulse-border {
-  0%, 100% { box-shadow: 0 0 4px rgba(0, 229, 255, 0.3); }
-  50% { box-shadow: 0 0 12px rgba(0, 229, 255, 0.6); }
+  0%, 100% { box-shadow: 0 0 4px color-mix(in srgb, var(--accent-cyan) 30%, transparent); }
+  50% { box-shadow: 0 0 12px color-mix(in srgb, var(--accent-cyan) 60%, transparent); }
 }
 
 .kbdModified {

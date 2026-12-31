@@ -19,7 +19,7 @@
   margin-bottom: 0;
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.02);
+  background: color-mix(in srgb, var(--text-primary) 2%, transparent);
   overflow: visible;
 }
 
@@ -37,20 +37,20 @@
 
 /* ---- Room Drag Indicators ---- */
 .room.roomDragging { opacity: 0.4; transform: scale(0.98); }
-.room.roomDropLeft { border-left: 3px solid var(--accent-cyan); box-shadow: -4px 0 12px rgba(0, 229, 255, 0.4); }
-.room.roomDropRight { border-right: 3px solid var(--accent-cyan); box-shadow: 4px 0 12px rgba(0, 229, 255, 0.4); }
+.room.roomDropLeft { border-left: 3px solid var(--accent-cyan); box-shadow: -4px 0 12px color-mix(in srgb, var(--accent-cyan) 40%, transparent); }
+.room.roomDropRight { border-right: 3px solid var(--accent-cyan); box-shadow: 4px 0 12px color-mix(in srgb, var(--accent-cyan) 40%, transparent); }
 
 /* ---- Layout Preset Bar ---- */
 .presetsBar { display: flex; align-items: center; gap: 8px; padding: 8px 24px; user-select: none; }
 .presetsLabel { font-size: 10px; font-weight: 600; letter-spacing: 1.5px; color: var(--text-secondary); text-transform: uppercase; margin-right: 4px; }
 .presetBtn { background: none; border: 1px solid var(--border-subtle, rgba(255,255,255,0.1)); color: var(--text-secondary); padding: 4px 8px; border-radius: 4px; cursor: pointer; transition: all 0.2s; display: inline-flex; align-items: center; justify-content: center; }
-.presetBtn:hover { color: var(--accent-text, var(--accent-cyan)); border-color: var(--accent-cyan); background: rgba(0, 229, 255, 0.08); }
-.presetBtn.active { background: rgba(0, 229, 255, 0.12); color: var(--accent-text, var(--accent-cyan)); border-color: var(--accent-cyan); box-shadow: 0 0 8px rgba(0, 229, 255, 0.15); }
+.presetBtn:hover { color: var(--accent-text, var(--accent-cyan)); border-color: var(--accent-cyan); background: color-mix(in srgb, var(--accent-cyan) 8%, transparent); }
+.presetBtn.active { background: color-mix(in srgb, var(--accent-cyan) 12%, transparent); color: var(--accent-text, var(--accent-cyan)); border-color: var(--accent-cyan); box-shadow: 0 0 8px color-mix(in srgb, var(--accent-cyan) 15%, transparent); }
 
 /* ---- Room Header ---- */
 .header {
   display: flex; align-items: center; gap: 10px;
-  padding: 10px 16px; background: rgba(255, 255, 255, 0.03);
+  padding: 10px 16px; background: color-mix(in srgb, var(--text-primary) 3%, transparent);
   border-bottom: 1px solid var(--border-subtle); user-select: none;
 }
 
@@ -61,7 +61,7 @@
 .name:hover { color: var(--text-primary); }
 .name.editing { background: var(--bg-primary); border: 1px solid var(--accent-cyan); border-radius: 4px; padding: 2px 8px; outline: none; color: var(--text-primary); cursor: text; }
 
-.count { font-size: 11px; color: var(--text-secondary); background: rgba(255, 255, 255, 0.06); padding: 2px 8px; border-radius: 10px; }
+.count { font-size: 11px; color: var(--text-secondary); background: color-mix(in srgb, var(--text-primary) 6%, transparent); padding: 2px 8px; border-radius: 10px; }
 
 .deleteBtn {
   margin-left: auto; background: none; border: 1px solid var(--border-subtle);
@@ -72,7 +72,7 @@
   font-family: var(--font-mono);
 }
 .header:hover .deleteBtn { opacity: 1; }
-.deleteBtn:hover { background: rgba(255, 51, 85, 0.15); color: var(--accent-red); border-color: var(--accent-red); }
+.deleteBtn:hover { background: color-mix(in srgb, var(--accent-red) 15%, transparent); color: var(--error-text); border-color: var(--accent-red); }
 
 /* ---- Room Grid ---- */
 .roomGrid {
@@ -82,9 +82,9 @@
 }
 
 .roomGrid.dragOver {
-  background: rgba(0, 255, 255, 0.06); outline: 2px dashed var(--accent-cyan);
+  background: color-mix(in srgb, var(--accent-cyan) 6%, transparent); outline: 2px dashed var(--accent-cyan);
   outline-offset: -2px; border-radius: 0 0 10px 10px;
-  box-shadow: inset 0 0 20px rgba(0, 229, 255, 0.08);
+  box-shadow: inset 0 0 20px color-mix(in srgb, var(--accent-cyan) 8%, transparent);
 }
 
 .roomGrid.dragOver:empty::after {

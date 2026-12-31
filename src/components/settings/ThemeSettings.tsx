@@ -214,7 +214,7 @@ export default function ThemeSettings() {
 // ---------------------------------------------------------------------------
 
 function ModelIcon({ type, active }: { type: RobotModelType; active: boolean }) {
-  const color = active ? '#00e5ff' : '#666';
+  const color = active ? 'var(--accent-cyan)' : 'var(--text-secondary)';
   const size = 28;
 
   switch (type) {

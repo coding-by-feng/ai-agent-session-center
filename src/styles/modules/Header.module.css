@@ -91,7 +91,7 @@
 
 .hookStatsTable { width: 100%; border-collapse: collapse; font-size: 11px; }
 .hookStatsTable th { text-align: left; color: var(--text-secondary); font-weight: 400; padding: 4px 8px; border-bottom: 1px solid var(--border-subtle); letter-spacing: 0.5px; font-size: 10px; text-transform: uppercase; }
-.hookStatsTable td { padding: 4px 8px; color: var(--text-primary); border-bottom: 1px solid rgba(255, 255, 255, 0.03); }
+.hookStatsTable td { padding: 4px 8px; color: var(--text-primary); border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 3%, transparent); }
 
 .hookEvName { color: var(--accent-text, var(--accent-cyan)); font-weight: 500; }
 .hookEvCount { text-align: right; }
@@ -113,7 +113,7 @@
 .searchInput::placeholder { color: var(--readable-secondary); font-style: italic; }
 
 /* ---- Search highlight in detail panel ---- */
-.searchHighlight { background: rgba(250, 204, 21, 0.2) !important; border-left: 3px solid #facc15 !important; padding-left: 8px !important; border-radius: 4px; }
+.searchHighlight { background: color-mix(in srgb, var(--accent-yellow) 20%, transparent) !important; border-left: 3px solid var(--accent-yellow) !important; padding-left: 8px !important; border-radius: 4px; }
 
 /* ---- Header Icon Buttons ---- */
 
@@ -157,9 +157,9 @@
 }
 
 .exitBtn:hover {
-  color: #ff4444 !important;
-  border-color: rgba(255, 68, 68, 0.4) !important;
-  background: rgba(255, 68, 68, 0.08) !important;
+  color: var(--error-text) !important;
+  border-color: color-mix(in srgb, var(--accent-red) 40%, transparent) !important;
+  background: color-mix(in srgb, var(--accent-red) 8%, transparent) !important;
 }
 
 /* ---- Agent Strip ---- */
@@ -438,7 +438,7 @@
 }
 
 .workspaceMenuItem:hover {
-  background: rgba(0, 229, 255, 0.08);
+  background: color-mix(in srgb, var(--accent-cyan) 8%, transparent);
   color: var(--accent-text, var(--accent-cyan));
 }
 

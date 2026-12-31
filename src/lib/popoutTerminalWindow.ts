@@ -1,4 +1,5 @@
 import { hostedUiPath } from '@/lib/hosted';
+import { windowColours } from '@/lib/themeSync';
 /**
  * Browser fallback for popping a terminal out into its own window when
  * `window.electronAPI.openTerminalWindow` isn't available (a plain browser
@@ -51,10 +52,12 @@ function escapeHtml(s: string): string {
  * and unlike a real route it can't itself fail to load.
  */
 function loadingPlaceholderUrl(): string {
+  // This page's theme; Windows XP, the default, when it can't be read.
+  const { background, text } = windowColours() ?? { background: '#ece9d8', text: '#14161a' };
   const title = escapeHtml('Floating terminal');
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title>`
-    + `<style>html,body{height:100%;margin:0;background:#ece9d8;`
-    + `font-family:'JetBrains Mono','Fira Code',monospace;color:#666;`
+    + `<style>html,body{height:100%;margin:0;background:${escapeHtml(background)};`
+    + `font-family:'JetBrains Mono','Fira Code',monospace;color:${escapeHtml(text)};`
     + `display:flex;align-items:center;justify-content:center}`
     + `.msg{font-size:13px;letter-spacing:.02em}</style></head>`
     + `<body><div class="msg">Starting session…</div></body></html>`;

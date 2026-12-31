@@ -10,6 +10,16 @@ import { soundEngine } from '@/lib/soundEngine';
 import type { KeyCombo, ShortcutActionId } from '@/types/shortcut';
 import { isNativeMobileApp, useIsDesktopApp } from '@/lib/platform';
 
+/** The newest AI popup's languages, or null. An agent step's explanation names none, so it says nothing. */
+async function lastPopupLanguages(): Promise<{ nativeLanguage: string; learningLanguage: string } | null> {
+  try {
+    const row = await db.translationLogs.orderBy('createdAt').reverse().filter((r) => !!r.nativeLanguage).first();
+    return row ? { nativeLanguage: row.nativeLanguage, learningLanguage: row.learningLanguage } : null;
+  } catch {
+    return null;
+  }
+}
+
 export function useSettingsInit(): void {
   const loaded = useRef(false);
 
@@ -20,7 +30,13 @@ export function useSettingsInit(): void {
     (async () => {
       try {
         const rows = await db.settings.toArray();
-        if (rows.length === 0) return;
+        // Someone who used the AI popup before it asked for a language keeps the ones it used.
+        const lastPopup = rows.some((r) => r.key === 'answerLanguages') ? null : await lastPopupLanguages();
+        if (rows.length === 0 && !lastPopup) {
+          // A first run. Say so, or the next start would take this run's popups for an older version's.
+          await db.settings.put({ key: 'answerLanguages', value: '[]', updatedAt: Date.now() });
+          return;
+        }
 
         const restored: Record<string, unknown> = {};
         for (const row of rows) {
@@ -40,7 +56,7 @@ export function useSettingsInit(): void {
           restored[key] = value;
         }
 
-        useSettingsStore.getState().loadFromDb(restored);
+        useSettingsStore.getState().loadFromDb(restored, lastPopup);
 
         // Load shortcut binding overrides
         if (restored.shortcutBindings && typeof restored.shortcutBindings === 'object') {

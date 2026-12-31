@@ -6,9 +6,12 @@
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
 
+    /* The theme last used, from main.ts's query (windowColours.ts); these are Windows XP's, the default. */
+    :root { --bg: #ece9d8; --text: #14161a; --accent: #0a5fd6; }
+
     body {
-      background: #0a0a1a;
-      color: #e0e0ff;
+      background: var(--bg);
+      color: var(--text);
       font-family: 'JetBrains Mono', 'Courier New', monospace;
       display: flex;
       flex-direction: column;
@@ -24,8 +27,8 @@
     .robot { width: 52px; height: 52px; margin-bottom: 24px; }
     .robot-head {
       width: 36px; height: 28px;
-      background: rgba(0,229,255,0.08);
-      border: 1.5px solid rgba(0,229,255,0.4);
+      background: color-mix(in srgb, var(--accent) 8%, transparent);
+      border: 1.5px solid color-mix(in srgb, var(--accent) 40%, transparent);
       border-radius: 6px;
       margin: 0 auto;
       display: flex; align-items: center; justify-content: center; gap: 7px;
@@ -33,27 +36,27 @@
     }
     .eye {
       width: 6px; height: 6px;
-      background: #00e5ff; border-radius: 50%;
-      box-shadow: 0 0 6px #00e5ff;
+      background: var(--accent); border-radius: 50%;
+      box-shadow: 0 0 6px var(--accent);
       animation: blink 3s ease-in-out infinite;
     }
     .eye:nth-child(2) { animation-delay: 0.15s; }
     .robot-neck {
       width: 10px; height: 5px;
-      background: rgba(0,229,255,0.2);
-      border: 1px solid rgba(0,229,255,0.3);
+      background: color-mix(in srgb, var(--accent) 20%, transparent);
+      border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
       margin: 0 auto;
     }
     .robot-body {
       width: 44px; height: 20px;
-      background: rgba(0,229,255,0.06);
-      border: 1.5px solid rgba(0,229,255,0.3);
+      background: color-mix(in srgb, var(--accent) 6%, transparent);
+      border: 1.5px solid color-mix(in srgb, var(--accent) 30%, transparent);
       border-radius: 4px;
       margin: 0 auto;
     }
     @keyframes pulse {
-      0%,100% { border-color: rgba(0,229,255,0.4); }
-      50% { border-color: rgba(0,229,255,0.8); box-shadow: 0 0 12px rgba(0,229,255,0.2); }
+      0%,100% { border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+      50% { border-color: color-mix(in srgb, var(--accent) 80%, transparent); box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 20%, transparent); }
     }
     @keyframes blink {
       0%,90%,100% { opacity:1; } 95% { opacity:0.1; }
@@ -61,11 +64,11 @@
 
     .title {
       font-size: 15px; font-weight: 700;
-      letter-spacing: 2.5px; color: #e0e0ff;
+      letter-spacing: 2.5px; color: var(--text);
       text-transform: uppercase; margin-bottom: 5px;
     }
     .subtitle {
-      font-size: 10px; color: rgba(0,229,255,0.45);
+      font-size: 10px; color: color-mix(in srgb, var(--text) 75%, var(--bg));
       letter-spacing: 1.5px; text-transform: uppercase;
       margin-bottom: 28px;
     }
@@ -73,18 +76,18 @@
     /* Progress */
     .progress-wrap {
       width: 340px; height: 2px;
-      background: rgba(0,229,255,0.1);
+      background: color-mix(in srgb, var(--accent) 10%, transparent);
       border-radius: 2px; overflow: hidden; margin-bottom: 12px;
     }
     .progress-bar {
       height: 100%; width: 0%;
-      background: linear-gradient(90deg, #00e5ff, #7c3aed);
+      background: var(--accent);
       border-radius: 2px;
-      box-shadow: 0 0 8px rgba(0,229,255,0.5);
+      box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 50%, transparent);
       transition: width 0.35s ease;
     }
     .status {
-      font-size: 10px; color: rgba(0,229,255,0.55);
+      font-size: 10px; color: color-mix(in srgb, var(--text) 85%, var(--bg));
       letter-spacing: 1.5px; text-transform: uppercase;
       margin-bottom: 16px; min-height: 14px;
     }
@@ -95,25 +98,25 @@
       width: 480px;
       max-height: 180px;
       overflow-y: auto;
-      background: rgba(0,0,0,0.35);
-      border: 1px solid rgba(0,229,255,0.12);
+      background: color-mix(in srgb, var(--text) 5%, var(--bg));
+      border: 1px solid color-mix(in srgb, var(--accent) 12%, transparent);
       border-radius: 4px;
       padding: 8px 10px;
       font-size: 10px;
       line-height: 1.65;
       text-align: left;
       scrollbar-width: thin;
-      scrollbar-color: rgba(0,229,255,0.2) transparent;
+      scrollbar-color: color-mix(in srgb, var(--accent) 20%, transparent) transparent;
     }
     .log-area::-webkit-scrollbar { width: 4px; }
     .log-area::-webkit-scrollbar-track { background: transparent; }
-    .log-area::-webkit-scrollbar-thumb { background: rgba(0,229,255,0.2); border-radius: 2px; }
+    .log-area::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--accent) 20%, transparent); border-radius: 2px; }
 
     .log-line { white-space: pre-wrap; word-break: break-all; }
-    .log-line.info  { color: rgba(200,200,255,0.65); }
-    .log-line.debug { color: rgba(140,140,180,0.45); }
-    .log-line.warn  { color: #ffb86c; }
-    .log-line.error { color: #ff5555; }
+    .log-line.info  { color: color-mix(in srgb, var(--text) 85%, var(--bg)); }
+    .log-line.debug { color: color-mix(in srgb, var(--text) 70%, var(--bg)); }
+    .log-line.warn  { color: color-mix(in srgb, #d97706 60%, var(--text)); }
+    .log-line.error { color: color-mix(in srgb, #dc2626 65%, var(--text)); }
 
     /* Error banner */
     .error-banner {
@@ -124,7 +127,7 @@
       background: rgba(255,85,85,0.1);
       border: 1px solid rgba(255,85,85,0.4);
       border-radius: 4px;
-      color: #ff5555;
+      color: color-mix(in srgb, #dc2626 65%, var(--text));
       font-size: 10px;
       line-height: 1.6;
       text-align: left;
@@ -152,6 +155,12 @@
   </div>
 
   <script>
+    // Only plain hex reaches the page: main.ts sends what windowColourRules.ts accepted.
+    for (const [param, name] of [['background', '--bg'], ['text', '--text'], ['accent', '--accent']]) {
+      const value = new URLSearchParams(location.search).get(param);
+      if (value && /^#[0-9a-f]{3,6}$/i.test(value)) document.documentElement.style.setProperty(name, value);
+    }
+
     // Animated dots
     let dotCount = 0;
     setInterval(() => {
@@ -207,7 +216,7 @@
       clearInterval(autoAdv);
       document.getElementById('bar').style.background = '#ff5555';
       document.getElementById('bar').style.boxShadow = '0 0 8px rgba(255,85,85,0.5)';
-      document.getElementById('status').style.color = '#ff5555';
+      document.getElementById('status').style.color = 'color-mix(in srgb, #dc2626 65%, var(--text))';
       document.getElementById('status').childNodes[0].textContent = 'Startup failed';
       document.getElementById('dots').textContent = '';
       const banner = document.getElementById('errBanner');

@@ -17,9 +17,9 @@
   width: min(680px, calc(100vw - 32px));
   max-height: 70vh;
   background: var(--bg-panel, #0d0d1a);
-  border: 1px solid rgba(0, 229, 255, 0.25);
+  border: 1px solid color-mix(in srgb, var(--accent-cyan) 25%, transparent);
   border-radius: 10px;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(0, 229, 255, 0.08);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75), 0 0 0 1px color-mix(in srgb, var(--accent-cyan) 8%, transparent);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -99,7 +99,7 @@
 
 .hitRow.selected,
 .hitRow:hover {
-  background: rgba(0, 229, 255, 0.06);
+  background: color-mix(in srgb, var(--accent-cyan) 6%, transparent);
 }
 
 .hitMeta {
@@ -138,10 +138,10 @@
   flex-shrink: 0;
 }
 
-.field_prompt   { background: rgba(0, 229, 255, 0.12); color: var(--accent-text, var(--accent-cyan)); }
-.field_response { background: rgba(0, 200, 100, 0.12); color: var(--accent-green, #00c864); }
-.field_tool     { background: rgba(255, 160, 0, 0.12); color: var(--accent-orange, #ffa000); }
-.field_event    { background: rgba(160, 100, 255, 0.12); color: var(--accent-purple, #a064ff); }
+.field_prompt   { background: color-mix(in srgb, var(--accent-cyan) 12%, transparent); color: var(--accent-text, var(--accent-cyan)); }
+.field_response { background: color-mix(in srgb, var(--accent-green) 12%, transparent); color: var(--green-text); }
+.field_tool     { background: color-mix(in srgb, var(--accent-orange) 12%, transparent); color: var(--orange-text); }
+.field_event    { background: color-mix(in srgb, var(--accent-purple) 12%, transparent); color: var(--purple-text); }
 
 .snippet {
   font-family: var(--font-mono, monospace);
@@ -156,7 +156,7 @@
 }
 
 .snippet :global(mark) {
-  background: rgba(0, 229, 255, 0.22);
+  background: color-mix(in srgb, var(--accent-cyan) 22%, transparent);
   color: var(--accent-text, var(--accent-cyan));
   border-radius: 2px;
   padding: 0 1px;

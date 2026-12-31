@@ -8,6 +8,7 @@
  * Only the app's own words live here. Agent replies, prompts, session titles, terminal text,
  * file names, CLI flags and brand names are shown as they are.
  */
+import { popupEn } from './popup.en';
 import { officeEn } from './office.en';
 import { userCenterEn } from './userCenter.en';
 
@@ -71,7 +72,7 @@ export const en = {
   'settings.language.hint': 'Menus, buttons and settings. Agent replies, prompts and terminals stay as written.',
 
   // AI popups
-  'popup.startsFresh': 'Opens a new {agent} session, without this conversation.',
+  ...popupEn,
 
   // Starting a session
   'startMode.approvesItself': 'Approves by itself. Needs Full control',

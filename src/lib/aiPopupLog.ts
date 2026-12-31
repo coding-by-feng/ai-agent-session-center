@@ -5,11 +5,11 @@
 import type { DbTranslationLog } from '@/lib/db';
 
 export const MODE_LABELS: Record<DbTranslationLog['mode'], string> = {
-  'explain-learning': 'Explain (learning)',
-  'explain-native': 'Explain (native)',
-  'vocab-native': 'Vocabulary (native)',
-  'translate-selection-learning': 'Translate → learning',
-  'translate-selection-native': 'Translate → native',
+  'explain-learning': 'Explain',
+  'explain-native': 'Explain',
+  'vocab-native': 'Define',
+  'translate-selection-learning': 'Translate',
+  'translate-selection-native': 'Translate',
   'translate-answer': 'Translate answer',
   'translate-file': 'Translate file',
   custom: 'Custom prompt',

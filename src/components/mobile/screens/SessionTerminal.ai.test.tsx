@@ -112,8 +112,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   term.selection = null;
   useSettingsStore.setState({
-    translationEnabled: true, translationTrigger: 'auto', translationNativeLanguage: '简体中文',
-    translationLearningLanguage: 'English', translationInheritContext: true,
+    translationEnabled: true, translationTrigger: 'auto', answerLanguages: ['English', '简体中文'], answerLanguage: '简体中文', translationInheritContext: true,
     selectionSpawnModel: '', selectionSpawnCodexModel: '', selectionSpawnEffort: '',
   });
   useFloatingSessionsStore.setState({ floats: [], phoneShown: null });
@@ -132,7 +131,7 @@ describe('Ask AI from the phone’s Terminal', () => {
     await renderTerminal();
     openAskAi();
     expect(await screen.findByRole('dialog', { name: 'Ask AI about the selection' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'In 简体中文' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
     await waitFor(() => expect(spawnBody()).not.toBeNull());
     expect(spawnBody()).toMatchObject({ originSessionId: 's1', spawnTerminalId: 'term-1', mode: 'explain-native', selection: 'The baton moves' });
     await waitFor(() => expect(useFloatingSessionsStore.getState().phoneShown).toBe('term-f1'));
@@ -147,7 +146,7 @@ describe('Ask AI from the phone’s Terminal', () => {
     expect(screen.getByTestId('terminal-text-sheet')).toBeTruthy();
     selectText(line, 4, 9);
     fireEvent.click(screen.getByRole('button', { name: 'Ask AI' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Words, in 简体中文' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Define' }));
     await waitFor(() => expect(spawnBody()).not.toBeNull());
     expect(spawnBody()).toMatchObject({
       originSessionId: 's1', spawnTerminalId: 'term-1', mode: 'vocab-native', selection: 'baton', contextLine: 'The baton moves to the phone.',

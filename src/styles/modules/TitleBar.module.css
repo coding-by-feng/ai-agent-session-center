@@ -59,6 +59,6 @@
 }
 
 .exitBtn:hover {
-  color: #ff4444;
-  background: rgba(255, 68, 68, 0.12);
+  color: var(--error-text);
+  background: color-mix(in srgb, var(--accent-red) 12%, transparent);
 }

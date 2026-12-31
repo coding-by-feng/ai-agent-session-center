@@ -60,7 +60,7 @@
 
 .input:focus {
   border-color: var(--accent-cyan, #00d4ff);
-  box-shadow: 0 0 0 1px rgba(0, 212, 255, 0.2);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-cyan) 20%, transparent);
 }
 
 .globInput {
@@ -140,11 +140,11 @@
 }
 
 .groupHeader:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
 }
 
 .groupHeaderActive {
-  background: rgba(0, 212, 255, 0.08);
+  background: color-mix(in srgb, var(--accent-cyan) 8%, transparent);
 }
 
 .groupFile {
@@ -166,7 +166,7 @@
 .groupCount {
   color: var(--text-secondary);
   font-size: 10px;
-  background: rgba(255, 255, 255, 0.06);
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
   padding: 1px 6px;
   border-radius: 8px;
   flex-shrink: 0;
@@ -191,11 +191,11 @@
 }
 
 .match:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
 }
 
 .matchActive {
-  background: rgba(0, 212, 255, 0.1);
+  background: color-mix(in srgb, var(--accent-cyan) 10%, transparent);
 }
 
 .matchLine {
@@ -216,7 +216,7 @@
 }
 
 .highlight {
-  background: rgba(255, 200, 0, 0.3);
+  background: color-mix(in srgb, var(--accent-yellow) 30%, transparent);
   color: var(--accent-yellow, #ffd700);
   border-radius: 2px;
   padding: 0 1px;
@@ -257,7 +257,7 @@
 }
 
 .footerKeys kbd {
-  background: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
   border: 1px solid var(--border-subtle, #2a2a40);
   border-radius: 3px;
   padding: 1px 5px;

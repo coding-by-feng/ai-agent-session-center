@@ -122,10 +122,10 @@ describe('SelectionPopup — custom prompt mode', () => {
 
   it('Run is disabled until a custom prompt is typed', () => {
     render(<SelectionPopup selection={mkSelection()} originSessionId="s1" onClose={vi.fn()} />);
-    const run = screen.getByRole('button', { name: 'Run custom prompt' }) as HTMLButtonElement;
+    const run = screen.getByRole('button', { name: 'Ask' }) as HTMLButtonElement;
     expect(run.disabled).toBe(true);
 
-    const input = screen.getByPlaceholderText(/Custom prompt \+ selection/i);
+    const input = screen.getByPlaceholderText(/Ask anything/);
     fireEvent.change(input, { target: { value: 'refactor this' } });
     expect(run.disabled).toBe(false);
   });
@@ -134,10 +134,10 @@ describe('SelectionPopup — custom prompt mode', () => {
     const onClose = vi.fn();
     render(<SelectionPopup selection={mkSelection()} originSessionId="s1" onClose={onClose} />);
 
-    fireEvent.change(screen.getByPlaceholderText(/Custom prompt \+ selection/i), {
+    fireEvent.change(screen.getByPlaceholderText(/Ask anything/), {
       target: { value: 'refactor this for clarity' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Run custom prompt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
 
@@ -156,7 +156,7 @@ describe('SelectionPopup — custom prompt mode', () => {
     const onClose = vi.fn();
     render(<SelectionPopup selection={mkSelection()} originSessionId="s1" onClose={onClose} />);
 
-    const input = screen.getByPlaceholderText(/Custom prompt \+ selection/i);
+    const input = screen.getByPlaceholderText(/Ask anything/);
     fireEvent.change(input, { target: { value: 'summarize' } });
     fireEvent.keyDown(input, { key: 'Enter' });
 
@@ -200,10 +200,10 @@ describe('SelectionPopup — preopens a window before the async spawn (popup-blo
     const onClose = vi.fn();
     render(<SelectionPopup selection={mkSelection()} originSessionId="s1" onClose={onClose} />);
 
-    fireEvent.change(screen.getByPlaceholderText(/Custom prompt \+ selection/i), {
+    fireEvent.change(screen.getByPlaceholderText(/Ask anything/), {
       target: { value: 'refactor this' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Run custom prompt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
 
     // No `await`/`waitFor` here on purpose: this assertion has to be true
     // BEFORE the fetch promise has any chance to resolve, or it isn't
@@ -218,10 +218,10 @@ describe('SelectionPopup — preopens a window before the async spawn (popup-blo
     const onClose = vi.fn();
     render(<SelectionPopup selection={mkSelection()} originSessionId="s1" onClose={onClose} />);
 
-    fireEvent.change(screen.getByPlaceholderText(/Custom prompt \+ selection/i), {
+    fireEvent.change(screen.getByPlaceholderText(/Ask anything/), {
       target: { value: 'refactor this' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Run custom prompt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
 
     // Exactly ONE window.open call for the whole spawn — the real window is
@@ -238,10 +238,10 @@ describe('SelectionPopup — preopens a window before the async spawn (popup-blo
     const openSpy = stubWindowOpen();
     render(<SelectionPopup selection={mkSelection()} originSessionId="s1" onClose={vi.fn()} />);
 
-    fireEvent.change(screen.getByPlaceholderText(/Custom prompt \+ selection/i), {
+    fireEvent.change(screen.getByPlaceholderText(/Ask anything/), {
       target: { value: 'refactor this' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Run custom prompt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
 
     // Otherwise a failed spawn strands a "Starting session…" tab forever.
     await waitFor(() => {
@@ -256,10 +256,10 @@ describe('SelectionPopup — preopens a window before the async spawn (popup-blo
     const onClose = vi.fn();
     render(<SelectionPopup selection={mkSelection()} originSessionId="s1" onClose={onClose} />);
 
-    fireEvent.change(screen.getByPlaceholderText(/Custom prompt \+ selection/i), {
+    fireEvent.change(screen.getByPlaceholderText(/Ask anything/), {
       target: { value: 'refactor this' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Run custom prompt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
 
     // No point flashing a placeholder window open only to abandon it when the
@@ -294,10 +294,10 @@ describe('SelectionPopup — quick settings (Model/Effort)', () => {
     const onClose = vi.fn();
     render(<SelectionPopup selection={mkSelection()} originSessionId="s1" onClose={onClose} />);
 
-    fireEvent.change(screen.getByPlaceholderText(/Custom prompt \+ selection/i), {
+    fireEvent.change(screen.getByPlaceholderText(/Ask anything/), {
       target: { value: 'refactor this' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Run custom prompt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
 
     const fetchMock = global.fetch as unknown as ReturnType<typeof vi.fn>;
@@ -313,6 +313,9 @@ describe('SelectionPopup — quick settings (Model/Effort)', () => {
     const onClose = vi.fn();
     render(<SelectionPopup selection={mkSelection()} originSessionId="s1" onClose={onClose} />);
 
+    // Folded away until asked for.
+    expect(screen.queryByPlaceholderText('Model')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Model/ }));
     // Both controls present; picking Model + Effort persists to settingsStore
     // (remembered across popups) as well as flowing into this spawn's payload.
     fireEvent.change(screen.getByPlaceholderText('Model'), { target: { value: 'sonnet' } });
@@ -320,10 +323,10 @@ describe('SelectionPopup — quick settings (Model/Effort)', () => {
     expect(useSettingsStore.getState().selectionSpawnModel).toBe('sonnet');
     expect(useSettingsStore.getState().selectionSpawnEffort).toBe('xhigh');
 
-    fireEvent.change(screen.getByPlaceholderText(/Custom prompt \+ selection/i), {
+    fireEvent.change(screen.getByPlaceholderText(/Ask anything/), {
       target: { value: 'refactor this' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Run custom prompt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
 
     const fetchMock = global.fetch as unknown as ReturnType<typeof vi.fn>;
@@ -341,7 +344,7 @@ describe('SelectionPopup — quick settings (Model/Effort)', () => {
     expect(screen.queryByPlaceholderText('Model')).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText('Effort')).not.toBeInTheDocument();
     expect(screen.getByText('Opens a new Antigravity session, without this conversation.')).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole('button', { name: /^Translate to/ })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Translate' })[0]);
     await waitFor(() => expect(fetchMock.mock.calls.some((c) => String((c as unknown[])[0]).includes('spawn-floating'))).toBe(true));
     const call = fetchMock.mock.calls.find((c) => String((c as unknown[])[0]).includes('spawn-floating')) as unknown as [string, RequestInit];
     const body = JSON.parse(String(call[1].body));
@@ -357,6 +360,7 @@ describe('SelectionPopup — quick settings (Model/Effort)', () => {
     seedSession('s1', { cliSource: 'codex' });
     render(<SelectionPopup selection={mkSelection()} originSessionId="s1" onClose={vi.fn()} />);
 
+    fireEvent.click(screen.getByRole('button', { name: /^Model/ }));
     // Catalog fetch resolves asynchronously — wait for the Select to replace
     // the "Loading Codex models…" placeholder.
     await waitFor(() => expect(screen.queryByText(/Loading Codex models/i)).not.toBeInTheDocument());
@@ -372,6 +376,7 @@ describe('SelectionPopup — quick settings (Model/Effort)', () => {
     seedSession('s1', { cliSource: 'codex' });
     const onClose = vi.fn();
     render(<SelectionPopup selection={mkSelection()} originSessionId="s1" onClose={onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Model/ }));
     await waitFor(() => expect(screen.queryByText(/Loading Codex models/i)).not.toBeInTheDocument());
 
     // Select is a custom combobox (src/components/ui/Select.tsx), not a
@@ -382,10 +387,10 @@ describe('SelectionPopup — quick settings (Model/Effort)', () => {
     fireEvent.mouseDown(await screen.findByText('GPT-5.1 Codex Max'));
     expect(useSettingsStore.getState().selectionSpawnCodexModel).toBe('gpt-5.1-codex-max');
 
-    fireEvent.change(screen.getByPlaceholderText(/Custom prompt \+ selection/i), {
+    fireEvent.change(screen.getByPlaceholderText(/Ask anything/), {
       target: { value: 'refactor this' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Run custom prompt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
 
     const fetchMock = global.fetch as unknown as ReturnType<typeof vi.fn>;
@@ -393,5 +398,94 @@ describe('SelectionPopup — quick settings (Model/Effort)', () => {
     const body = JSON.parse((spawnCall![1] as RequestInit).body as string);
     expect(body.model).toBe('gpt-5.1-codex-max');
     expect(body.effortLevel).toBeUndefined();
+  });
+});
+
+describe('SelectionPopup — the answer language', () => {
+  beforeEach(() => {
+    stubWindowOpen();
+    useFloatingSessionsStore.setState({ floats: [] });
+    useSessionStore.setState({ sessions: new Map() });
+    useSettingsStore.setState({
+      answerLanguages: ['English', '简体中文'], answerLanguage: '简体中文', explainAttachFilePath: 'never',
+      selectionSpawnModel: '', selectionSpawnCodexModel: '', selectionSpawnEffort: '', selectionSpawnTarget: 'docked',
+    });
+  });
+  afterEach(() => {
+    useFloatingSessionsStore.setState({ floats: [] });
+    useSettingsStore.setState({ answerLanguages: [], answerLanguage: '', explainAttachFilePath: 'ask', selectionSpawnTarget: 'window' });
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  const sentBody = (fetchMock: ReturnType<typeof vi.fn>) => {
+    const call = fetchMock.mock.calls.find((c) => String(c[0]).includes('spawn-floating'));
+    return JSON.parse((call![1] as RequestInit).body as string);
+  };
+
+  it.each([
+    ['Explain', 'explain-native'], ['Translate', 'translate-selection-native'], ['Define', 'vocab-native'],
+  ])('%s is one button that answers in the language selected', async (name, mode) => {
+    const fetchMock = stubFetchOk();
+    const onClose = vi.fn();
+    render(<SelectionPopup selection={mkSelection()} originSessionId="s1" onClose={onClose} />);
+    fireEvent.click(screen.getByRole('button', { name }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(sentBody(fetchMock)).toMatchObject({ mode, nativeLanguage: '简体中文', learningLanguage: 'English', answerLanguage: '简体中文' });
+  });
+
+  it('another language takes the place of the one not in use, and the next popup answers in it', async () => {
+    const fetchMock = stubFetchOk();
+    const onClose = vi.fn();
+    render(<SelectionPopup selection={mkSelection()} originSessionId="s1" onClose={onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'More languages' }));
+    fireEvent.change(screen.getByPlaceholderText('Search or type a language'), { target: { value: 'span' } });
+    fireEvent.click(screen.getByRole('button', { name: /Español/ }));
+    expect(useSettingsStore.getState().answerLanguages).toEqual(['Español', '简体中文']);
+    fireEvent.click(screen.getByRole('button', { name: 'Translate' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(sentBody(fetchMock)).toMatchObject({ nativeLanguage: 'Español', learningLanguage: '简体中文' });
+  });
+
+  it('takes a language that is not listed, and Escape closes only the list', () => {
+    stubFetchOk();
+    const onDocKey = vi.fn();
+    document.addEventListener('keydown', onDocKey);
+    render(<SelectionPopup selection={mkSelection()} originSessionId="s1" onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'More languages' }));
+    const search = screen.getByPlaceholderText('Search or type a language');
+    fireEvent.keyDown(search, { key: 'Escape' });
+    document.removeEventListener('keydown', onDocKey);
+    expect(onDocKey).not.toHaveBeenCalled();
+    expect(screen.queryByPlaceholderText('Search or type a language')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'More languages' }));
+    const again = screen.getByPlaceholderText('Search or type a language');
+    fireEvent.change(again, { target: { value: 'Klingon' } });
+    fireEvent.keyDown(again, { key: 'Enter' });
+    expect(screen.getByRole('button', { name: /Klingon/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('an input method’s Enter and Escape stay its own while searching for a language', () => {
+    stubFetchOk();
+    const onClose = vi.fn();
+    render(<SelectionPopup selection={mkSelection()} originSessionId="s1" onClose={onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'More languages' }));
+    const finder = screen.getByPlaceholderText('Search or type a language');
+    const before = useSettingsStore.getState().answerLanguages;
+    fireEvent.change(finder, { target: { value: 'ri' } });
+    fireEvent.keyDown(finder, { key: 'Enter', keyCode: 229 });
+    fireEvent.keyDown(finder, { key: 'Escape', isComposing: true });
+    expect(finder).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(useSettingsStore.getState().answerLanguages).toBe(before);
+  });
+
+  it('an input method’s Enter accepts the word and sends nothing', () => {
+    const fetchMock = stubFetchOk();
+    render(<SelectionPopup selection={mkSelection()} originSessionId="s1" onClose={vi.fn()} />);
+    const input = screen.getByPlaceholderText(/Ask anything/);
+    fireEvent.change(input, { target: { value: '这是什么' } });
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(fetchMock.mock.calls.some((c) => String((c as unknown[])[0]).includes('spawn-floating'))).toBe(false);
   });
 });

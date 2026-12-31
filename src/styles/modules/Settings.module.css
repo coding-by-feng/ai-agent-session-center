@@ -86,7 +86,7 @@
 .charGrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
 .charSwatch { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px 8px; border: 2px solid var(--border-subtle); border-radius: 8px; background: var(--bg-card); cursor: pointer; transition: all 0.2s; }
 .charSwatch:hover { border-color: var(--accent-cyan); background: var(--bg-card-hover); }
-.charSwatch.active { border-color: var(--accent-cyan); background: var(--bg-accent); box-shadow: 0 0 12px rgba(0, 229, 255, 0.2); }
+.charSwatch.active { border-color: var(--accent-cyan); background: var(--bg-accent); box-shadow: 0 0 12px color-mix(in srgb, var(--accent-cyan) 20%, transparent); }
 .charLabel { font-size: 10px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px; }
 .charSwatch.active .charLabel { color: var(--accent-text, var(--accent-cyan)); }
 
@@ -132,7 +132,7 @@
 .soundActionRow:hover { background: var(--border-faint); }
 .soundActionLabel { flex: 1; font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
 .soundActionSelect { background: var(--bg-card); border: 1px solid var(--border-accent); color: var(--text-primary); font-family: var(--font-mono); font-size: 10px; padding: 4px 24px 4px 6px; border-radius: 3px; outline: none; width: 100px; transition: border-color 0.2s, box-shadow 0.2s; }
-.soundActionSelect:focus { border-color: var(--accent-cyan); box-shadow: 0 0 8px rgba(0, 229, 255, 0.3); }
+.soundActionSelect:focus { border-color: var(--accent-cyan); box-shadow: 0 0 8px color-mix(in srgb, var(--accent-cyan) 30%, transparent); }
 .soundPreviewBtn { background: none; border: 1px solid var(--border-subtle); color: var(--text-secondary); font-size: 10px; cursor: pointer; padding: 3px 7px; border-radius: 3px; transition: all 0.2s; flex-shrink: 0; }
 .soundPreviewBtn:hover { color: var(--accent-text, var(--accent-cyan)); border-color: var(--border-accent-strong); background: var(--bg-accent); }
 
@@ -154,6 +154,9 @@
 .aboutRows { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0 0 12px; font-size: 12px; }
 .aboutRows dt { color: var(--text-secondary); }
 .aboutRows dd { margin: 0; color: var(--text-primary); font-family: var(--font-mono); overflow-wrap: anywhere; }
+/* Settings › Translation: back to the device's own languages, under the language buttons. */
+.followSystem { margin-top: 8px; }
+
 .settingsHint { font-size: 11px; color: var(--text-secondary); margin-bottom: 10px; line-height: 1.5; }
 
 /* A dropdown with its label above and its hint below (POWER & MEMORY, TERMINAL HISTORY) */

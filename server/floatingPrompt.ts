@@ -37,8 +37,17 @@ export interface SpawnFloatingArgs {
   filePath?: string;
   /** Free-form instruction for the `custom` mode (combined with `selection`). */
   customPrompt?: string;
+  /**
+   * The language the answer is written in. Since Dec 31 2026 the popup has one answer language and sends the `-native`
+   * modes only; the `-learning` ones stay for a Client or phone page from before that.
+   */
   nativeLanguage: string;
   learningLanguage: string;
+  /**
+   * The same language, sent only by a popup that shows it beside the prompt box: a `custom` prompt then answers in it
+   * unless the instruction says otherwise. Absent from older pages, whose custom prompts must not change language.
+   */
+  answerLanguage?: string;
   /**
    * When true and the origin is a Claude/Codex session, explain-* modes fork
    * the prior conversation. Translate-* and custom modes ignore this (they're
@@ -64,7 +73,7 @@ export function floatLabel(mode: FloatingMode, native: string, learning: string)
   switch (mode) {
     case 'explain-learning': return `Explain (${learning})`;
     case 'explain-native': return `Explain (${native})`;
-    case 'vocab-native': return `Vocab (${native})`;
+    case 'vocab-native': return `Define (${native})`;
     case 'translate-selection-learning': return `Translate → ${learning}`;
     case 'translate-selection-native': return `Translate → ${native}`;
     case 'translate-answer': return `Translate answer → ${native}`;
@@ -86,7 +95,7 @@ export function customFloatLabel(customPrompt: string): string {
  * mode's required input is missing, so the caller can reject with a clear error.
  */
 export function buildPrompt(args: SpawnFloatingArgs, prevAnswer: string | null): string | null {
-  const { mode, selection, contextLine, fileContent, filePath, customPrompt, nativeLanguage, learningLanguage } = args;
+  const { mode, selection, contextLine, fileContent, filePath, customPrompt, nativeLanguage, learningLanguage, answerLanguage } = args;
   const ctx = contextLine && contextLine.trim()
     ? `Surrounding line: "${contextLine.trim()}"\n`
     : '';
@@ -119,8 +128,8 @@ export function buildPrompt(args: SpawnFloatingArgs, prevAnswer: string | null):
     case 'vocab-native':
       if (!selection) return null;
       return [
-        `Act as a bilingual dictionary. Explain the following word or phrase as a vocabulary entry, written in ${nativeLanguage}.`,
-        `Include: part of speech; pronunciation (IPA) for a single word; a clear definition in ${nativeLanguage}; 2–3 example sentences in ${learningLanguage}, each followed by its ${nativeLanguage} translation; common synonyms or related words; and what it means specifically as used in the surrounding line. Be concise and well structured.`,
+        `Act as a dictionary. Explain the following word or phrase as a vocabulary entry, written in ${nativeLanguage}.`,
+        `Include: part of speech; pronunciation (IPA) for a single word; a clear definition in ${nativeLanguage}; 2–3 example sentences in the language the word or phrase itself is in, each followed by its ${nativeLanguage} translation (leave the translation out when both are the same language); common synonyms or related words; and what it means specifically as used in the surrounding line. Be concise and well structured.`,
         ctx,
         `Word or phrase:`,
         `"""`,
@@ -181,6 +190,10 @@ export function buildPrompt(args: SpawnFloatingArgs, prevAnswer: string | null):
         parts.push(`Surrounding line: "${contextLine.trim()}"`);
       }
       parts.push(`Selected text:`, `"""`, selection, `"""`);
+      // Last, so an instruction that is a slash command or a skill still leads the prompt.
+      if (answerLanguage?.trim()) {
+        parts.push(``, `Answer in ${answerLanguage.trim()}, unless the instruction above asks for another language.`);
+      }
       return parts.join('\n');
     }
   }

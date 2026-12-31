@@ -4,9 +4,8 @@
  * cursor.
  *
  *   “the baton”                                   the selection, when there is one
- *   EXPLAIN          In English · In 简体中文
- *   TRANSLATE        To English · To 简体中文
- *   VOCABULARY       Words, in 简体中文
+ *   ANSWER IN        (English) (✓ 简体中文) (More ▾)   AnswerLanguagePicker, the desktop popup's
+ *   Explain · Translate · Define
  *   THE LAST ANSWER  Translate → 简体中文         Chat and Terminal (Claude Code)
  *   THIS FILE        Translate → 简体中文         a project file with text
  *   YOUR OWN PROMPT  [ … ]  Ask
@@ -24,7 +23,8 @@
  */
 import { useCallback, useId, useState } from 'react';
 import BottomSheet from '@/components/ui/BottomSheet';
-import { useSettingsStore } from '@/stores/settingsStore';
+import AnswerLanguagePicker from '@/components/translate/AnswerLanguagePicker';
+import { useAnswerLanguage, useSettingsStore } from '@/stores/settingsStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useFloatingSessionsStore } from '@/stores/floatingSessionsStore';
 import type { PhoneAiSelection } from '@/stores/phoneAiStore';
@@ -65,8 +65,8 @@ const NO_SELECTION_HINT: Record<AiSource['kind'], string> = {
 };
 
 export default function PhoneAiPopupSheet({ open, selection, originSessionId, source, onClose, onSpawned }: PhoneAiPopupSheetProps) {
-  const nativeLanguage = useSettingsStore((s) => s.translationNativeLanguage);
-  const learningLanguage = useSettingsStore((s) => s.translationLearningLanguage);
+  const language = useAnswerLanguage();
+  const answerIn = language.selected;
   const inheritContext = useSettingsStore((s) => s.translationInheritContext);
   const spawnModel = useSettingsStore((s) => s.selectionSpawnModel);
   const spawnCodexModel = useSettingsStore((s) => s.selectionSpawnCodexModel);
@@ -106,7 +106,7 @@ export default function PhoneAiPopupSheet({ open, selection, originSessionId, so
       selection,
       customPrompt: custom,
       attachFilePath,
-      settings: { nativeLanguage, learningLanguage, inheritContext, model: spawnModel, codexModel: spawnCodexModel, effort: spawnEffort },
+      settings: { language, inheritContext, model: spawnModel, codexModel: spawnCodexModel, effort: spawnEffort },
     });
     setBusy(mode);
     setError(null);
@@ -122,7 +122,7 @@ export default function PhoneAiPopupSheet({ open, selection, originSessionId, so
     } finally {
       setBusy(null);
     }
-  }, [busy, customPrompt, originSessionId, cli, source, selection, nativeLanguage, learningLanguage, inheritContext, spawnModel, spawnCodexModel, spawnEffort, origin, openFloat, setPhoneShown, close, onSpawned]);
+  }, [busy, customPrompt, originSessionId, cli, source, selection, language, inheritContext, spawnModel, spawnCodexModel, spawnEffort, origin, openFloat, setPhoneShown, close, onSpawned]);
 
   // From a file, an explanation may name the file (the desktop's "Attach file path?").
   const explain = useCallback((mode: FloatingSpawnMode) => {
@@ -143,7 +143,7 @@ export default function PhoneAiPopupSheet({ open, selection, originSessionId, so
 
   const frozen = busy !== null || pendingExplain !== null;
 
-  const action = (mode: FloatingSpawnMode, label: string, onClick: () => void = () => void spawn(mode), ariaLabel?: string) => {
+  const action = (mode: FloatingSpawnMode, label: string, onClick: () => void = () => void spawn(mode), hint?: string, ariaLabel?: string) => {
     const reason = actions[mode].disabledReason;
     return (
       <button
@@ -153,9 +153,10 @@ export default function PhoneAiPopupSheet({ open, selection, originSessionId, so
         aria-busy={busy === mode || undefined}
         aria-label={busy === mode ? undefined : ariaLabel}
         aria-describedby={reason ? `${noteId}-${mode}` : undefined}
+        title={hint}
         onClick={onClick}
       >
-        {busy === mode ? 'Starting…' : label}
+        {busy === mode ? t('popup.starting') : label}
       </button>
     );
   };
@@ -176,58 +177,48 @@ export default function PhoneAiPopupSheet({ open, selection, originSessionId, so
             ? <blockquote className={styles.aiQuote} aria-label="Selected text">{selection.text}</blockquote>
             : <p className={styles.aiHint}>{NO_SELECTION_HINT[source.kind]}</p>}
           {popupStartsFresh(cli) && <p className={styles.aiNote}>{t('popup.startsFresh', { agent: agentKindInfo(cli).label })}</p>}
+          <section className={styles.aiGroup}>
+            <AnswerLanguagePicker touch disabled={frozen} />
+          </section>
           {selection && (
-            <>
-              <section className={styles.aiGroup} aria-label="Explain">
-                <h3 className={styles.aiHeading}>Explain</h3>
-                <div className={styles.aiGrid}>
-                  {action('explain-learning', `In ${learningLanguage}`, () => explain('explain-learning'))}
-                  {action('explain-native', `In ${nativeLanguage}`, () => explain('explain-native'))}
-                </div>
-                {pendingExplain && (
-                  <div className={styles.aiConfirm} role="group" aria-label="Name the file in the prompt?">
-                    <p className={styles.aiConfirmText}>Name this file in the prompt, so the agent knows where the text is from?</p>
-                    <div className={styles.aiGrid}>
-                      <button type="button" className={styles.modeBtn} onClick={() => resolveExplain(true)}>Name the file</button>
-                      <button type="button" className={styles.modeBtn} onClick={() => resolveExplain(false)}>Don’t</button>
-                    </div>
+            <section className={styles.aiGroup} aria-label={title}>
+              <div className={styles.aiActions}>
+                {action('explain-native', t('popup.explain'), () => explain('explain-native'), t('popup.explain.hint', { language: answerIn }))}
+                {action('translate-selection-native', t('popup.translate'), undefined, t('popup.translate.hint', { language: answerIn }))}
+                {action('vocab-native', t('popup.define'), undefined, t('popup.define.hint', { language: answerIn }))}
+              </div>
+              {pendingExplain && (
+                <div className={styles.aiConfirm} role="group" aria-label="Name the file in the prompt?">
+                  <p className={styles.aiConfirmText}>Name this file in the prompt, so the agent knows where the text is from?</p>
+                  <div className={styles.aiGrid}>
+                    <button type="button" className={styles.modeBtn} onClick={() => resolveExplain(true)}>Name the file</button>
+                    <button type="button" className={styles.modeBtn} onClick={() => resolveExplain(false)}>Don’t</button>
                   </div>
-                )}
-              </section>
-              <section className={styles.aiGroup} aria-label="Translate">
-                <h3 className={styles.aiHeading}>Translate</h3>
-                <div className={styles.aiGrid}>
-                  {action('translate-selection-learning', `To ${learningLanguage}`)}
-                  {action('translate-selection-native', `To ${nativeLanguage}`)}
                 </div>
-              </section>
-              <section className={styles.aiGroup} aria-label="Vocabulary">
-                <h3 className={styles.aiHeading}>Vocabulary</h3>
-                <div className={styles.aiGrid}>{action('vocab-native', `Words, in ${nativeLanguage}`)}</div>
-              </section>
-            </>
+              )}
+            </section>
           )}
           {actions['translate-answer'].offered && (
-            <section className={styles.aiGroup} aria-label="The last answer">
-              <h3 className={styles.aiHeading}>The last answer</h3>
+            <section className={styles.aiGroup} aria-label={t('popup.lastAnswer')}>
+              <h3 className={styles.aiHeading}>{t('popup.lastAnswer')}</h3>
               <div className={styles.aiGrid}>
-                {action('translate-answer', `Translate → ${nativeLanguage}`, undefined, `Translate the last answer to ${nativeLanguage}`)}
+                {action('translate-answer', `${t('popup.translate')} → ${answerIn}`, undefined, undefined, t('popup.lastAnswer.label', { language: answerIn }))}
               </div>
               {reasonOf('translate-answer')}
             </section>
           )}
           {actions['translate-file'].offered && (
-            <section className={styles.aiGroup} aria-label="This file">
-              <h3 className={styles.aiHeading}>This file</h3>
+            <section className={styles.aiGroup} aria-label={t('popup.thisFile')}>
+              <h3 className={styles.aiHeading}>{t('popup.thisFile')}</h3>
               <div className={styles.aiGrid}>
-                {action('translate-file', `Translate → ${nativeLanguage}`, undefined, `Translate the whole file to ${nativeLanguage}`)}
+                {action('translate-file', `${t('popup.translate')} → ${answerIn}`, undefined, undefined, t('popup.thisFile.label', { language: answerIn }))}
               </div>
               {reasonOf('translate-file')}
             </section>
           )}
           {selection && (
-            <section className={styles.aiGroup} aria-label="Your own prompt">
-              <h3 className={styles.aiHeading}>Your own prompt</h3>
+            <section className={styles.aiGroup} aria-label={t('popup.ownPrompt')}>
+              <h3 className={styles.aiHeading}>{t('popup.ownPrompt')}</h3>
               <textarea
                 className={styles.aiCustom}
                 value={customPrompt}
@@ -246,7 +237,7 @@ export default function PhoneAiPopupSheet({ open, selection, originSessionId, so
                 onClick={() => void spawn('custom')}
               >
                 <SparkIcon />
-                {busy === 'custom' ? 'Starting…' : 'Ask'}
+                {busy === 'custom' ? t('popup.starting') : t('popup.ask')}
               </button>
             </section>
           )}

@@ -84,3 +84,22 @@ describe('floatingPrompt — custom mode', () => {
     });
   });
 });
+
+// Dec 31 2026: one answer language for every action.
+describe('floatingPrompt — the answer language', () => {
+  it('a custom prompt follows it last, and only when the popup says so', () => {
+    const base = args({ customPrompt: '/review this', selection: 'foo' });
+    const told = buildPrompt({ ...base, answerLanguage: 'Español' }, null)!;
+    expect(told.startsWith('/review this')).toBe(true);
+    expect(told.trimEnd().endsWith('Answer in Español, unless the instruction above asks for another language.')).toBe(true);
+    expect(buildPrompt(base, null)).not.toContain('Answer in');
+  });
+
+  it('a definition gives its examples in the word’s own language, whatever the popup’s other language is', () => {
+    const prompt = buildPrompt({ ...args({ selection: 'Feierabend' }), mode: 'vocab-native', nativeLanguage: 'Español', learningLanguage: '日本語' }, null)!;
+    expect(prompt).toContain('the language the word or phrase itself is in');
+    expect(prompt).toContain('Español');
+    expect(prompt).not.toContain('日本語');
+    expect(floatLabel('vocab-native', 'Español', '日本語')).toBe('Define (Español)');
+  });
+});

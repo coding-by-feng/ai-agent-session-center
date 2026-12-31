@@ -20,5 +20,5 @@
 .browseBtn:hover {
   border-color: var(--accent-cyan, #00e5ff);
   color: var(--text-primary, #e0e0ff);
-  box-shadow: 0 0 8px rgba(0, 229, 255, 0.25);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent-cyan) 25%, transparent);
 }

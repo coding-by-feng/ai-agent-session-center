@@ -293,6 +293,10 @@
 
 .aiGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: 8px; }
 
+/* Explain, Translate, Define: one row at every phone width, as wide as their words; longer words wrap. */
+.aiActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.aiActions .modeBtn { flex: 1 1 auto; padding: 0 8px; }
+
 .modeBtn {
   display: inline-flex;
   align-items: center;

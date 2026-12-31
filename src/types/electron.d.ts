@@ -111,6 +111,9 @@ export interface ElectronAPI {
    *  sandbox can't return an absolute path, so this is undefined there. */
   selectDirectory?(opts?: { defaultPath?: string }): Promise<string | null>
 
+  /** Tells the app the theme's colours, painted before a page loads. Hex only. Missing on an older preload. */
+  setWindowColours?(colours: { background: string; text: string; accent: string }): void
+
   /**
    * This Mac's own sound (Dec 29 2026): is it muted or at zero, and turn it on. Null where it can't be told (Windows,
    * Linux, an output with no volume of its own). Absent from an older preload and in the Client editions.

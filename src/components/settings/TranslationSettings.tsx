@@ -2,31 +2,16 @@
  * TranslationSettings — settings tab for the select-to-translate feature.
  *
  * Configures:
- *   - Native language (target for translations / explanations)
- *   - Learning language (deeper-explain target — usually English)
+ *   - The language it answers in (AnswerLanguagePicker; the device's own until one is picked)
  *   - Trigger mode (auto on selection / hold Alt / disabled)
  *
  * No API keys live here — translation reuses the user's existing CLI auth.
  */
 import { useSettingsStore } from '@/stores/settingsStore';
+import Button from '@/components/ui/Button';
+import AnswerLanguagePicker from '@/components/translate/AnswerLanguagePicker';
+import { useT } from '@/stores/languageStore';
 import styles from '@/styles/modules/Settings.module.css';
-
-const LANGUAGE_OPTIONS = [
-  '简体中文',
-  '繁體中文',
-  'English',
-  '日本語',
-  '한국어',
-  'Español',
-  'Français',
-  'Deutsch',
-  'Português',
-  'Русский',
-  'Italiano',
-  'العربية',
-  'हिन्दी',
-  'Tiếng Việt',
-];
 
 /** A vertical list of mutually-exclusive radio options. */
 function RadioGroup<T extends string>({ name, value, options, onChange }: {
@@ -79,14 +64,13 @@ interface TranslationSettingsProps {
 }
 
 export default function TranslationSettings({ phone = false }: TranslationSettingsProps) {
+  const t = useT();
+  const picked = useSettingsStore((s) => s.answerLanguages.length > 0);
+  const followSystem = useSettingsStore((s) => s.followSystemLanguages);
   const enabled = useSettingsStore((s) => s.translationEnabled);
-  const native = useSettingsStore((s) => s.translationNativeLanguage);
-  const learning = useSettingsStore((s) => s.translationLearningLanguage);
   const trigger = useSettingsStore((s) => s.translationTrigger);
   const inheritContext = useSettingsStore((s) => s.translationInheritContext);
   const setEnabled = useSettingsStore((s) => s.setTranslationEnabled);
-  const setNative = useSettingsStore((s) => s.setTranslationNativeLanguage);
-  const setLearning = useSettingsStore((s) => s.setTranslationLearningLanguage);
   const setTrigger = useSettingsStore((s) => s.setTranslationTrigger);
   const setInheritContext = useSettingsStore((s) => s.setTranslationInheritContext);
   const attachFilePath = useSettingsStore((s) => s.explainAttachFilePath);
@@ -102,7 +86,7 @@ export default function TranslationSettings({ phone = false }: TranslationSettin
           {phone
             ? <>Select text in a session&rsquo;s Chat, Terminal or a project file and tap Ask AI to open a small popup that forks a new</>
             : <>Select text in the terminal or in a markdown file to open a small popup that forks a new</>}
-          {' '}AI session pre-loaded with an &ldquo;explain in&rdquo; prompt. No extra API key is required —
+          {' '}AI session that explains, translates or answers a question about it. No extra API key is required —
           translation reuses your existing CLI authentication.
         </p>
 
@@ -117,42 +101,21 @@ export default function TranslationSettings({ phone = false }: TranslationSettin
       </div>
 
       <div className={styles.section}>
-        <h4>Languages</h4>
-        <p className={styles.settingsHint}>
-          The native language is what the AI will translate or explain into. The learning language
-          is what the AI will use when explaining the selection &ldquo;deeper&rdquo; in the same language.
-        </p>
-
-        <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', rowGap: '10px', columnGap: '12px', alignItems: 'center', maxWidth: 480 }}>
-          <label htmlFor="trans-native">Native language</label>
-          <select
-            id="trans-native"
-            value={native}
-            onChange={(e) => setNative(e.target.value)}
-            className={styles.fontBtn}
-            style={{ width: '100%' }}
-          >
-            {LANGUAGE_OPTIONS.map((l) => <option key={l} value={l}>{l}</option>)}
-          </select>
-
-          <label htmlFor="trans-learning">Learning language</label>
-          <select
-            id="trans-learning"
-            value={learning}
-            onChange={(e) => setLearning(e.target.value)}
-            className={styles.fontBtn}
-            style={{ width: '100%' }}
-          >
-            {LANGUAGE_OPTIONS.map((l) => <option key={l} value={l}>{l}</option>)}
-          </select>
+        <h4>{t('popup.settings.languages')}</h4>
+        <p className={styles.settingsHint}>{t('popup.settings.languages.hint')}</p>
+        <div style={{ maxWidth: 480 }}>
+          <AnswerLanguagePicker touch={phone} showLabel={false} />
         </div>
+        {picked && (
+          <Button size="sm" onClick={followSystem} className={styles.followSystem}>{t('popup.settings.system')}</Button>
+        )}
       </div>
 
       <div className={styles.section}>
         <h4>Conversation context</h4>
         <p className={styles.settingsHint}>
           When enabled, <strong>all</strong> AI-popup modes (explain, translate,
-          vocab, custom) fork the origin session
+          define, custom) fork the origin session
           (<code>claude --resume &lt;id&gt; --fork-session</code> / <code>codex fork</code>)
           so the AI can ground its answer in the prior conversation. When disabled,
           popups start fresh.

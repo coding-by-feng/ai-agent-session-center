@@ -5,13 +5,13 @@
 
 /* ---- Search highlight (used by PromptHistory) ---- */
 .search-highlight {
-  background: rgba(0, 229, 255, 0.12) !important;
+  background: color-mix(in srgb, var(--accent-cyan) 12%, transparent) !important;
   border-left-color: var(--accent-cyan) !important;
   box-shadow: inset 3px 0 0 var(--accent-cyan);
 }
 .search-highlight-active {
-  background: rgba(0, 229, 255, 0.28) !important;
-  box-shadow: inset 3px 0 0 var(--accent-cyan), 0 0 8px rgba(0, 229, 255, 0.25);
+  background: color-mix(in srgb, var(--accent-cyan) 28%, transparent) !important;
+  box-shadow: inset 3px 0 0 var(--accent-cyan), 0 0 8px color-mix(in srgb, var(--accent-cyan) 25%, transparent);
 }
 
 /* ---- Wide modal variant (used by ShortcutSettingsModal) ---- */
@@ -157,6 +157,12 @@ body {
      theirs in light-overrides.css, the phone in phoneTokens.css. */
   --warning-text: #fdba74;
   --error-text: #fca5a5;
+  /* Small words in a state's colour. Raw accents are tuned for fills and drop under 4.5:1 as text in several themes;
+     half body text (a little more for orange) holds it in all of them. */
+  --green-text: color-mix(in srgb, var(--accent-green) 50%, var(--text-primary));
+  --orange-text: color-mix(in srgb, var(--accent-orange) 40%, var(--text-primary));
+  --purple-text: color-mix(in srgb, var(--accent-purple) 50%, var(--text-primary));
+  --yellow-text: color-mix(in srgb, var(--accent-yellow) 50%, var(--text-primary));
 }
 
 #root {
@@ -221,7 +227,7 @@ select {
 
 select:focus {
   border-color: var(--accent-cyan, #00e5ff);
-  box-shadow: 0 0 8px rgba(0, 229, 255, 0.3);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent-cyan) 30%, transparent);
 }
 
 select:hover {

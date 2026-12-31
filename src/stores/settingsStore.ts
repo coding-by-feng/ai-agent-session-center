@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { create } from 'zustand';
 import { db } from '@/lib/db';
 import type { BrowserSettings, SoundSettings, AmbientSettings, CliSoundConfig } from '@/types';
@@ -10,6 +11,15 @@ import {
 } from '@/types/terminal';
 import { DEFAULT_OFFICE_STYLE, type OfficeStyleId } from '@/lib/office/styles';
 import type { OfficeTime } from '@/lib/office/daylight';
+import {
+  answerLanguageChoice,
+  carriedLanguages,
+  cleanLanguage,
+  cleanLanguages,
+  pickAnswerLanguage,
+  type AnswerLanguageChoice,
+} from '@/lib/answerLanguages';
+import { onThemeFromAnotherWindow, shareTheme } from '@/lib/themeSync';
 
 // ---------------------------------------------------------------------------
 // Dashboard and phone themes in picker order
@@ -144,6 +154,9 @@ export const REMOVED_SETTING_KEYS: readonly string[] = [
   'soundActions', 'movementActions', 'labelAlarms', 'theme', 'compactMode', 'showArchived', 'groupBy', 'sortBy',
 ];
 
+/** Replaced by `answerLanguages` on Dec 31 2026. Not in the list above: an older settings file still brings its languages. */
+const OLD_LANGUAGE_KEYS = ['translationNativeLanguage', 'translationLearningLanguage'] as const;
+
 /** Settings read from storage or a file, without the removed ones (nor the removed parts of the sound settings). */
 export function withoutRemovedSettings(settings: Record<string, unknown>): Record<string, unknown> {
   const without = (value: unknown, gone: readonly string[]): unknown =>
@@ -243,8 +256,11 @@ interface SettingsState extends BrowserSettings {
 
   // Translation / Explain (select-to-translate)
   translationEnabled: boolean;
-  translationNativeLanguage: string;
-  translationLearningLanguage: string;
+  /** The AI popup's language buttons, at most two. Empty: the languages this computer uses (lib/answerLanguages.ts).
+   *  Read them through `useAnswerLanguage()`. */
+  answerLanguages: string[];
+  /** The one answers come in. */
+  answerLanguage: string;
   translationTrigger: 'auto' | 'alt' | 'off';
   /** When true, "Explain" modes fork the origin Claude session so the AI can
    *  ground the explanation in the prior conversation. Translate modes are
@@ -279,7 +295,8 @@ interface SettingsState extends BrowserSettings {
   settingsSchemaVersion: number;
 
   // Actions
-  loadFromDb: (settings: Partial<SettingsState>) => void;
+  /** `lastPopup`: the newest saved AI popup, for the languages of someone who never picked any (carriedLanguages). */
+  loadFromDb: (settings: Partial<SettingsState>, lastPopup?: { nativeLanguage?: unknown; learningLanguage?: unknown } | null) => void;
   saveToDb: () => SettingsState;
   updateSoundSettings: (settings: Partial<SoundSettings>) => void;
   updateCliSoundConfig: (cli: string, config: Partial<CliSoundConfig>) => void;
@@ -304,8 +321,10 @@ interface SettingsState extends BrowserSettings {
   setProceedNotifyEnabled: (enabled: boolean) => void;
   setInstantTyping: (enabled: boolean) => void;
   setTranslationEnabled: (enabled: boolean) => void;
-  setTranslationNativeLanguage: (lang: string) => void;
-  setTranslationLearningLanguage: (lang: string) => void;
+  /** Answer in this language from now on; it takes a button of the popup when it has none. */
+  setAnswerLanguage: (language: string) => void;
+  /** Back to the languages this computer uses. */
+  followSystemLanguages: () => void;
   setTranslationTrigger: (trigger: 'auto' | 'alt' | 'off') => void;
   setTranslationInheritContext: (enabled: boolean) => void;
   setExplainAttachFilePath: (mode: 'ask' | 'always' | 'never') => void;
@@ -352,8 +371,8 @@ const defaultSettings: SettingsData = {
   officeFestivals: false,
   proceedNotifyEnabled: true,
   translationEnabled: true,
-  translationNativeLanguage: '简体中文',
-  translationLearningLanguage: 'English',
+  answerLanguages: [],
+  answerLanguage: '',
   translationTrigger: 'auto',
   translationInheritContext: true,
   explainAttachFilePath: 'ask',
@@ -369,12 +388,17 @@ const defaultSettings: SettingsData = {
 // Theme side-effects
 // ---------------------------------------------------------------------------
 
-function applyTheme(themeName: ThemeName): void {
+function paintTheme(themeName: ThemeName): void {
   if (themeName === 'command-center') {
     document.body.removeAttribute('data-theme');
   } else {
     document.body.setAttribute('data-theme', themeName);
   }
+}
+
+function applyTheme(themeName: ThemeName): void {
+  paintTheme(themeName);
+  shareTheme(themeName);
 }
 
 function applyFontSize(size: number): void {
@@ -409,16 +433,29 @@ export function hasLoadedSettingsFromDb(): boolean {
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   ...defaultSettings,
 
-  loadFromDb: (settings) => {
+  loadFromDb: (settings, lastPopup) => {
     loadedFromDb = true;
     // A removed setting, an API key above all, is deleted from storage rather than left behind, and never enters the store.
     const stored = settings as Record<string, unknown>;
-    const removed = REMOVED_SETTING_KEYS.filter((k) => k in stored);
-    const kept = withoutRemovedSettings(stored) as Partial<SettingsState>;
-    if (removed.length > 0) void db.settings.bulkDelete(removed).catch(() => undefined);
+    const removed = [...REMOVED_SETTING_KEYS, ...OLD_LANGUAGE_KEYS].filter((k) => k in stored);
+    const { [OLD_LANGUAGE_KEYS[0]]: native, [OLD_LANGUAGE_KEYS[1]]: learning, ...rest } = stored;
+    const kept = withoutRemovedSettings(rest) as Partial<SettingsState>;
     // One-time migration: quiet untouched (old loud-default) per-CLI sound profiles.
     const { settings: migrated, didQuiet, bumped } = migrateSoundProfiles(kept);
-    set({ ...migrated });
+    // Once: the languages someone's popups already used. Absent, not empty: empty means they follow the system.
+    const languagesSaved = 'answerLanguages' in kept;
+    const carried = languagesSaved
+      ? null
+      : carriedLanguages({ native, learning }, lastPopup);
+    const answerLanguages = languagesSaved ? cleanLanguages(kept.answerLanguages) : carried?.languages ?? get().answerLanguages;
+    const answerLanguage = languagesSaved ? cleanLanguage(kept.answerLanguage) : carried?.selected ?? get().answerLanguage;
+    set({ ...migrated, answerLanguages, answerLanguage });
+    if (!languagesSaved) {
+      get().persistSetting('answerLanguages', JSON.stringify(answerLanguages));
+      get().persistSetting('answerLanguage', answerLanguage);
+    }
+    // After the languages are written, so a window loading meanwhile finds the old keys or the new ones.
+    if (removed.length > 0) void db.settings.bulkDelete(removed).catch(() => undefined);
     // Apply visual side effects
     const state = get();
     applyTheme(state.themeName);
@@ -594,8 +631,18 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   setInstantTyping: (enabled) => { set({ instantTyping: enabled }); get().persistSetting('instantTyping', enabled); },
   setTranslationEnabled: (enabled) => { set({ translationEnabled: enabled }); get().persistSetting('translationEnabled', enabled); },
-  setTranslationNativeLanguage: (lang) => { set({ translationNativeLanguage: lang }); get().persistSetting('translationNativeLanguage', lang); },
-  setTranslationLearningLanguage: (lang) => { set({ translationLearningLanguage: lang }); get().persistSetting('translationLearningLanguage', lang); },
+  setAnswerLanguage: (language) => {
+    const { answerLanguages, answerLanguage } = get();
+    const next = pickAnswerLanguage(answerLanguageChoice({ languages: answerLanguages, selected: answerLanguage }), language);
+    set({ answerLanguages: next.languages, answerLanguage: next.selected });
+    get().persistSetting('answerLanguages', JSON.stringify(next.languages));
+    get().persistSetting('answerLanguage', next.selected);
+  },
+  followSystemLanguages: () => {
+    set({ answerLanguages: [], answerLanguage: '' });
+    get().persistSetting('answerLanguages', '[]');
+    get().persistSetting('answerLanguage', '');
+  },
   setTranslationTrigger: (trigger) => { set({ translationTrigger: trigger }); get().persistSetting('translationTrigger', trigger); },
   setTranslationInheritContext: (enabled) => { set({ translationInheritContext: enabled }); get().persistSetting('translationInheritContext', enabled); },
   setExplainAttachFilePath: (mode) => { set({ explainAttachFilePath: mode }); get().persistSetting('explainAttachFilePath', mode); },
@@ -639,3 +686,18 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     }
   },
 }));
+
+/** The AI popup's language buttons and the one in use, from what is saved or from the system. */
+export function useAnswerLanguage(): AnswerLanguageChoice {
+  const languages = useSettingsStore((s) => s.answerLanguages);
+  const selected = useSettingsStore((s) => s.answerLanguage);
+  return useMemo(() => answerLanguageChoice({ languages, selected }), [languages, selected]);
+}
+
+// Another window of this browser or app changed the theme: follow it, without saving it again.
+onThemeFromAnotherWindow((name) => {
+  const theme = THEMES.find((t) => t.name === name);
+  if (!theme || theme.name === useSettingsStore.getState().themeName) return;
+  paintTheme(theme.name);
+  useSettingsStore.setState({ themeName: theme.name });
+});

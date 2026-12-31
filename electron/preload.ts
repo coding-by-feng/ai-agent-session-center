@@ -24,6 +24,9 @@ const api: ElectronAPI = {
   // Native OS folder picker (used by the session-creation modals)
   selectDirectory: (opts) => ipcRenderer.invoke('dialog:select-directory', opts),
 
+  // What a new window and the start-up screen paint before their page (windowColours.ts)
+  setWindowColours: (colours) => { void ipcRenderer.invoke('window:colours', colours) },
+
   // Lifecycle IPC
   onBeforeClose: (cb) => {
     const handler = async () => {

@@ -7,7 +7,7 @@ import { setupTray } from './tray.js'
 import { registerSetupHandlers } from './ipc/setupHandlers.js'
 import { registerAppHandlers } from './ipc/appHandlers.js'
 import { registerSoundHandlers } from './ipc/soundHandlers.js'
-import { registerRemoteHandlers } from './ipc/remoteHandlers.js'
+import { isFromLocalApp, registerRemoteHandlers } from './ipc/remoteHandlers.js'
 import { createPeerAccess } from './remote/peerAccess.js'
 import { computersWindowKey } from './remote/windowKey.js'
 import { closeRemoteRelays, registerRemoteRelayHandlers } from './ipc/remoteRelayHandlers.js'
@@ -17,6 +17,7 @@ import { initCrashLogger, logMainError } from './crashLogger.js'
 import { isInternalAppUrl, navigationTarget } from './internalUrl.js'
 import { desktopAppName, readDesktopEdition } from './edition.js'
 import { chooseLitePort, portMovedMessage, resolveServerPort } from './portPreflight.js'
+import { registerWindowColours, windowColours } from './windowColours.js'
 import { claimSingleInstance, revealRunningWindow } from './singleInstance.js'
 import { startAutoUpdate, updateMenuItems } from './autoUpdate.js'
 import {
@@ -83,10 +84,9 @@ async function createWindow(): Promise<BrowserWindow> {
     minWidth:  firstRun ? 640  : 900,
     minHeight: firstRun ? 520  : 600,
     resizable: true,
-    // Painted before any web content loads, so it must match the default
-    // theme (`defaultSettings.themeName` / the data-theme on index.html's
-    // <body>) or every window open flashes dark before the UI settles.
-    backgroundColor: '#ece9d8',
+    // Painted before any web content loads: the theme last used here
+    // (windowColours.ts), or every window flashes another colour first.
+    backgroundColor: windowColours().background,
     webPreferences: {
       preload: PRELOAD_PATH,
       contextIsolation: true,
@@ -116,7 +116,7 @@ async function createWindow(): Promise<BrowserWindow> {
   } else {
     // Production: show loading screen immediately while server starts
     const loadingPath = path.join(__dirname, 'loading.html')
-    await win.loadFile(loadingPath)
+    await win.loadFile(loadingPath, { query: { ...windowColours() } })
   }
 
   return win
@@ -215,8 +215,7 @@ function openInternalWindow(url: string): void {
   const w = new BrowserWindow({
     x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
     minWidth: 480, minHeight: 320,
-    // Must match the default theme — see the main window above.
-    backgroundColor: '#ece9d8',
+    backgroundColor: windowColours().background,
     webPreferences: {
       preload: PRELOAD_PATH,
       contextIsolation: true,
@@ -290,8 +289,7 @@ function registerPopoutHandler() {
     const w = new BrowserWindow({
       x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
       minWidth: 480, minHeight: 320,
-      // Must match the default theme — see the main window above.
-      backgroundColor: '#ece9d8',
+      backgroundColor: windowColours().background,
       title: opts.label || 'Floating terminal',
       webPreferences: {
         preload: PRELOAD_PATH,
@@ -362,8 +360,7 @@ function registerProjectWindowHandler() {
     const w = new BrowserWindow({
       x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
       minWidth: 480, minHeight: 320,
-      // Must match the default theme — see the main window above.
-      backgroundColor: '#ece9d8',
+      backgroundColor: windowColours().background,
       title: opts.label || 'Project',
       webPreferences: {
         preload: PRELOAD_PATH,
@@ -412,8 +409,7 @@ function registerSessionWindowHandler() {
     const w = new BrowserWindow({
       x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
       minWidth: 480, minHeight: 320,
-      // Must match the default theme — see the main window above.
-      backgroundColor: '#ece9d8',
+      backgroundColor: windowColours().background,
       title: opts.label || 'Session',
       webPreferences: {
         preload: PRELOAD_PATH,
@@ -487,8 +483,7 @@ function registerQueueWindowHandler() {
     const w = new BrowserWindow({
       x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
       minWidth: 480, minHeight: 320,
-      // Must match the default theme — see the main window above.
-      backgroundColor: '#ece9d8',
+      backgroundColor: windowColours().background,
       title: opts.label || 'Queue',
       webPreferences: {
         preload: PRELOAD_PATH,
@@ -563,6 +558,7 @@ app.whenReady().then(async () => {
   registerRemoteRelayHandlers()
   registerNotifyHandlers(() => mainWindowRef)
   registerPopoutHandler()
+  registerWindowColours(isFromLocalApp)
   registerDirectoryPickerHandler()
   registerProjectWindowHandler()
   registerSessionWindowHandler()

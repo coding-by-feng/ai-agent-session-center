@@ -17,7 +17,7 @@ import {
 } from './floatingSpawn';
 
 const settings: SpawnSettings = {
-  nativeLanguage: '简体中文', learningLanguage: 'English', inheritContext: true, model: '', codexModel: '', effort: '',
+  language: { languages: ['English', '简体中文'], selected: '简体中文' }, inheritContext: true, model: '', codexModel: '', effort: '',
 };
 const SEL = { text: 'the baton', contextLine: 'Only one device holds the baton.' };
 
@@ -31,8 +31,7 @@ const build = (mode: FloatingSpawnMode, source: AiSource, extra: Partial<Paramet
 
 describe('buildFloatingSpawnRequest', () => {
   it.each([
-    ['explain-learning'], ['explain-native'], ['vocab-native'],
-    ['translate-selection-learning'], ['translate-selection-native'],
+    ['explain-native'], ['vocab-native'], ['translate-selection-native'],
   ] as const)('%s carries the selection and its passage, from every source', (mode) => {
     for (const source of [chat, terminal, file, popup]) {
       const req = build(mode, source);
@@ -41,6 +40,12 @@ describe('buildFloatingSpawnRequest', () => {
       expect(req.fileContent).toBeUndefined();
       expect(req.customPrompt).toBeUndefined();
     }
+  });
+
+  it('sends the language picked as the answer’s, and the other one for a server from before it was one choice', () => {
+    expect(build('explain-native', chat)).toMatchObject({ nativeLanguage: '简体中文', learningLanguage: 'English', answerLanguage: '简体中文' });
+    const one = { ...settings, language: { languages: ['Español'], selected: 'Español' } };
+    expect(build('custom', chat, { settings: one, customPrompt: 'x' })).toMatchObject({ nativeLanguage: 'Español', learningLanguage: 'Español', answerLanguage: 'Español' });
   });
 
   it('custom sends your instruction with the selection', () => {
@@ -85,10 +90,10 @@ describe('buildFloatingSpawnRequest', () => {
 });
 
 describe('aiActionsFor', () => {
-  it('offers the six selection modes only with a selection', () => {
+  it('offers the four selection modes only with a selection', () => {
     const none = aiActionsFor({ source: chat, cli: 'claude', hasSelection: false });
     const some = aiActionsFor({ source: chat, cli: 'claude', hasSelection: true });
-    for (const mode of ['explain-learning', 'explain-native', 'vocab-native', 'translate-selection-learning', 'translate-selection-native', 'custom'] as const) {
+    for (const mode of ['explain-native', 'vocab-native', 'translate-selection-native', 'custom'] as const) {
       expect(none[mode].offered).toBe(false);
       expect(some[mode].offered).toBe(true);
     }

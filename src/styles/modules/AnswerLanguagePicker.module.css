@@ -1,0 +1,137 @@
+/* AnswerLanguagePicker — language buttons and the list under More. Theme variables only. */
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  font-family: var(--ui-face);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-primary);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.label {
+  margin-right: 4px;
+  color: var(--text-secondary);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--control-line);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+.chip:hover:not(:disabled) { background: var(--bg-subtle-strong); }
+.chip:active:not(:disabled) { background: var(--bg-accent-strong); }
+.chip:focus-visible,
+.option:focus-visible,
+.search:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 1px;
+}
+.chip:disabled { opacity: 0.5; cursor: not-allowed; }
+.chip[aria-pressed='true'] {
+  border-color: var(--accent-text);
+  background: var(--bg-accent-strong);
+  font-weight: 600;
+}
+
+.tick { color: var(--accent-text); }
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.more { border-color: transparent; color: var(--text-secondary); }
+.caret { display: inline-block; }
+.caret[data-open] { transform: rotate(180deg); }
+
+.finder { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+
+.search {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--control-line);
+  border-radius: min(6px, var(--ui-radius));
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+}
+.search::placeholder { color: var(--text-secondary); opacity: 1; }
+
+.list {
+  max-height: 168px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.option:hover { background: var(--bg-subtle-strong); }
+.option:active { background: var(--bg-accent-strong); }
+.option:focus-visible { outline-offset: -2px; }
+.option[aria-pressed='true'] { color: var(--accent-text); font-weight: 600; }
+
+.english {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+/* A finger's sizes (the phone's sheet and settings). 16px: iOS zooms the page into a smaller field. */
+.picker[data-touch] { font-family: inherit; font-size: 15px; line-height: 20px; }
+.picker[data-touch] .row { gap: 8px; }
+.picker[data-touch] .label { flex-basis: 100%; margin: 0; }
+.picker[data-touch] .chip { min-height: 44px; padding: 0 16px; border-radius: 22px; }
+.picker[data-touch] .search { min-height: 44px; font-size: 16px; }
+.picker[data-touch] .option { min-height: 44px; }
+.picker[data-touch] .list { max-height: 264px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .chip, .option { transition: background-color 150ms ease, border-color 150ms ease; }
+  .caret { transition: transform 150ms ease; }
+}

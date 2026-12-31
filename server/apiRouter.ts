@@ -2209,6 +2209,8 @@ router.post('/sessions/spawn-floating', async (req: Request, res: Response) => {
     customPrompt: z.string().max(64 * 1024).optional(),
     nativeLanguage: z.string().min(1).max(64),
     learningLanguage: z.string().min(1).max(64),
+    // The popup's answer language, for a custom prompt too. Older pages don't send it.
+    answerLanguage: z.string().max(64).optional(),
     inheritContext: z.boolean().optional(),
     // Quick-settings override from the popup's Model/Effort row. Empty/absent
     // means "inherit from the origin session" (spawnFloatingSession's default).

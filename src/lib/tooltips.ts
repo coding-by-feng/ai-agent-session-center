@@ -252,30 +252,6 @@ export const tooltips = {
   },
 
   // ---- Selection popup (translate / explain) ----
-  selExplainLearning: {
-    label: 'Explain (learning language)',
-    description: 'Open a forked session that explains the selected text in your learning language. Same language — deeper unpacking.',
-  },
-  selExplainNative: {
-    label: 'Explain (native language)',
-    description: 'Open a forked session that explains the selected text in your native language. Use when there\'s a language gap.',
-  },
-  selVocabNative: {
-    label: 'Vocabulary (native language)',
-    description: 'Open a session that explains the selected word or phrase as a dictionary entry in your native language — part of speech, definition, examples, synonyms, and its meaning in context.',
-  },
-  selTranslateLearning: {
-    label: 'Translate (learning language)',
-    description: 'Direct translation of the selection into your learning language. No explanation, no commentary — just the equivalent text.',
-  },
-  selTranslateNative: {
-    label: 'Translate (native language)',
-    description: 'Direct translation of the selection into your native language. No explanation, no commentary — just the equivalent text.',
-  },
-  selCustomPrompt: {
-    label: 'Custom prompt',
-    description: 'Type your own instruction; it\'s combined with the selected text to start a fresh floating session. Enter or ⌘/Ctrl+Enter to run. Supports / commands, $ Codex skills, and @ file references.',
-  },
   floatTerminalPopOut: {
     label: 'Detach popup into its own window',
     description: 'Open this floating session in a separate OS window you can drag to another monitor.',

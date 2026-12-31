@@ -389,7 +389,7 @@
 
 .selectInput:focus {
   border-color: var(--accent-cyan);
-  box-shadow: 0 0 8px rgba(0, 229, 255, 0.3);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent-cyan) 30%, transparent);
 }
 
 .fieldError {
@@ -454,7 +454,7 @@
 .required {
   margin-left: 6px;
   padding: 1px 5px;
-  border: 1px solid rgba(255, 184, 108, 0.35);
+  border: 1px solid color-mix(in srgb, var(--accent-orange) 35%, transparent);
   border-radius: 3px;
   font-size: 9px;
   letter-spacing: 0.5px;
@@ -530,7 +530,7 @@
 }
 
 .errorMessage {
-  background: rgba(255, 51, 85, 0.1);
+  background: color-mix(in srgb, var(--accent-red) 10%, transparent);
   border: 1px solid var(--accent-red);
   border-radius: 8px;
   padding: 12px 16px;
@@ -546,7 +546,7 @@
   font-size: 48px;
   color: var(--accent-green);
   margin-bottom: 16px;
-  text-shadow: 0 0 24px rgba(0, 255, 136, 0.4);
+  text-shadow: 0 0 24px color-mix(in srgb, var(--accent-green) 40%, transparent);
 }
 
 .successHeading {

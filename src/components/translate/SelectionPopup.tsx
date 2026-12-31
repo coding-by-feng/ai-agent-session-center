@@ -1,36 +1,41 @@
 /**
- * SelectionPopup — the floating action toolbar that appears at a text
- * selection. Two rows × two modes each:
- *   Row 1 — Explain:
- *     🔎 Explain in learning language
- *     🌐 Explain in native language
- *   Row 2 — Translate:
- *     A→ Translate to learning language
- *     A→ Translate to native language
+ * SelectionPopup — what AI can do with the text someone just selected (redrawn Dec 31 2026).
  *
- * All modes fork the origin Claude/Codex session to inherit its conversation
- * context when the "Inherit conversation context" setting is on (default).
+ *   “ the selected text                     what is being asked about
+ *   [Explain] [Translate] [Define]          one click starts it
+ *   [ Ask anything about it…      ] [Ask]   the person's own words
+ *   Answer in (English) (✓ 简体中文) (More)  one language for all of the above (AnswerLanguagePicker)
+ *   Same as session ▾                       the model and effort, folded away
  *
- * Surface-agnostic: works on terminals (via xterm extractor) and DOM viewers
- * (via DOM extractor). The parent supplies the originSessionId + extracted
- * selection; this component only handles UI + the spawn API call.
+ * Each action forks the origin session, so the AI has its conversation, unless "Inherit conversation context" is off.
+ * Colours, radius and face come from the theme's variables only.
+ *
+ * Surface-agnostic: works on terminals (via xterm extractor) and DOM viewers (via DOM extractor). The parent supplies
+ * the originSessionId + extracted selection; this component only handles UI + the spawn API call.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import Tooltip from '@/components/ui/Tooltip';
 import AutocompleteTextarea from '@/components/ui/AutocompleteTextarea';
 import Combobox from '@/components/ui/Combobox';
 import Select from '@/components/ui/Select';
-import { tooltips } from '@/lib/tooltips';
-import { useSettingsStore } from '@/stores/settingsStore';
+import AnswerLanguagePicker from './AnswerLanguagePicker';
+import { useAnswerLanguage, useSettingsStore } from '@/stores/settingsStore';
 import { useFloatingSessionsStore } from '@/stores/floatingSessionsStore';
 import { useSessionStore } from '@/stores/sessionStore';
-import { createLog } from '@/lib/translationLog';
 import { openFloatWindow, preopenTerminalPopup } from '@/lib/popoutTerminalWindow';
 import { showToast } from '@/components/ui/ToastContainer';
 import { detectAgentKind } from '@/lib/cliDetect';
 import { agentKindInfo } from '@/lib/agentKinds';
-import { popupModelFor, popupStartsFresh } from '@/lib/floatingSpawn';
+import {
+  buildFloatingSpawnRequest,
+  logFloatingSpawn,
+  popupStartsFresh,
+  requestFloatingSpawn,
+  type SelectionSpawnMode,
+} from '@/lib/floatingSpawn';
+import { formatModelLabel } from '@/lib/modelLabel';
+import { placeSelectionPopup, type PopupSide } from '@/lib/selectionPopupPlacement';
 import { useT } from '@/stores/languageStore';
 import { EFFORT_LEVELS } from '@/lib/remoteControlName';
 import { useClaudeModels } from '@/lib/claudeModels';
@@ -57,24 +62,7 @@ interface SelectionPopupProps {
   currentFilePath?: string;
 }
 
-const POPUP_W = 260;
-// Two icon rows + the selection preview + the quick-settings row + the
-// custom-prompt row; used only for viewport clamping. Bumped from 184 when
-// the Model/Effort row was added.
-const POPUP_H = 224;
-const VIEWPORT_MARGIN = 12;
-
-function clampToViewport(x: number, y: number): { x: number; y: number } {
-  if (typeof window === 'undefined') return { x, y };
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  return {
-    x: Math.max(VIEWPORT_MARGIN, Math.min(vw - POPUP_W - VIEWPORT_MARGIN, x)),
-    y: Math.max(VIEWPORT_MARGIN, Math.min(vh - POPUP_H - VIEWPORT_MARGIN, y)),
-  };
-}
-
-function ExplainEnIcon() {
+function ExplainIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <circle cx="7" cy="7" r="4.5" />
@@ -83,35 +71,23 @@ function ExplainEnIcon() {
   );
 }
 
-function ExplainNativeIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <circle cx="8" cy="8" r="6" />
-      <path d="M2 8 H14" />
-      <path d="M8 2 C5.5 4.5, 5.5 11.5, 8 14" />
-      <path d="M8 2 C10.5 4.5, 10.5 11.5, 8 14" />
-    </svg>
-  );
-}
-
 function TranslateIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      {/* Stylized "A" on the left */}
-      <path d="M2 8 L4 3 L6 8" />
-      <path d="M2.7 6.5 H5.3" />
-      {/* Arrow */}
-      <path d="M7 8 H11" />
-      <path d="M9.5 6.5 L11 8 L9.5 9.5" />
-      {/* CJK-like glyph on the right */}
-      <rect x="11.5" y="3" width="3.5" height="3.5" />
-      <path d="M11.5 9.5 H15" />
-      <path d="M13.25 9.5 V13" />
+      {/* Two boxes of text, one turning into the other: no script, so it reads the same in every language */}
+      <path d="M2 3 H8" />
+      <path d="M2 6 H6" />
+      <path d="M8 10 H14" />
+      <path d="M10 13 H14" />
+      <path d="M11.5 3 C13 3, 14 4, 14 5.5 V6.5" />
+      <path d="M12.5 5.5 L14 7 L15.5 5.5" />
+      <path d="M4.5 13 C3 13, 2 12, 2 10.5 V9.5" />
+      <path d="M0.5 10.5 L2 9 L3.5 10.5" />
     </svg>
   );
 }
 
-function VocabIcon() {
+function DefineIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       {/* Open book / dictionary */}
@@ -122,14 +98,6 @@ function VocabIcon() {
   );
 }
 
-type SpawnMode =
-  | 'explain-learning'
-  | 'explain-native'
-  | 'vocab-native'
-  | 'translate-selection-learning'
-  | 'translate-selection-native'
-  | 'custom';
-
 export default function SelectionPopup({
   selection,
   originSessionId,
@@ -137,8 +105,7 @@ export default function SelectionPopup({
   onClose,
   currentFilePath,
 }: SelectionPopupProps) {
-  const nativeLanguage = useSettingsStore((s) => s.translationNativeLanguage);
-  const learningLanguage = useSettingsStore((s) => s.translationLearningLanguage);
+  const language = useAnswerLanguage();
   const inheritContext = useSettingsStore((s) => s.translationInheritContext);
   // Quick-settings override (Model + Effort row). Blank means "inherit from
   // the origin session" — kept as separate Claude/Codex fields so a Claude
@@ -151,14 +118,17 @@ export default function SelectionPopup({
   const setPoppedOut = useFloatingSessionsStore((s) => s.setPoppedOut);
   const sessions = useSessionStore((s) => s.sessions);
 
-  const [busy, setBusy] = useState<SpawnMode | null>(null);
+  const [busy, setBusy] = useState<SelectionSpawnMode | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Free-form instruction for the `custom` mode — combined with the selection.
   const [customPrompt, setCustomPrompt] = useState('');
   // When an Explain mode is clicked with a file open and the preference is
   // "ask", we pause to confirm attaching the file path. Holds the pending mode.
-  const [pendingExplain, setPendingExplain] = useState<SpawnMode | null>(null);
+  const [pendingExplain, setPendingExplain] = useState<SelectionSpawnMode | null>(null);
+  const [modelOpen, setModelOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  // Above or below is decided once: opening More or a model list grows the popup, it doesn't send it to the other side.
+  const sideRef = useRef<PopupSide | null>(null);
 
   // Which agent the origin runs — drives the quick-settings row (Claude gets
   // Model + Effort, Codex gets Model only, OpenCode and Antigravity a line
@@ -185,6 +155,7 @@ export default function SelectionPopup({
       })
       .then((data) => {
         if (controller.signal.aborted) return;
+        if (!Array.isArray(data.models)) throw new Error('No model list');
         setCodexModels(data.models);
         setCodexModelStatus('ready');
       })
@@ -197,30 +168,62 @@ export default function SelectionPopup({
   }, [cli]);
 
   const codexModelOptions = useMemo(() => {
-    const recommended = codexModels.find((item) => item.isDefault);
     return [
       {
         value: '',
-        label: recommended ? `Default (${recommended.displayName})` : 'Default (Codex recommended)',
+        label: t('popup.model.same'),
       },
       ...codexModels.map((item) => ({ value: item.id, label: item.displayName })),
     ];
-  }, [codexModels]);
+  }, [codexModels, t]);
 
-  // Position the popup just below the selection's anchor point.
-  const pos = clampToViewport(
-    selection.anchor.x,
-    selection.anchor.bottom + 6,
-  );
+  // Under the selection, above it when only there is room, and always inside the window. Measured, not guessed: the
+  // question grows as it is typed and two parts open in place.
+  const { anchor } = selection;
+  useLayoutEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const place = (): void => {
+      const at = placeSelectionPopup(
+        { left: anchor.x, top: anchor.y, bottom: anchor.bottom },
+        { width: el.offsetWidth, height: el.scrollHeight + el.offsetHeight - el.clientHeight },
+        { width: window.innerWidth, height: window.innerHeight },
+        sideRef.current,
+      );
+      sideRef.current = at.side;
+      el.style.left = `${at.left}px`;
+      el.style.top = `${at.top}px`;
+    };
+    sideRef.current = null;
+    place();
+    const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
+    resized?.observe(el);
+    window.addEventListener('resize', place);
+    return () => {
+      resized?.disconnect();
+      window.removeEventListener('resize', place);
+    };
+  }, [anchor]);
 
-  const spawn = useCallback(async (mode: SpawnMode, opts?: { attachFile?: boolean }) => {
+  const spawn = useCallback(async (mode: SelectionSpawnMode, opts?: { attachFile?: boolean }) => {
     if (busy) return;
     // The custom mode requires the user's own instruction.
     const trimmedCustom = customPrompt.trim();
     if (mode === 'custom' && !trimmedCustom) return;
-    // Only the Explain modes opt into attaching the file path, and only when a
-    // file is actually known (the project viewer).
-    const attachedPath = opts?.attachFile && currentFilePath ? currentFilePath : undefined;
+    const request = buildFloatingSpawnRequest({
+      originSessionId,
+      cli,
+      mode,
+      source: {
+        kind: currentFilePath ? 'file' : 'terminal',
+        ...(spawnTerminalId ? { spawnTerminalId } : {}),
+        ...(currentFilePath ? { filePath: currentFilePath } : {}),
+      },
+      selection: { text: selection.selection, contextLine: selection.contextLine },
+      customPrompt: trimmedCustom,
+      attachFilePath: opts?.attachFile,
+      settings: { language, inheritContext, model: spawnModel, codexModel: spawnCodexModel, effort: spawnEffort },
+    });
 
     // Open the eventual popup window's tab RIGHT NOW, synchronously, while
     // this click's transient activation is still fresh — see
@@ -237,45 +240,9 @@ export default function SelectionPopup({
     setBusy(mode);
     setError(null);
     try {
-      const resp = await fetch('/api/sessions/spawn-floating', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          originSessionId,
-          spawnTerminalId,
-          mode,
-          selection: selection.selection,
-          contextLine: selection.contextLine,
-          customPrompt: mode === 'custom' ? trimmedCustom : undefined,
-          filePath: attachedPath,
-          nativeLanguage,
-          learningLanguage,
-          inheritContext,
-          // Quick-settings override — blank/absent inherits the origin
-          // session's own model/effort (spawnFloatingSession's default).
-          ...popupModelFor(cli, { model: spawnModel, codexModel: spawnCodexModel, effort: spawnEffort }),
-        }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || 'Failed to spawn session');
-      await createLog({
-        mode,
-        nativeLanguage,
-        learningLanguage,
-        selection: selection.selection,
-        contextLine: selection.contextLine,
-        filePath: attachedPath ?? '',
-        // Always record where the selection came from (when known) so favorited
-        // selections can be highlighted back in their file — independent of
-        // whether the path was attached to the prompt.
-        sourceFilePath: currentFilePath ?? '',
-        fileContent: '',
-        prompt: mode === 'custom' ? trimmedCustom : '',
-        originSessionId,
-        originProjectName: origin?.projectName ?? '',
-        originSessionTitle: origin?.title ?? '',
-        floatTerminalId: data.terminalId,
-      }).catch(() => { /* persistence failure is non-fatal */ });
+      const data = await requestFloatingSpawn(request);
+      // The file is recorded even when it wasn't attached, so a starred selection can be highlighted back in it.
+      await logFloatingSpawn(request, data, origin, currentFilePath ?? '');
       // Land the new session directly in a real OS window (the default), so it
       // can be dragged to another monitor without first docking it in-app and
       // then clicking detach. `openFloatWindow` owns the Electron / stale-preload
@@ -303,9 +270,9 @@ export default function SelectionPopup({
         } else {
           openDocked();
           if (outcome.reason === 'stale-preload') {
-            showToast('Opened in-app — restart the app to enable separate windows', 'info', 4000);
+            showToast(t('popup.dockedRestart'), 'info', 4000);
           } else if (outcome.reason === 'popup-blocked') {
-            showToast('Popup blocked — opened in-app instead. Allow popups for a separate window.', 'info', 5000);
+            showToast(t('popup.dockedBlocked'), 'info', 5000);
           }
         }
       }
@@ -316,16 +283,17 @@ export default function SelectionPopup({
       // or a failed spawn leaves a stray "Starting session…" tab open forever.
       preopened?.close();
       const msg = err instanceof Error ? err.message : String(err);
-      setError(msg);
+      setError(msg || t('popup.failed'));
     } finally {
       setBusy(null);
     }
-  }, [busy, customPrompt, originSessionId, spawnTerminalId, selection, currentFilePath, nativeLanguage, learningLanguage, inheritContext, origin, cli, spawnModel, spawnCodexModel, spawnEffort, spawnTarget, openFloat, setPoppedOut, onClose]);
+  }, [busy, customPrompt, originSessionId, spawnTerminalId, selection, currentFilePath, language, inheritContext, origin, cli, spawnModel, spawnCodexModel, spawnEffort, spawnTarget, openFloat, setPoppedOut, onClose, t]);
 
-  // Explain buttons: with a file open and the preference "ask", pause to confirm
+  // Explain: with a file open and the preference "ask", pause to confirm
   // attaching the file path; otherwise honor the remembered choice. In the
-  // terminal (no current file) Explain always spawns immediately.
-  const onExplainClick = useCallback((mode: SpawnMode) => {
+  // terminal (no current file) it always spawns immediately.
+  const onExplainClick = useCallback(() => {
+    const mode: SelectionSpawnMode = 'explain-native';
     if (!currentFilePath) { void spawn(mode); return; }
     // Read the preference lazily — it only matters at click time, so subscribing
     // would re-render every mounted popup whenever the preference changes.
@@ -344,238 +312,163 @@ export default function SelectionPopup({
     void spawn(mode, { attachFile: attach });
   }, [pendingExplain, spawn]);
 
-  // Auto-dismiss errors after 3s
+  // Auto-dismiss errors: long enough to read a sentence.
   useEffect(() => {
     if (!error) return;
-    const t = setTimeout(() => setError(null), 3000);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setError(null), 6000);
+    return () => clearTimeout(timer);
   }, [error]);
 
   if (typeof document === 'undefined') return null;
 
-  // All four mode buttons freeze while a spawn is in flight or the file-path
-  // confirm is open.
-  const actionsDisabled = busy !== null || pendingExplain !== null;
+  // Every action freezes while a spawn is in flight or the file-path confirm is open.
+  const frozen = busy !== null || pendingExplain !== null;
+  const answerIn = language.selected;
+
+  const action = (mode: SelectionSpawnMode, label: string, hint: string, icon: ReactNode, onClick: () => void) => (
+    <Tooltip label={label} description={hint} placement="bottom">
+      <button
+        type="button"
+        className={styles.action}
+        disabled={frozen}
+        aria-busy={busy === mode || undefined}
+        onClick={onClick}
+      >
+        {icon}
+        <span className={styles.actionLabel}>{busy === mode ? t('popup.starting') : label}</span>
+      </button>
+    </Tooltip>
+  );
+
+  const codexModelName = codexModels.find((m) => m.id === spawnCodexModel)?.displayName ?? spawnCodexModel;
+  const modelWords = cli === 'codex'
+    ? codexModelName || t('popup.model.same')
+    : [spawnModel ? formatModelLabel(spawnModel) : t('popup.model.same'), spawnEffort].filter(Boolean).join(' · ');
 
   return createPortal(
     <div
       ref={rootRef}
       className={styles.popup}
       data-selection-popup="true"
-      style={{ left: pos.x, top: pos.y }}
-      role="toolbar"
-      aria-label="Selection actions"
+      role="dialog"
+      aria-label={t('popup.label')}
       onMouseDown={(e) => e.stopPropagation()}
     >
-      <div className={styles.row}>
-        <Tooltip
-          label={`Explain (${learningLanguage})`}
-          description={tooltips.selExplainLearning.description}
-          placement="bottom"
-        >
-          <button
-            type="button"
-            className={styles.btn}
-            disabled={actionsDisabled}
-            onClick={() => onExplainClick('explain-learning')}
-            aria-label={`Explain in ${learningLanguage}`}
-          >
-            <ExplainEnIcon />
-            <span className={styles.label}>{learningLanguage}</span>
-          </button>
-        </Tooltip>
-        <Tooltip
-          label={`Explain (${nativeLanguage})`}
-          description={tooltips.selExplainNative.description}
-          placement="bottom"
-        >
-          <button
-            type="button"
-            className={styles.btn}
-            disabled={actionsDisabled}
-            onClick={() => onExplainClick('explain-native')}
-            aria-label={`Explain in ${nativeLanguage}`}
-          >
-            <ExplainNativeIcon />
-            <span className={styles.label}>{nativeLanguage}</span>
-          </button>
-        </Tooltip>
+      {/* Mirror the captured selection. Focusing the question below collapses the browser's own highlight, so this is
+          what tells the user the selected text is still attached. */}
+      <div className={styles.preview} data-testid="selection-preview" title={selection.selection} aria-label={t('popup.selected')}>
+        <bdi className={styles.previewText}>{selection.selection}</bdi>
       </div>
-      <div className={styles.row}>
-        <Tooltip
-          label={`Translate → ${learningLanguage}`}
-          description={tooltips.selTranslateLearning.description}
-          placement="bottom"
-        >
-          <button
-            type="button"
-            className={styles.btn}
-            disabled={actionsDisabled}
-            onClick={() => spawn('translate-selection-learning')}
-            aria-label={`Translate to ${learningLanguage}`}
-          >
-            <TranslateIcon />
-            <span className={styles.label}>{learningLanguage}</span>
-          </button>
-        </Tooltip>
-        <Tooltip
-          label={`Translate → ${nativeLanguage}`}
-          description={tooltips.selTranslateNative.description}
-          placement="bottom"
-        >
-          <button
-            type="button"
-            className={styles.btn}
-            disabled={actionsDisabled}
-            onClick={() => spawn('translate-selection-native')}
-            aria-label={`Translate to ${nativeLanguage}`}
-          >
-            <TranslateIcon />
-            <span className={styles.label}>{nativeLanguage}</span>
-          </button>
-        </Tooltip>
+
+      <div className={styles.actions}>
+        {action('explain-native', t('popup.explain'), t('popup.explain.hint', { language: answerIn }), <ExplainIcon />, onExplainClick)}
+        {action('translate-selection-native', t('popup.translate'), t('popup.translate.hint', { language: answerIn }), <TranslateIcon />, () => void spawn('translate-selection-native'))}
+        {action('vocab-native', t('popup.define'), t('popup.define.hint', { language: answerIn }), <DefineIcon />, () => void spawn('vocab-native'))}
       </div>
-      <div className={styles.row}>
-        <Tooltip
-          label={`Vocabulary (${nativeLanguage})`}
-          description={tooltips.selVocabNative.description}
-          placement="bottom"
-        >
-          <button
-            type="button"
-            className={styles.btn}
-            disabled={actionsDisabled}
-            onClick={() => spawn('vocab-native')}
-            aria-label={`Explain vocabulary in ${nativeLanguage}`}
-          >
-            <VocabIcon />
-            <span className={styles.label}>Vocabulary</span>
-          </button>
-        </Tooltip>
-      </div>
-      {/* Mirror the captured selection. Focusing the textarea below collapses
-          the browser's native selection highlight, so this read-only preview
-          is what tells the user the selected text is still attached. */}
-      <div
-        className={styles.selectionPreview}
-        data-testid="selection-preview"
-        title={selection.selection}
-        aria-label="Captured selection"
-      >
-        <span className={styles.selectionQuote} aria-hidden>“</span>
-        <span className={styles.selectionText}>{selection.selection}</span>
-      </div>
-      {/* Quick-settings override for whatever spawns next (any icon button or
-          the custom Run▶ below) — blank stays on today's inherit-from-origin
-          behavior. Hidden during the attach-file confirm, like the custom row. */}
-      {!pendingExplain && (
-        <div className={styles.quickSettingsRow}>
-          {popupStartsFresh(cli) ? (
-            <p className={styles.startsFresh}>{t('popup.startsFresh', { agent: agentKindInfo(cli).label })}</p>
-          ) : cli === 'codex' ? (
-            codexModelStatus === 'ready' ? (
-              <Select
-                value={spawnCodexModel}
-                onChange={(v) => useSettingsStore.getState().setSelectionSpawnCodexModel(v)}
-                options={codexModelOptions}
-                placeholder="Default (Codex recommended)"
-                className={styles.quickSettingsModel}
-                title="Model"
-              />
-            ) : (
-              <input
-                disabled
-                readOnly
-                className={styles.quickSettingsModel}
-                value={codexModelStatus === 'error' ? 'Default (catalog unavailable)' : 'Loading Codex models…'}
-              />
-            )
-          ) : (
-            <>
-              <Combobox
-                value={spawnModel}
-                onChange={(v) => useSettingsStore.getState().setSelectionSpawnModel(v)}
-                items={[...claudeModels.options]}
-                placeholder="Model"
-                className={styles.quickSettingsModel}
-              />
-              <Combobox
-                value={spawnEffort}
-                onChange={(v) => useSettingsStore.getState().setSelectionSpawnEffort(v)}
-                items={[...EFFORT_LEVELS]}
-                placeholder="Effort"
-                className={styles.quickSettingsEffort}
-              />
-            </>
-          )}
-        </div>
-      )}
-      {pendingExplain && (
-        <div className={styles.attachConfirm} data-testid="attach-file-confirm">
-          <div className={styles.attachConfirmText}>
-            <span className={styles.attachConfirmLabel}>Attach file path?</span>
-            <span className={styles.attachConfirmPath} title={currentFilePath}>{currentFilePath}</span>
-          </div>
-          <div className={styles.attachConfirmBtns}>
-            <button
-              type="button"
-              className={styles.attachNo}
-              disabled={busy !== null}
-              onClick={() => resolveExplain(false)}
-            >
-              No
-            </button>
-            <button
-              type="button"
-              className={styles.attachYes}
-              disabled={busy !== null}
-              onClick={() => resolveExplain(true)}
-            >
-              Yes
-            </button>
+
+      {pendingExplain ? (
+        <div className={styles.attach} data-testid="attach-file-confirm" role="group" aria-label={t('popup.attach')}>
+          <span className={styles.attachText}>{t('popup.attach')}</span>
+          <span className={styles.attachPath} title={currentFilePath}>{currentFilePath}</span>
+          <div className={styles.attachButtons}>
+            <button type="button" className={styles.quiet} disabled={busy !== null} onClick={() => resolveExplain(false)}>{t('popup.attach.no')}</button>
+            <button type="button" className={styles.primary} disabled={busy !== null} onClick={() => resolveExplain(true)}>{t('popup.attach.yes')}</button>
           </div>
         </div>
+      ) : (
+        <div className={styles.ask}>
+          <AutocompleteTextarea
+            className={styles.question}
+            value={customPrompt}
+            onChange={setCustomPrompt}
+            onKeyDown={(e) => {
+              // Enter runs; Shift+Enter inserts a newline; ⌘/Ctrl+Enter also runs. An input method's own Enter (Pinyin,
+              // Kana, Hangul) only accepts the word. (AutocompleteTextarea intercepts ArrowUp/Down/Enter/Escape itself
+              // while its own dropdown is open, so this only fires otherwise.)
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === 'Enter' && (!e.shiftKey || e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                void spawn('custom');
+              }
+            }}
+            placeholder={t('popup.ask.placeholder')}
+            rows={1}
+            sessionId={originSessionId}
+            projectPath={origin?.projectPath}
+            ariaLabel={t('popup.ask.label')}
+            disabled={busy !== null}
+          />
+          <Tooltip label={t('popup.ask.label')} description={t('popup.ask.hint')} placement="bottom">
+            <button
+              type="button"
+              className={styles.primary}
+              disabled={busy !== null || !customPrompt.trim()}
+              aria-busy={busy === 'custom' || undefined}
+              onClick={() => void spawn('custom')}
+            >
+              {busy === 'custom' ? t('popup.starting') : t('popup.ask')}
+            </button>
+          </Tooltip>
+        </div>
       )}
-      {!pendingExplain && (
-      <div className={styles.customRow}>
-        <AutocompleteTextarea
-          className={styles.customInput}
-          value={customPrompt}
-          onChange={setCustomPrompt}
-          onKeyDown={(e) => {
-            // Enter runs; Shift+Enter inserts a newline; ⌘/Ctrl+Enter also runs.
-            // (AutocompleteTextarea intercepts ArrowUp/Down/Enter/Escape itself
-            // while its own dropdown is open, so this only fires otherwise.)
-            if (e.key === 'Enter' && (!e.shiftKey || e.metaKey || e.ctrlKey)) {
-              e.preventDefault();
-              void spawn('custom');
-            }
-          }}
-          placeholder="Custom prompt + selection → new session…"
-          rows={1}
-          sessionId={originSessionId}
-          projectPath={origin?.projectPath}
-          ariaLabel={tooltips.selCustomPrompt.label}
-          disabled={busy !== null}
-        />
-        <Tooltip
-          label={tooltips.selCustomPrompt.label}
-          description={tooltips.selCustomPrompt.description}
-          placement="bottom"
-        >
-          <button
-            type="button"
-            className={styles.customRun}
-            disabled={busy !== null || !customPrompt.trim()}
-            onClick={() => void spawn('custom')}
-            aria-label="Run custom prompt"
-          >
-            Run ▶
-          </button>
-        </Tooltip>
+
+      <div className={styles.options}>
+        <AnswerLanguagePicker disabled={frozen} />
+        {/* For whatever starts next. Blank inherits the origin session's own model and effort. */}
+        {popupStartsFresh(cli) ? (
+          <p className={styles.note}>{t('popup.startsFresh', { agent: agentKindInfo(cli).label })}</p>
+        ) : (
+          <>
+            <button
+              type="button"
+              className={styles.model}
+              aria-expanded={modelOpen}
+              title={t('popup.model.change')}
+              onClick={() => setModelOpen((v) => !v)}
+            >
+              <span className={styles.modelLabel}>{t('popup.model')}</span>
+              <span className={styles.modelName}>{modelWords}</span>
+              <span className={styles.caret} data-open={modelOpen || undefined} aria-hidden="true">▾</span>
+            </button>
+            {modelOpen && (
+              <div className={styles.modelRow}>
+                {cli === 'codex' ? (
+                  codexModelStatus === 'ready' ? (
+                    <Select
+                      value={spawnCodexModel}
+                      onChange={(v) => useSettingsStore.getState().setSelectionSpawnCodexModel(v)}
+                      options={codexModelOptions}
+                      placeholder={t('popup.model.same')}
+                      className={styles.modelField}
+                      title={t('popup.model')}
+                    />
+                  ) : (
+                    <p className={styles.note}>{t(codexModelStatus === 'error' ? 'popup.model.unavailable' : 'popup.model.loading')}</p>
+                  )
+                ) : (
+                  <>
+                    <Combobox
+                      value={spawnModel}
+                      onChange={(v) => useSettingsStore.getState().setSelectionSpawnModel(v)}
+                      items={[...claudeModels.options]}
+                      placeholder={t('popup.model')}
+                      className={styles.modelField}
+                    />
+                    <Combobox
+                      value={spawnEffort}
+                      onChange={(v) => useSettingsStore.getState().setSelectionSpawnEffort(v)}
+                      items={[...EFFORT_LEVELS]}
+                      placeholder={t('popup.effort')}
+                      className={styles.effortField}
+                    />
+                  </>
+                )}
+              </div>
+            )}
+          </>
+        )}
       </div>
-      )}
-      {error && <span className={styles.error} role="alert">{error}</span>}
+      {error && <p className={styles.error} role="alert">{error}</p>}
     </div>,
     document.body,
   );

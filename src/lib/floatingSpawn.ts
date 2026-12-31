@@ -3,20 +3,22 @@
  * it for the AI POPUPS history (AASC-20: the phone's Conversation tab;
  * AASC-57: every desktop mode, from Chat, the Terminal and a project file).
  *
- * The desktop's SelectionPopup builds the same request inline, around its window
- * placement; a phone has no window to place, so the request, the choices a
- * source offers and the log row are all there is to share. Pure apart from the
+ * The desktop's SelectionPopup sends the same request and adds its window
+ * placement; a phone has no window to place. Pure apart from the
  * fetch and the Dexie write, so each mode's payload is testable on its own.
  */
 import { createLog } from './translationLog';
+import { otherLanguage, type AnswerLanguageChoice } from './answerLanguages';
 import { EXTRA_AGENT_KINDS, type AgentKind } from './agentKinds';
 
-/** The modes a text selection starts (the desktop popup's six buttons). */
+/**
+ * The modes a text selection starts: Explain, Translate, Define, and the person's own prompt. The answer language is
+ * the request's `nativeLanguage`, whichever language that is (the `-learning` modes left the popup on Dec 31 2026; the
+ * server still takes them from an older page).
+ */
 export type SelectionSpawnMode =
-  | 'explain-learning'
   | 'explain-native'
   | 'vocab-native'
-  | 'translate-selection-learning'
   | 'translate-selection-native'
   | 'custom';
 
@@ -24,9 +26,7 @@ export type SelectionSpawnMode =
 export type FloatingSpawnMode = SelectionSpawnMode | 'translate-answer' | 'translate-file';
 
 export const SELECTION_MODES: readonly SelectionSpawnMode[] = [
-  'explain-learning',
   'explain-native',
-  'translate-selection-learning',
   'translate-selection-native',
   'vocab-native',
   'custom',
@@ -59,8 +59,12 @@ export interface FloatingSpawnRequest {
   customPrompt?: string;
   filePath?: string;
   fileContent?: string;
+  /** The answer's language. */
   nativeLanguage: string;
+  /** The popup's other language: a server from before Dec 31 2026 writes Define's examples in it. */
   learningLanguage: string;
+  /** The answer's language again, which tells the server a custom prompt follows it too. */
+  answerLanguage?: string;
   inheritContext?: boolean;
   model?: string;
   effortLevel?: string;
@@ -73,8 +77,7 @@ export interface FloatingSpawnResult {
 
 /** The popup quick settings and languages a spawn reads (settingsStore). */
 export interface SpawnSettings {
-  nativeLanguage: string;
-  learningLanguage: string;
+  language: AnswerLanguageChoice;
   inheritContext: boolean;
   /** Claude model override ('' inherits the origin's). */
   model: string;
@@ -98,7 +101,7 @@ export function utf8Bytes(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
-const isExplain = (mode: FloatingSpawnMode): boolean => mode === 'explain-learning' || mode === 'explain-native';
+const isExplain = (mode: FloatingSpawnMode): boolean => mode === 'explain-native';
 
 export interface BuildSpawnInput {
   originSessionId: string;
@@ -142,8 +145,9 @@ export function buildFloatingSpawnRequest(input: BuildSpawnInput): FloatingSpawn
     ...(mode === 'translate-file' && source.filePath ? { filePath: source.filePath } : {}),
     ...(mode === 'translate-file' && source.fileContent ? { fileContent: source.fileContent } : {}),
     ...(isExplain(mode) && input.attachFilePath && source.filePath ? { filePath: source.filePath } : {}),
-    nativeLanguage: settings.nativeLanguage,
-    learningLanguage: settings.learningLanguage,
+    nativeLanguage: settings.language.selected,
+    learningLanguage: otherLanguage(settings.language),
+    answerLanguage: settings.language.selected,
     inheritContext: settings.inheritContext,
     ...popupModelFor(cli, settings),
   };
@@ -156,7 +160,7 @@ export interface AiActionState {
 }
 
 /**
- * Which modes a source offers. A selection offers the desktop popup's six; the
+ * Which modes a source offers. A selection offers the desktop popup's four; the
  * session's Chat and Terminal also offer its last answer (the Mac reads it from the
  * transcript or rollout, or from what an OpenCode or Antigravity card kept); a project file offers the whole file.
  */
@@ -176,10 +180,8 @@ export function aiActionsFor(input: {
       ? 'This file is too long to translate whole (over 240 KB). Select a part of it instead.'
       : undefined;
   return {
-    'explain-learning': selection,
     'explain-native': selection,
     'vocab-native': selection,
-    'translate-selection-learning': selection,
     'translate-selection-native': selection,
     custom: selection,
     'translate-answer': {

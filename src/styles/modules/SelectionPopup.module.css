@@ -1,5 +1,4 @@
-/* SelectionPopup — floating action toolbar anchored to a text selection.
-   Two rows: Explain (top) and Translate (bottom), each with learning/native variants. */
+/* SelectionPopup — what AI can do with the selected text. Every colour, the radius and the face come from the theme. */
 
 .popup {
   position: fixed;
@@ -7,305 +6,214 @@
      so the popup is visible when selecting inside distraction-free mode; still
      below the app title bar (99999). */
   z-index: 10050;
-  display: inline-flex;
+  display: flex;
   flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
-  padding: 4px;
-  /* Cap the width (border-box) so a long selection preview truncates with an
-     ellipsis instead of stretching the popup past the viewport's right edge.
-     Keep in sync with POPUP_W in SelectionPopup.tsx, which clamps position. */
-  max-width: 260px;
+  gap: 8px;
+  box-sizing: border-box;
+  width: min(328px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 12px;
   /* A path or URL has no break point: wrap it inside the box (floatingTextWrap.test.ts). */
   overflow-wrap: break-word;
-  background: var(--bg-card);
-  border: 1px solid var(--accent-cyan, #00e5ff);
-  border-radius: 8px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.65), 0 0 8px var(--glow-accent);
-  backdrop-filter: blur(8px);
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  /* A theme's panel may be see-through (Aurora Glass): the page colour under it keeps text readable over a terminal. */
+  background: linear-gradient(var(--bg-panel), var(--bg-panel)) var(--bg-primary);
+  border: 1px solid var(--border-accent-strong);
+  border-radius: min(12px, var(--ui-radius));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+  font-family: var(--ui-face);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-primary);
   user-select: none;
-  animation: selPopupIn 120ms ease-out;
+}
+
+/* ---- the selected text ---- */
+
+.preview {
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--accent-text);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.previewText {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  /* Each line reads in its own direction (Arabic, Hebrew). */
+  unicode-bidi: plaintext;
+}
+
+/* ---- Explain, Translate, Define ---- */
+
+.actions {
+  display: flex;
+  /* As wide as their words, sharing what is left: equal columns cut "Translate" short. */
+  flex-wrap: wrap;
+  gap: 4px;
+}
+/* Tooltip wraps its trigger in a span: let the button fill its cell. */
+.actions > * { display: flex; flex: 1 1 auto; min-width: 0; }
+
+.action {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 6px;
+  border: 1px solid var(--border-accent);
+  border-radius: min(8px, var(--ui-radius));
+  background: var(--bg-accent);
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.action svg { flex: 0 0 16px; color: var(--accent-text); }
+.action:hover:not(:disabled) { border-color: var(--accent-text); background: var(--bg-accent-strong); }
+.action:active:not(:disabled) { background: var(--bg-subtle-strong); }
+.action:disabled { opacity: 0.5; cursor: not-allowed; }
+.action[aria-busy] { opacity: 1; cursor: progress; }
+
+.actionLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- the person's own question ---- */
+
+.ask { display: flex; align-items: flex-end; gap: 8px; min-width: 0; }
+
+.question {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  /* Grows with the question to four lines, then scrolls. */
+  field-sizing: content;
+  min-height: 32px;
+  max-height: 86px;
+  padding: 6px 8px;
+  border: 1px solid var(--control-line);
+  border-radius: min(8px, var(--ui-radius));
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+  resize: none;
+  user-select: text;
+  unicode-bidi: plaintext;
+}
+.question::placeholder { color: var(--text-secondary); opacity: 1; }
+.question:focus { border-color: var(--accent-text); outline: 1px solid var(--accent-text); }
+.question:disabled { opacity: 0.5; }
+
+.primary,
+.quiet {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: min(8px, var(--ui-radius));
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.primary { background: var(--action-bg); color: var(--on-action); }
+.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--action-bg) 88%, #000); }
+.primary:active:not(:disabled) { background: color-mix(in srgb, var(--action-bg) 76%, #000); }
+.primary:disabled { border-color: var(--border-subtle-strong); background: var(--bg-subtle-strong); color: var(--text-secondary); cursor: not-allowed; }
+.quiet { border-color: var(--control-line); background: transparent; color: var(--text-primary); }
+.quiet:hover:not(:disabled) { background: var(--bg-subtle-strong); }
+.quiet:active:not(:disabled) { background: var(--bg-accent-strong); }
+.quiet:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.action:focus-visible,
+.primary:focus-visible,
+.quiet:focus-visible,
+.model:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 1px;
+}
+
+/* ---- "Attach the file's path?", in the question's place for that one decision ---- */
+
+.attach {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--border-accent-strong);
+  border-radius: min(8px, var(--ui-radius));
+  background: var(--bg-accent);
+}
+.attachText { font-weight: 600; }
+.attachPath {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.attachButtons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+/* ---- the answer's language and model ---- */
+
+.options {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle-strong);
+}
+
+.model {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+}
+.model:hover { color: var(--accent-text); }
+.model:active { opacity: 0.7; }
+.modelLabel { margin-inline-end: 4px; color: var(--text-secondary); }
+.modelName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.caret { display: inline-block; color: var(--text-secondary); }
+.caret[data-open] { transform: rotate(180deg); }
+
+.modelRow { display: flex; gap: 8px; min-width: 0; }
+/* A model id is long, an effort a word. */
+.modelField { flex: 3 1 0; min-width: 0; }
+.effortField { flex: 2 1 0; min-width: 0; }
+
+.note { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 16px; }
+.error { margin: 0; color: var(--error-text); font-size: 12px; line-height: 16px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .popup { animation: selPopupIn 150ms ease-out; }
+  .action, .primary, .quiet { transition: background-color 150ms ease, border-color 150ms ease; }
+  .caret { transition: transform 150ms ease; }
 }
 
 @keyframes selPopupIn {
   from { opacity: 0; transform: translateY(-3px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
-.row {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  color: var(--text-primary, #e6f6ff);
-  font-size: 12px;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background 100ms ease, border-color 100ms ease, color 100ms ease;
-}
-
-.btn:hover:not(:disabled) {
-  background: var(--bg-accent);
-  border-color: var(--border-accent-strong);
-  color: var(--accent-cyan, #00f0ff);
-}
-
-.btn:active:not(:disabled) {
-  background: var(--bg-accent-strong);
-}
-
-.btn:disabled {
-  opacity: 0.4;
-  cursor: progress;
-}
-
-.label {
-  font-size: 11px;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-}
-
-/* Captured-selection preview: read-only mirror of the selected text. The
-   browser collapses the native selection highlight once the textarea below
-   takes focus, so this reassures the user the selection is still attached. */
-.selectionPreview {
-  display: flex;
-  align-items: baseline;
-  gap: 2px;
-  max-width: 100%;
-  margin-top: 2px;
-  padding: 5px 8px 4px;
-  border-top: 1px solid var(--border-accent-strong, rgba(0, 229, 255, 0.25));
-  color: var(--text-dim, rgba(230, 246, 255, 0.55));
-  font-size: 11px;
-  line-height: 1.3;
-}
-
-.selectionQuote {
-  flex: 0 0 auto;
-  color: var(--accent-text, var(--accent-cyan));
-  font-size: 13px;
-}
-
-.selectionText {
-  flex: 1 1 auto;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-style: italic;
-}
-
-/* Quick-settings row: Model (+ Effort, Claude only) override for whatever
-   spawns next — any icon button or the custom Run▶ below. Blank stays on
-   the pre-existing inherit-from-origin behavior. Sits between the selection
-   preview and the custom-prompt row. */
-.quickSettingsRow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 2px;
-}
-
-/* What an agent without a model row opens (OpenCode, Antigravity). */
-.startsFresh {
-  margin: 0;
-  color: var(--text-dim, rgba(230, 246, 255, 0.55));
-  font-size: 11px;
-  line-height: 16px;
-  overflow-wrap: break-word;
-}
-
-/* Sized as flex items so Combobox/Select's own wrapper (which the className
-   prop lands on) splits the row evenly and shrinks instead of overflowing
-   the popup's 260px max-width. */
-.quickSettingsModel,
-.quickSettingsEffort {
-  flex: 1 1 0;
-  min-width: 0;
-  font-size: 11px;
-}
-
-/* The loading/error placeholder (plain <input>) needs the same reset the
-   Combobox/Select wrapper gets for free, since it's a bare form element here. */
-input.quickSettingsModel {
-  width: 100%;
-  padding: 4px 8px;
-  background: var(--bg-accent, rgba(0, 229, 255, 0.06));
-  border: 1px solid var(--border-accent-strong, rgba(0, 229, 255, 0.25));
-  border-radius: 6px;
-  color: var(--text-dim, rgba(230, 246, 255, 0.55));
-  font-family: inherit;
-  font-style: italic;
-  cursor: progress;
-}
-
-/* Custom-prompt row: user types an instruction; it's combined with the
-   selection to start a fresh floating session. */
-.customRow {
-  display: flex;
-  align-items: flex-end;
-  gap: 6px;
-  margin-top: 2px;
-}
-
-.customInput {
-  flex: 1 1 auto;
-  min-width: 0;
-  max-height: 88px;
-  padding: 5px 8px;
-  background: var(--bg-accent, rgba(0, 229, 255, 0.06));
-  border: 1px solid var(--border-accent-strong, rgba(0, 229, 255, 0.25));
-  border-radius: 6px;
-  color: var(--text-primary, #e6f6ff);
-  font-size: 12px;
-  font-family: inherit;
-  line-height: 1.4;
-  resize: none;
-  user-select: text;
-  transition: border-color 100ms ease, box-shadow 100ms ease;
-}
-
-.customInput::placeholder {
-  color: var(--text-dim, rgba(230, 246, 255, 0.4));
-}
-
-.customInput:focus {
-  outline: none;
-  border-color: var(--accent-cyan, #00f0ff);
-  box-shadow: 0 0 6px var(--glow-accent);
-}
-
-.customInput:disabled {
-  opacity: 0.4;
-  cursor: progress;
-}
-
-.customRun {
-  flex: 0 0 auto;
-  padding: 5px 10px;
-  background: var(--bg-accent, rgba(0, 229, 255, 0.06));
-  border: 1px solid var(--border-accent-strong, rgba(0, 229, 255, 0.25));
-  border-radius: 6px;
-  color: var(--accent-text, var(--accent-cyan));
-  font-size: 11px;
-  font-family: inherit;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 100ms ease, border-color 100ms ease, opacity 100ms ease;
-}
-
-.customRun:hover:not(:disabled) {
-  background: var(--bg-accent-strong);
-  border-color: var(--accent-cyan, #00f0ff);
-}
-
-.customRun:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-/* Inline "Attach file path?" confirm — shown when an Explain mode is clicked
-   while a file is open and the preference is still "ask". Replaces the custom
-   row for that one decision. */
-.attachConfirm {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 2px;
-  padding: 6px 8px;
-  background: var(--bg-accent, rgba(0, 229, 255, 0.06));
-  border: 1px solid var(--border-accent-strong, rgba(0, 229, 255, 0.25));
-  border-radius: 6px;
-}
-
-.attachConfirmText {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-  font-size: 11px;
-}
-
-.attachConfirmLabel {
-  flex: 0 0 auto;
-  color: var(--text-primary, #e6f6ff);
-  font-weight: 600;
-}
-
-.attachConfirmPath {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--accent-text, var(--accent-cyan));
-  font-style: italic;
-}
-
-.attachConfirmBtns {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-}
-
-.attachNo,
-.attachYes {
-  flex: 0 0 auto;
-  padding: 4px 14px;
-  border-radius: 6px;
-  font-size: 11px;
-  font-family: inherit;
-  letter-spacing: 0.02em;
-  cursor: pointer;
-  transition: background 100ms ease, border-color 100ms ease, color 100ms ease;
-}
-
-.attachNo {
-  background: transparent;
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.15));
-  color: var(--text-dim, rgba(230, 246, 255, 0.6));
-}
-
-.attachNo:hover:not(:disabled) {
-  border-color: var(--border-accent-strong);
-  color: var(--text-primary, #e6f6ff);
-}
-
-.attachYes {
-  background: var(--bg-accent-strong, rgba(0, 229, 255, 0.14));
-  border: 1px solid var(--accent-cyan, #00f0ff);
-  color: var(--accent-text, var(--accent-cyan));
-}
-
-.attachYes:hover:not(:disabled) {
-  background: var(--bg-accent-strong);
-  border-color: var(--accent-cyan, #00f0ff);
-}
-
-.attachNo:disabled,
-.attachYes:disabled {
-  opacity: 0.4;
-  cursor: progress;
-}
-
-.error {
-  padding: 0 8px;
-  color: var(--accent-red, #ff5e7a);
-  font-size: 11px;
-  max-width: 220px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  to { opacity: 1; transform: none; }
 }

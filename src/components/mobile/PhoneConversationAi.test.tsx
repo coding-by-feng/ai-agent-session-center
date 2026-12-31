@@ -48,8 +48,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   useSessionStore.setState({ sessions: new Map([['s1', session()]]) });
   useSettingsStore.setState({
-    translationEnabled: true, translationTrigger: 'auto', translationNativeLanguage: '简体中文',
-    translationLearningLanguage: 'English', translationInheritContext: true,
+    translationEnabled: true, translationTrigger: 'auto', answerLanguages: ['English', '简体中文'], answerLanguage: '简体中文', translationInheritContext: true,
     selectionSpawnModel: '', selectionSpawnCodexModel: '', selectionSpawnEffort: '',
   });
   useFloatingSessionsStore.setState({ floats: [], phoneShown: null });
@@ -100,13 +99,13 @@ describe('PhoneConversationAi', () => {
     view();
     select(screen.getByText(/visibility gate/), 4, 32);
     fireEvent.click(screen.getByRole('button', { name: 'Ask AI' }));
-    fireEvent.click(screen.getByRole('button', { name: 'In English' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
     await waitFor(() => expect(useFloatingSessionsStore.getState().phoneShown).toBe('term-f1'));
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('/api/sessions/spawn-floating');
     const body = JSON.parse(String(init.body));
     expect(body).toMatchObject({
-      originSessionId: 's1', mode: 'explain-learning', selection: 'router mounts its visibility',
+      originSessionId: 's1', mode: 'explain-native', selection: 'router mounts its visibility',
       nativeLanguage: '简体中文', learningLanguage: 'English', inheritContext: true,
     });
     expect(body.contextLine).toContain('/sessions/:id');
@@ -114,7 +113,7 @@ describe('PhoneConversationAi', () => {
     expect(useFloatingSessionsStore.getState().floats).toEqual([
       expect.objectContaining({ terminalId: 'term-f1', label: 'Explain (English)', originSessionId: 's1' }),
     ]);
-    expect(createLog).toHaveBeenCalledWith(expect.objectContaining({ mode: 'explain-learning', floatTerminalId: 'term-f1' }));
+    expect(createLog).toHaveBeenCalledWith(expect.objectContaining({ mode: 'explain-native', floatTerminalId: 'term-f1' }));
     expect(screen.queryByRole('dialog', { name: 'Ask AI about the selection' })).toBeNull();
   });
 
@@ -134,7 +133,7 @@ describe('PhoneConversationAi', () => {
     view();
     select(screen.getByText(/visibility gate/), 4, 32);
     fireEvent.click(screen.getByRole('button', { name: 'Ask AI' }));
-    fireEvent.click(screen.getByRole('button', { name: 'To English' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Translate' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Session not found');
     expect(useFloatingSessionsStore.getState().floats).toEqual([]);
     expect(useFloatingSessionsStore.getState().phoneShown).toBeNull();

@@ -62,8 +62,7 @@ beforeEach(() => {
     },
   } as ApiResult<ChatPage>));
   useSettingsStore.setState({
-    translationEnabled: true, translationTrigger: 'auto', translationNativeLanguage: '简体中文',
-    translationLearningLanguage: 'English', translationInheritContext: true,
+    translationEnabled: true, translationTrigger: 'auto', answerLanguages: ['English', '简体中文'], answerLanguage: '简体中文', translationInheritContext: true,
     selectionSpawnModel: '', selectionSpawnCodexModel: '', selectionSpawnEffort: '',
   });
   useFloatingSessionsStore.setState({
@@ -128,7 +127,7 @@ describe('the AI popup’s answer on a phone', () => {
   it('Ask AI on the answer forks the popup and shows the new one under the session on screen', async () => {
     render(<FloatingTerminalRoot />);
     fireEvent.click(await screen.findByRole('button', { name: 'Ask AI about this answer' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'In 简体中文' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Explain' }));
     await waitFor(() => expect(calls().some((c) => c.url === '/api/sessions/spawn-floating')).toBe(true));
     const spawn = calls().find((c) => c.url === '/api/sessions/spawn-floating')!;
     expect(JSON.parse(String(spawn.body))).toMatchObject({

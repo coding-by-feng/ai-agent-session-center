@@ -56,7 +56,8 @@ export async function hostedUiReadiness(root?: string): Promise<{ lite: boolean;
       if (!references.some((p) => p.endsWith('.js'))) return false;
       for (const value of references) {
         const relative = value.replace(`/ui/${edition}/`, '').replace(/^\.\//, '');
-        if (!relative.startsWith('assets/') || relative.includes('..') || relative.includes('\\'))
+        // theme-boot.js is copied from static/ beside the page, so it is the one script outside assets/.
+        if (!(relative.startsWith('assets/') || relative === 'theme-boot.js') || relative.includes('..') || relative.includes('\\'))
           return false;
         await access(join(root, edition, relative));
       }

@@ -22,9 +22,9 @@
   text-transform: uppercase;
   color: var(--accent-text, var(--accent-cyan));
   /* Sticky: the tint sits on the opaque panel colour, or scrolled rows show through. */
-  background: linear-gradient(rgba(0, 229, 255, 0.06), rgba(0, 229, 255, 0.06)), var(--bg-panel, #0d1117);
-  border-top: 1px solid rgba(0, 229, 255, 0.18);
-  border-bottom: 1px solid rgba(0, 229, 255, 0.18);
+  background: linear-gradient(color-mix(in srgb, var(--accent-cyan) 6%, transparent), color-mix(in srgb, var(--accent-cyan) 6%, transparent)), var(--bg-panel, #0d1117);
+  border-top: 1px solid color-mix(in srgb, var(--accent-cyan) 18%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent-cyan) 18%, transparent);
   position: sticky;
   top: 0;
 }
@@ -39,16 +39,16 @@
   padding: 5px 8px;
   cursor: pointer;
   color: var(--text-primary, #e0e0e0);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 4%, transparent);
 }
 .acItem:last-child {
   border-bottom: none;
 }
 .acItem:hover {
-  background: rgba(0, 229, 255, 0.08);
+  background: color-mix(in srgb, var(--accent-cyan) 8%, transparent);
 }
 .acItemSelected {
-  background: rgba(0, 229, 255, 0.12);
+  background: color-mix(in srgb, var(--accent-cyan) 12%, transparent);
   color: var(--accent-text, var(--accent-cyan));
 }
 
@@ -131,7 +131,7 @@
   padding: 4px 8px;
   font-size: 9px;
   color: var(--text-secondary);
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: 1px solid color-mix(in srgb, var(--text-primary) 6%, transparent);
   /* Sticky: opaque underneath, or the rows scrolled below show through. */
   background: linear-gradient(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.2)), var(--bg-panel, #0d1117);
   position: sticky;

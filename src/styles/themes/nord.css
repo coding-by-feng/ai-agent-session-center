@@ -24,6 +24,7 @@ body[data-theme="nord"] {
   --accent-orange: #d08770;
   --accent-green: #a3be8c;
   --accent-red: #bf616a;
+  --error-text: #fecaca; /* the shared red is 4.45:1 on this card */
   --accent-purple: #b48ead;
   --accent-yellow: #ebcb8b;
   --text-primary: #eceff4;

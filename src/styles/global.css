@@ -28,24 +28,24 @@
 
 /* Find-in-file match highlights (global class names used by FindInFileBar) */
 .find-match {
-  background: rgba(255, 200, 0, 0.25);
+  background: color-mix(in srgb, var(--accent-yellow) 25%, transparent);
   color: var(--accent-yellow, #ffd700);
   border-radius: 2px;
   padding: 0 1px;
 }
 .find-match-active {
-  background: rgba(255, 165, 0, 0.5);
+  background: color-mix(in srgb, var(--accent-orange) 50%, transparent);
   color: #fff;
   border-radius: 2px;
   padding: 0 1px;
-  outline: 1px solid rgba(255, 165, 0, 0.7);
+  outline: 1px solid color-mix(in srgb, var(--accent-orange) 70%, transparent);
 }
 
 /* Saved (favorited) AI-popup selections, highlighted back in the markdown viewer.
    Injected as <mark className="saved-selection"> by makeSavedSelectionsPlugin;
    clicking opens the saved record in the session's AI POPUPS tab. */
 .saved-selection {
-  background: rgba(0, 229, 255, 0.18);
+  background: color-mix(in srgb, var(--accent-cyan) 18%, transparent);
   color: inherit;
   border-bottom: 1px dashed var(--accent-cyan, #00e5ff);
   border-radius: 2px;
@@ -54,12 +54,12 @@
   transition: background 120ms ease;
 }
 .saved-selection:hover {
-  background: rgba(0, 229, 255, 0.34);
+  background: color-mix(in srgb, var(--accent-cyan) 34%, transparent);
 }
 
 /* The same phrase where there is nowhere to open it (Lite on a phone, or a window with no session). */
 .saved-selection-plain {
-  background: rgba(0, 229, 255, 0.18);
+  background: color-mix(in srgb, var(--accent-cyan) 18%, transparent);
   color: inherit;
   border-radius: 2px;
   padding: 0 1px;

@@ -25,12 +25,10 @@
       @media (prefers-reduced-motion: reduce) { .aasc-boot-ring::before { animation: none; } }
     </style>
   </head>
-  <!-- Must match `defaultSettings.themeName` in src/stores/settingsStore.ts.
-       base.css `:root` is the dark command-center palette, and applyTheme only
-       runs once Dexie has loaded, so without this the first paint is dark and
-       every launch flashes before settling on the light default. A user with a
-       different persisted theme still gets swapped after load, as before. -->
+  <!-- The default theme: must match `defaultSettings.themeName` in src/stores/settingsStore.ts. theme-boot.js then puts
+       on the one this browser last used, before anything paints (settings load too late for that). -->
   <body data-theme="windows-xp">
+    <script src="/theme-boot.js"></script>
     <div id="root"><div class="aasc-boot" role="status" aria-live="polite" data-boot-mark>
       <span class="aasc-boot-ring" aria-hidden="true">
         <svg width="40" height="40" viewBox="1.5 1 29 27.6" fill="none" focusable="false">

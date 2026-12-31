@@ -28,11 +28,11 @@
 }
 
 .row:hover {
-  border-color: rgba(0, 229, 255, 0.3);
+  border-color: color-mix(in srgb, var(--accent-cyan) 30%, transparent);
 }
 
 .rowExpanded {
-  border-color: rgba(0, 229, 255, 0.4);
+  border-color: color-mix(in srgb, var(--accent-cyan) 40%, transparent);
 }
 
 .rowHeaderWrap {
@@ -243,11 +243,11 @@
 
 .danger {
   color: var(--accent-red, #ff3b6b);
-  border-color: rgba(255, 59, 107, 0.4);
+  border-color: color-mix(in srgb, var(--accent-red) 40%, transparent);
 }
 
 .danger:hover {
-  background: rgba(255, 59, 107, 0.12);
+  background: color-mix(in srgb, var(--accent-red) 12%, transparent);
   border-color: var(--accent-red, #ff3b6b);
 }
 

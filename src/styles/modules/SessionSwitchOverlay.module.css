@@ -16,9 +16,9 @@
   width: min(420px, calc(100vw - 32px));
   max-height: min(60vh, 480px);
   background: var(--bg-panel, #0d0d1a);
-  border: 1px solid rgba(0, 229, 255, 0.25);
+  border: 1px solid color-mix(in srgb, var(--accent-cyan) 25%, transparent);
   border-radius: 10px;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(0, 229, 255, 0.08);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75), 0 0 0 1px color-mix(in srgb, var(--accent-cyan) 8%, transparent);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -72,13 +72,13 @@
 }
 
 .row:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
 }
 
 .rowHighlighted,
 .rowHighlighted:hover {
-  background: rgba(0, 229, 255, 0.12);
-  border-color: rgba(0, 229, 255, 0.4);
+  background: color-mix(in srgb, var(--accent-cyan) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent-cyan) 40%, transparent);
 }
 
 .dot {

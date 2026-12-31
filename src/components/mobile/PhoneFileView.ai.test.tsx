@@ -56,8 +56,7 @@ beforeEach(() => {
     sessions: new Map([['s1', { sessionId: 's1', projectPath: ROOT, projectName: 'proj', cliSource: 'claude', status: 'waiting', events: [] } as unknown as Session]]),
   });
   useSettingsStore.setState({
-    translationEnabled: true, translationTrigger: 'auto', translationNativeLanguage: '简体中文',
-    translationLearningLanguage: 'English', translationInheritContext: true, explainAttachFilePath: 'never',
+    translationEnabled: true, translationTrigger: 'auto', answerLanguages: ['English', '简体中文'], answerLanguage: '简体中文', translationInheritContext: true, explainAttachFilePath: 'never',
     selectionSpawnModel: '', selectionSpawnCodexModel: '', selectionSpawnEffort: '',
   });
   useFloatingSessionsStore.setState({ floats: [], phoneShown: null });
@@ -96,11 +95,9 @@ describe('Ask AI from a project file', () => {
   });
 
   it.each([
-    ['explain-learning', 'In English'],
-    ['explain-native', 'In 简体中文'],
-    ['translate-selection-learning', 'To English'],
-    ['translate-selection-native', 'To 简体中文'],
-    ['vocab-native', 'Words, in 简体中文'],
+    ['explain-native', 'Explain'],
+    ['translate-selection-native', 'Translate'],
+    ['vocab-native', 'Define'],
   ])('a selection in the file starts %s', async (mode, button) => {
     await renderFile();
     selectText(await screen.findByText('The baton moves to the phone.'), 4, 9);

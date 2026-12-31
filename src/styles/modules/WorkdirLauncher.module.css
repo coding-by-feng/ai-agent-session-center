@@ -69,7 +69,7 @@
   justify-content: space-between;
   gap: 8px;
   padding: 8px 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 4%, transparent);
   transition: background 0.12s;
 }
 
@@ -78,7 +78,7 @@
 }
 
 .dirItem:hover {
-  background: rgba(255, 255, 255, 0.03);
+  background: color-mix(in srgb, var(--text-primary) 3%, transparent);
 }
 
 /* ---- Per-CLI launch buttons (Claude / Codex) ---- */
@@ -162,7 +162,7 @@
 .dirRemove:hover {
   opacity: 1 !important;
   color: var(--accent-red, #ff3355);
-  background: rgba(255, 51, 85, 0.1);
+  background: color-mix(in srgb, var(--accent-red) 10%, transparent);
 }
 
 /* ---- Empty State ---- */

@@ -746,7 +746,8 @@ it('diagnostics distinguish absent interfaces from runnable edition entry assets
  const check=()=>call('/hosted/admin-check',{json:{ticket:ticket({sub:'staff:checker',accessMode:'admin',adminGrant:randomUUID(),aud:env.AASC_HOSTED_RUNTIME_ORIGIN+'/hosted/admin-check'})}});
  expect(JSON.parse((await check()).body).interfaces).toEqual({lite:false,full:false});
  const {mkdirSync}=await import('node:fs');mkdirSync(join(dir,'ui','lite','assets'),{recursive:true});
- writeFileSync(join(dir,'ui','lite','index.html'),'<head><script src="/ui/lite/assets/main.js"></script></head>');
+ writeFileSync(join(dir,'ui','lite','index.html'),'<head><script src="/ui/lite/theme-boot.js"></script><script src="/ui/lite/assets/main.js"></script></head>');
+ writeFileSync(join(dir,'ui','lite','theme-boot.js'),'');
  expect(JSON.parse((await check()).body).interfaces.lite).toBe(false);
  writeFileSync(join(dir,'ui','lite','assets','main.js'),'console.log("fixture")');
  expect(JSON.parse((await check()).body).interfaces).toEqual({lite:true,full:false});

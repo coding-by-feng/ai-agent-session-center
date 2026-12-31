@@ -2,6 +2,7 @@
  * zh-CN.ts — Simplified Chinese. Loaded lazily: only a device that picks it (or whose system
  * language is Chinese) downloads this chunk. Keys come from en.ts; a missing one reads in English.
  */
+import { popupZhCN } from './popup.zh-CN';
 import type { Messages } from './en';
 import { officeZhCN } from './office.zh-CN';
 import { userCenterZhCN } from './userCenter.zh-CN';
@@ -61,7 +62,8 @@ const zhCN = {
   'settings.language.system': '跟随系统（{name}）',
   'settings.language.hint': '菜单、按钮和设置。智能体回复、提示词和终端保持原文。',
 
-  'popup.startsFresh': '会打开一个新的 {agent} 会话，不带当前对话。',
+  // AI popups
+  ...popupZhCN,
 
   'startMode.approvesItself': '自行批准操作，需要完全控制权限',
 

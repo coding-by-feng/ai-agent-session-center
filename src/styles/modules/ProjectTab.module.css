@@ -125,7 +125,7 @@
 .fileTabActive {
   color: var(--accent-text, var(--accent-cyan));
   border-bottom-color: var(--accent-cyan);
-  background: rgba(0, 229, 255, 0.05);
+  background: color-mix(in srgb, var(--accent-cyan) 5%, transparent);
 }
 .fileTabIcon {
   width: 12px;
@@ -157,7 +157,7 @@
 .fileTab:hover .fileTabClose { opacity: 1; }
 .fileTabClose:hover {
   opacity: 1;
-  background: rgba(255, 68, 68, 0.2);
+  background: color-mix(in srgb, var(--accent-red) 20%, transparent);
   color: var(--accent-red, #ff4444);
 }
 
@@ -257,7 +257,7 @@
   padding: 6px 10px;
   border-radius: 4px;
   outline: none;
-  box-shadow: 0 0 6px rgba(0, 229, 255, 0.2);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent-cyan) 20%, transparent);
 }
 .inlineInputField::placeholder {
   color: var(--text-dim);
@@ -387,8 +387,8 @@
 .fileDeleteBtn:hover {
   opacity: 1 !important;
   color: var(--accent-red, #ff4444);
-  background: rgba(255, 68, 68, 0.08);
-  border-color: rgba(255, 68, 68, 0.25);
+  background: color-mix(in srgb, var(--accent-red) 8%, transparent);
+  border-color: color-mix(in srgb, var(--accent-red) 25%, transparent);
 }
 
 /* Fullscreen popup */
@@ -452,7 +452,7 @@
 
 .fullscreenClose:hover {
   color: var(--text-primary, #e0e0e0);
-  background: rgba(255,255,255,0.07);
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
 }
 
 .fullscreenBody {
@@ -504,7 +504,7 @@
 }
 
 .contextMenuItem:hover {
-  background: rgba(255,255,255,0.07);
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
 }
 
 .contextMenuItemDanger {
@@ -512,7 +512,7 @@
 }
 
 .contextMenuItemDanger:hover {
-  background: rgba(255, 68, 68, 0.1);
+  background: color-mix(in srgb, var(--accent-red) 10%, transparent);
 }
 
 .contextMenuDivider {
@@ -527,8 +527,8 @@
   align-items: center;
   gap: 8px;
   padding: 6px 12px;
-  background: rgba(255, 68, 68, 0.06);
-  border-bottom: 1px solid rgba(255, 68, 68, 0.15);
+  background: color-mix(in srgb, var(--accent-red) 6%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent-red) 15%, transparent);
 }
 
 .deleteConfirmText {
@@ -545,8 +545,8 @@
 .deleteConfirmYes {
   flex-shrink: 0;
   padding: 3px 10px;
-  background: rgba(255, 68, 68, 0.1);
-  border: 1px solid rgba(255, 68, 68, 0.4);
+  background: color-mix(in srgb, var(--accent-red) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent-red) 40%, transparent);
   border-radius: 3px;
   color: var(--accent-red, #ff4444);
   font-family: var(--font-mono, 'JetBrains Mono', monospace);
@@ -557,8 +557,8 @@
   transition: all 0.15s;
 }
 .deleteConfirmYes:hover {
-  background: rgba(255, 68, 68, 0.2);
-  border-color: rgba(255, 68, 68, 0.6);
+  background: color-mix(in srgb, var(--accent-red) 20%, transparent);
+  border-color: color-mix(in srgb, var(--accent-red) 60%, transparent);
 }
 .deleteConfirmYes:disabled {
   opacity: 0.5;
@@ -602,7 +602,7 @@
   min-height: 500px;
   border: none;
   border-radius: 4px;
-  background: #1a1a2e;
+  background: var(--bg-panel);
 }
 
 /* ---- Media Viewer (images, video, audio) ---- */
@@ -656,7 +656,7 @@
   object-fit: contain;
   border-radius: 4px;
   background: repeating-conic-gradient(
-    rgba(255, 255, 255, 0.04) 0% 25%,
+    color-mix(in srgb, var(--text-primary) 4%, transparent) 0% 25%,
     transparent 0% 50%
   ) 50% / 16px 16px;
   transform-origin: center center;
@@ -698,8 +698,8 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  background: rgba(20, 20, 40, 0.85);
-  border: 1px solid rgba(0, 255, 255, 0.15);
+  background: color-mix(in srgb, var(--bg-panel) 90%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent-cyan) 15%, transparent);
   border-radius: 6px;
   padding: 3px 4px;
   backdrop-filter: blur(8px);
@@ -720,7 +720,7 @@
 }
 
 .imageZoomBtn:hover:not(:disabled) {
-  background: rgba(0, 255, 255, 0.1);
+  background: color-mix(in srgb, var(--accent-cyan) 10%, transparent);
   color: var(--text-primary, #e0e0ff);
 }
 
@@ -744,7 +744,7 @@
 }
 
 .imageZoomLevel:hover {
-  background: rgba(0, 255, 255, 0.1);
+  background: color-mix(in srgb, var(--accent-cyan) 10%, transparent);
   color: var(--text-primary, #e0e0ff);
 }
 
@@ -764,7 +764,7 @@
 /* Subtle focus ring so keyboard users can tell the container is focused
    (that's when plain-wheel zoom activates). */
 .imageZoomContainer:focus-visible {
-  box-shadow: inset 0 0 0 1px rgba(0, 255, 255, 0.35);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-cyan) 35%, transparent);
 }
 
 /* ---- Excel Viewer ---- */
@@ -971,20 +971,20 @@
   transition: background 0.15s, color 0.15s;
 }
 .newFileSave {
-  background: rgba(0, 255, 136, 0.15);
+  background: color-mix(in srgb, var(--accent-green) 15%, transparent);
   border-color: var(--accent-green, #00ff88);
   color: var(--accent-green, #00ff88);
 }
 .newFileSave:hover {
-  background: rgba(0, 255, 136, 0.25);
+  background: color-mix(in srgb, var(--accent-green) 25%, transparent);
 }
 .newFileCancel {
-  background: rgba(255, 68, 68, 0.1);
+  background: color-mix(in srgb, var(--accent-red) 10%, transparent);
   border-color: var(--accent-red, #ff4444);
   color: var(--accent-red, #ff4444);
 }
 .newFileCancel:hover {
-  background: rgba(255, 68, 68, 0.2);
+  background: color-mix(in srgb, var(--accent-red) 20%, transparent);
 }
 
 .newFileTextarea {
@@ -1079,7 +1079,7 @@
 }
 .searchItem:hover,
 .searchItemActive {
-  background: rgba(0, 229, 255, 0.08);
+  background: color-mix(in srgb, var(--accent-cyan) 8%, transparent);
 }
 
 .searchName {
@@ -1121,7 +1121,7 @@
 }
 
 .markdown ::selection {
-  background: rgba(0, 229, 255, 0.22);
+  background: color-mix(in srgb, var(--accent-cyan) 22%, transparent);
   color: inherit;
 }
 
@@ -1147,7 +1147,7 @@
   flex-shrink: 0;
   user-select: none;
   border-bottom: 1px solid var(--border-subtle);
-  background: rgba(255, 255, 255, 0.03);
+  background: color-mix(in srgb, var(--text-primary) 3%, transparent);
 }
 
 .outlineDivider {
@@ -1160,7 +1160,7 @@
 
 .outlineDivider:hover {
   background: var(--accent-cyan);
-  box-shadow: 0 0 6px rgba(0, 229, 255, 0.3);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent-cyan) 30%, transparent);
 }
 
 .outlineList {
@@ -1197,7 +1197,7 @@
 
 .outlineItem:hover {
   color: var(--accent-text, var(--accent-cyan));
-  background: rgba(0, 229, 255, 0.06);
+  background: color-mix(in srgb, var(--accent-cyan) 6%, transparent);
 }
 
 /* Headings */
@@ -1328,7 +1328,7 @@
   margin: 12px 0;
   padding: 8px 16px;
   border-left: 3px solid var(--accent-cyan);
-  background: rgba(0, 255, 255, 0.03);
+  background: color-mix(in srgb, var(--accent-cyan) 3%, transparent);
   border-radius: 0 6px 6px 0;
   color: var(--text-secondary);
 }
@@ -1382,7 +1382,7 @@
   text-transform: uppercase;
   letter-spacing: 0.5px;
   color: var(--accent-text, var(--accent-cyan));
-  background: rgba(0, 255, 255, 0.04);
+  background: color-mix(in srgb, var(--accent-cyan) 4%, transparent);
   border-bottom: 2px solid var(--border-subtle);
 }
 .markdown tbody td {
@@ -1395,7 +1395,7 @@
   border-bottom: none;
 }
 .markdown tbody tr:hover td {
-  background: rgba(255, 255, 255, 0.02);
+  background: color-mix(in srgb, var(--text-primary) 2%, transparent);
 }
 
 /* Images */
@@ -1563,7 +1563,7 @@
 .treePanelDragOver {
   outline: 2px dashed var(--accent-cyan, #00d4ff);
   outline-offset: -2px;
-  background: rgba(0, 212, 255, 0.06);
+  background: color-mix(in srgb, var(--accent-cyan) 6%, transparent);
 }
 
 .treePanel:focus-visible {
@@ -1587,7 +1587,7 @@
 }
 .treePanelToggle:hover {
   color: var(--text-primary, #e0e0e0);
-  background: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
 }
 
 .treePanelActions {
@@ -1749,7 +1749,7 @@
   padding: 0 4px 0 0;
   transition: background 0.1s;
 }
-.codeLine:hover { background: rgba(255, 255, 255, 0.03); }
+.codeLine:hover { background: color-mix(in srgb, var(--text-primary) 3%, transparent); }
 
 .lineNum {
   min-width: 42px;
@@ -1777,8 +1777,8 @@
 }
 
 .bookmarkedLine {
-  background: rgba(0, 229, 255, 0.07);
-  border-left: 2px solid rgba(0, 229, 255, 0.5);
+  background: color-mix(in srgb, var(--accent-cyan) 7%, transparent);
+  border-left: 2px solid color-mix(in srgb, var(--accent-cyan) 50%, transparent);
 }
 .bookmarkedLine .lineNum { opacity: 1; color: var(--accent-text, var(--accent-cyan)); }
 
@@ -1788,8 +1788,8 @@
 
 .iconBtnActive {
   color: var(--accent-cyan) !important;
-  border-color: rgba(0, 229, 255, 0.35) !important;
-  background: rgba(0, 229, 255, 0.08) !important;
+  border-color: color-mix(in srgb, var(--accent-cyan) 35%, transparent) !important;
+  background: color-mix(in srgb, var(--accent-cyan) 8%, transparent) !important;
 }
 
 .bookmarkBadge {
@@ -1797,7 +1797,7 @@
   top: 1px;
   right: 1px;
   background: var(--accent-cyan);
-  color: #0a0a1a;
+  color: var(--bg-panel);
   font-size: 7px;
   font-weight: 800;
   min-width: 12px;
@@ -1819,7 +1819,7 @@
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--border-subtle);
-  background: rgba(10, 10, 30, 0.6);
+  background: color-mix(in srgb, var(--bg-panel) 60%, transparent);
   overflow: hidden;
 }
 
@@ -1857,7 +1857,7 @@
 }
 .bookmarkPanelClose:hover {
   color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
 }
 
 .bookmarkEmpty {
@@ -1891,7 +1891,7 @@
   flex: 1 1 200px;
   max-width: 320px;
 }
-.bookmarkItem:hover { background: rgba(255, 255, 255, 0.04); }
+.bookmarkItem:hover { background: color-mix(in srgb, var(--text-primary) 4%, transparent); }
 
 .bookmarkItemOther { opacity: 0.55; }
 
@@ -1937,7 +1937,7 @@
 }
 .bookmarkItemDel:hover {
   color: var(--accent-red);
-  background: rgba(255, 68, 68, 0.12);
+  background: color-mix(in srgb, var(--accent-red) 12%, transparent);
 }
 
 .bookmarkItemText {
@@ -1955,8 +1955,8 @@
 
 .bookmarkItemNote {
   width: 100%;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 7%, transparent);
   border-radius: 3px;
   color: var(--text-secondary);
   font-family: var(--font-mono);
@@ -1966,7 +1966,7 @@
   transition: border-color 0.15s;
   box-sizing: border-box;
 }
-.bookmarkItemNote:focus { border-color: rgba(0, 229, 255, 0.35); }
+.bookmarkItemNote:focus { border-color: color-mix(in srgb, var(--accent-cyan) 35%, transparent); }
 .bookmarkItemNote::placeholder { color: var(--text-dim); font-style: italic; }
 
 /* ---- Collection Panel ---- */
@@ -1977,7 +1977,7 @@
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--border-subtle);
-  background: rgba(10, 10, 30, 0.6);
+  background: color-mix(in srgb, var(--bg-panel) 60%, transparent);
   overflow: hidden;
 }
 
@@ -2012,7 +2012,7 @@
   border-radius: 4px;
   transition: background 0.12s;
 }
-.collectionItem:hover { background: rgba(255, 255, 255, 0.04); }
+.collectionItem:hover { background: color-mix(in srgb, var(--text-primary) 4%, transparent); }
 
 .collectionItemActive {
   border-color: rgba(255, 215, 0, 0.3);
@@ -2048,7 +2048,7 @@
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--border-subtle);
-  background: rgba(10, 10, 30, 0.6);
+  background: color-mix(in srgb, var(--bg-panel) 60%, transparent);
   overflow: hidden;
 }
 
@@ -2083,11 +2083,11 @@
   border-radius: 4px;
   transition: background 0.12s;
 }
-.recentItem:hover { background: rgba(255, 255, 255, 0.04); }
+.recentItem:hover { background: color-mix(in srgb, var(--text-primary) 4%, transparent); }
 
 .recentItemActive {
-  border-color: rgba(0, 229, 255, 0.3);
-  background: rgba(0, 229, 255, 0.05);
+  border-color: color-mix(in srgb, var(--accent-cyan) 30%, transparent);
+  background: color-mix(in srgb, var(--accent-cyan) 5%, transparent);
 }
 
 .recentItemName {
@@ -2186,7 +2186,7 @@
 .subTabActive {
   color: var(--accent-text, var(--accent-cyan));
   border-bottom-color: var(--accent-cyan);
-  background: rgba(0, 229, 255, 0.05);
+  background: color-mix(in srgb, var(--accent-cyan) 5%, transparent);
 }
 
 .subTabLabel {
@@ -2203,7 +2203,7 @@
   font-weight: 600;
   letter-spacing: 0.3px;
   color: var(--accent-text, var(--accent-cyan));
-  background: rgba(0, 229, 255, 0.08);
+  background: color-mix(in srgb, var(--accent-cyan) 8%, transparent);
   border: 1px solid var(--accent-cyan);
   border-radius: 2px;
   padding: 1px 4px;
@@ -2228,8 +2228,8 @@
   transition: color 0.15s, background 0.15s;
 }
 .subTabClose:hover {
-  color: #ff4444;
-  background: rgba(255, 68, 68, 0.15);
+  color: var(--error-text);
+  background: color-mix(in srgb, var(--accent-red) 15%, transparent);
 }
 
 .subTabContent {
@@ -2324,7 +2324,7 @@
   max-width: 480px;
   padding: 20px 22px;
   background: var(--bg-panel, #11182b);
-  border: 1px solid rgba(255, 68, 68, 0.35);
+  border: 1px solid color-mix(in srgb, var(--accent-red) 35%, transparent);
   border-radius: 8px;
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
   color: var(--text-primary, #e0e0e0);
@@ -2347,7 +2347,7 @@
 .deleteConfirmPath {
   display: block;
   padding: 6px 8px;
-  background: rgba(255, 255, 255, 0.04);
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
   border-radius: 4px;
   color: var(--text-primary, #e0e0e0);
   font-size: 12px;
@@ -2379,11 +2379,11 @@
 .deleteConfirmCancel {
   background: transparent;
   color: var(--text-primary, #e0e0e0);
-  border-color: rgba(255, 255, 255, 0.18);
+  border-color: color-mix(in srgb, var(--text-primary) 18%, transparent);
 }
 
 .deleteConfirmCancel:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.06);
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
 }
 
 .deleteConfirmConfirm {

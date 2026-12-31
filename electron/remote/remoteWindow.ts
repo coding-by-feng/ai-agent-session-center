@@ -14,6 +14,7 @@
 import { BrowserWindow, session, shell, type Session, type WebPreferences } from 'electron'
 import { addressPlan, type RemoteTarget } from './remoteClient.js'
 import { createRemoteStore } from './remoteStore.js'
+import { windowColours } from '../windowColours.js'
 import { fingerprintOfPem, isTlsPin } from './pinnedTransport.js'
 
 /** One partition per remote: its sign-in cookie and storage stay there. */
@@ -319,7 +320,7 @@ function newRemoteWindow(id: string, origin: string, title: string): BrowserWind
     minWidth: 800,
     minHeight: 600,
     title,
-    backgroundColor: '#0a0a1a',
+    backgroundColor: windowColours().background,
     webPreferences: remoteWindowWebPreferences(id),
   })
   attachRemotePolicy(win, id, origin, title)

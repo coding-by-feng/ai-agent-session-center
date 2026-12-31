@@ -27,13 +27,11 @@ const SOURCES: Record<string, AiSource> = {
   popup: { kind: 'popup', spawnTerminalId: 'term-pop' },
 };
 
-// The six selection choices, by the button that starts each (languages: English / 简体中文).
+// The selection choices, by the button that starts each (answers in 简体中文).
 const SELECTION_BUTTONS: ReadonlyArray<[string, string]> = [
-  ['explain-learning', 'In English'],
-  ['explain-native', 'In 简体中文'],
-  ['translate-selection-learning', 'To English'],
-  ['translate-selection-native', 'To 简体中文'],
-  ['vocab-native', 'Words, in 简体中文'],
+  ['explain-native', 'Explain'],
+  ['translate-selection-native', 'Translate'],
+  ['vocab-native', 'Define'],
 ];
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -49,8 +47,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   useSessionStore.setState({ sessions: new Map([['root', session()]]) });
   useSettingsStore.setState({
-    translationEnabled: true, translationTrigger: 'auto', translationNativeLanguage: '简体中文',
-    translationLearningLanguage: 'English', translationInheritContext: true, explainAttachFilePath: 'never',
+    translationEnabled: true, translationTrigger: 'auto', answerLanguages: ['English', '简体中文'], answerLanguage: '简体中文', translationInheritContext: true, explainAttachFilePath: 'never',
     selectionSpawnModel: '', selectionSpawnCodexModel: '', selectionSpawnEffort: '',
   });
   useFloatingSessionsStore.setState({ floats: [], phoneShown: null });
@@ -150,7 +147,7 @@ describe('a project file', () => {
   it('asks once whether to name the file in an explanation, and remembers the answer', async () => {
     useSettingsStore.setState({ explainAttachFilePath: 'ask' });
     sheet(SOURCES.file);
-    fireEvent.click(screen.getByRole('button', { name: 'In 简体中文' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
     expect(fetchMock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Name the file' }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
@@ -162,7 +159,7 @@ describe('a project file', () => {
 it('shows the Mac’s refusal (a session not shared with this phone) and opens nothing', async () => {
   fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Session not found' }), { status: 404 }));
   sheet(SOURCES.terminal);
-  fireEvent.click(screen.getByRole('button', { name: 'To English' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Translate' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Session not found');
   expect(useFloatingSessionsStore.getState().floats).toEqual([]);
   expect(onClose).not.toHaveBeenCalled();
@@ -174,7 +171,7 @@ describe('an OpenCode or Antigravity session (Dec 29 2026)', () => {
     useSettingsStore.setState({ selectionSpawnModel: 'opus', selectionSpawnEffort: 'max' });
     sheet(SOURCES.terminal);
     expect(screen.getByText('Opens a new OpenCode session, without this conversation.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'To English' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Translate' }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(lastBody().model).toBeUndefined();
     expect(lastBody().effortLevel).toBeUndefined();
