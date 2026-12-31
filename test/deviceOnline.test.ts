@@ -58,6 +58,44 @@ describe('wsManager online checks', () => {
     phone.emit('close');
   });
 
+  it('notes a paired device as last seen when its socket closes, once', async () => {
+    const { setDeviceSeenListener } = await import('../server/authManager.js');
+    const seen = vi.fn();
+    setDeviceSeenListener(seen);
+    try {
+      const computer = new FakeSocket();
+      const local = new FakeSocket();
+      ws.handleConnection(computer as never, { clientId: 'c2', label: 'Air', address: '100.64.0.2', isLocal: false, deviceId: null, pairedId: 'computer-2' });
+      ws.handleConnection(local as never, { clientId: 'mac', label: 'Mac', address: '127.0.0.1', isLocal: true });
+      expect(seen).not.toHaveBeenCalled();
+      computer.emit('close');
+      computer.emit('close');
+      local.emit('close');
+      expect(seen.mock.calls).toEqual([['computer-2', expect.any(Number)]]);
+    } finally {
+      setDeviceSeenListener(null);
+    }
+  });
+
+  it('says when it last heard from it, not when it cleaned up: this computer may have slept in between', async () => {
+    const { setDeviceSeenListener } = await import('../server/authManager.js');
+    const seen = vi.fn();
+    setDeviceSeenListener(seen);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    try {
+      const computer = new FakeSocket();
+      ws.handleConnection(computer as never, { clientId: 'c3', label: 'Air', address: '100.64.0.2', isLocal: false, deviceId: null, pairedId: 'computer-3' });
+      clock.mockReturnValue(1_030_000);
+      computer.emit('pong');
+      clock.mockReturnValue(33_000_000);
+      computer.emit('close');
+      expect(seen.mock.calls).toEqual([['computer-3', 1_030_000]]);
+    } finally {
+      clock.mockRestore();
+      setDeviceSeenListener(null);
+    }
+  });
+
   it('keeps a dashboard the writer when an aasc socket under its id closes', () => {
     const dash = new FakeSocket();
     const cli = new FakeSocket();

@@ -135,13 +135,24 @@ describe('verifyMachineProof', () => {
 
   it.each<[string, Identify]>([
     ['a machine from before the proof (404)', { status: 404, body: { error: 'Not found' } }],
-    ['a refusal', { status: 429, body: { error: 'Too many' } }],
     ['an answer with no proof', { status: 200, body: { success: true, data: {} } }],
     ['a proof of the wrong shape', { status: 200, body: { success: true, data: { proof: 'yes' } } }],
     ['an answer that is no JSON', { status: 200, body: '<html>router</html>' }],
   ])('says none for %s: something answered, with no proof', async (_name, how) => {
     const m = machine({ [LAN]: how });
     expect(await verifyMachineProof(deps(m.fetch), LAN, creds)).toBe('none');
+  });
+
+  it.each<[string, Identify, RegExp]>([
+    ['too many attempts', { status: 429, body: { error: 'Too many' } }, /too many attempts/],
+    ['no dashboard password', { status: 403, body: { code: 'REMOTE_PASSWORD_REQUIRED' } }, /no dashboard password/],
+    ['a fault', { status: 503, body: {} }, /error \(503\)/],
+  ])('says refused, not none, for %s: it passes, and the pairing may be fine', async (_name, how, why) => {
+    const m = machine({ [LAN]: how });
+    expect(await verifyMachineProof(deps(m.fetch), LAN, creds)).toBe('refused');
+    const out = await signIn(deps(m.fetch), { lan: '192.168.1.20', tailnet: null, port: 3333, tlsFingerprint: PIN }, creds, 'required');
+    expect(out).toEqual({ state: 'error', message: expect.stringMatching(why) });
+    expect(new Set(m.seenAt(LAN))).toEqual(new Set(['/api/mobile/identify']));
   });
 
   it('says silent when nothing answered at all, which is not a wrong answer', async () => {
@@ -214,6 +225,12 @@ describe('signIn', () => {
       const m = machine({});
       expect(await signIn(deps(m.fetch), target, creds, 'required')).toEqual({ state: 'unverified', origin: LAN, via: 'lan' });
       expect(m.calls.map((c) => new URL(c.url).pathname)).toEqual(['/api/mobile/identify', '/api/mobile/identify']);
+    });
+
+    it('tries the next address after one that refuses for now, and blames no pairing when none proves itself', async () => {
+      const refusal: Identify = { status: 429, body: {} };
+      expect(await signIn(deps(machine({ ...HONEST, [LAN]: refusal }).fetch), target, creds, 'required')).toMatchObject({ state: 'ok', origin: TS });
+      expect(await signIn(deps(machine({ [LAN]: { status: 404, body: {} }, [TS]: refusal }).fetch), target, creds, 'required')).toMatchObject({ state: 'error' });
     });
 
     it('needs the proof over Tailscale and a public address too', async () => {

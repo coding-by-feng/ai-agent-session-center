@@ -7,7 +7,7 @@
  * accessible text: the pills are a look, not new data.
  */
 import { formatConfirmCode } from '@/lib/mobilePairingApi';
-import { PAIR_AGAIN_LINE, rowState } from '@/lib/remoteComputerRows';
+import { PAIR_AGAIN_LINE, rowState, offlineWord } from '@/lib/remoteComputerRows';
 import type { RemoteComputer, RemoteComputerCheck } from '@/types/electron';
 
 /** One look per meaning: green online, grey offline, amber waiting or worth a look, red removed. */
@@ -77,7 +77,7 @@ export function rowBadges(c: RemoteComputer, check: RemoteComputerCheck | undefi
   }
   if (state === 'offline') {
     const reason = check?.message && !opts.checkFailed ? sentenceCase(check.message) : null;
-    return { badges: [{ id: 'state', tone: 'offline', label: 'Offline' }], reason };
+    return { badges: [{ id: 'state', tone: 'offline', label: offlineWord(check) }], reason };
   }
   return { badges: [{ id: 'state', tone: 'checking', label: 'Checking…' }], reason: null };
 }

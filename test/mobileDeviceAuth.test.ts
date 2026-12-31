@@ -6,7 +6,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   createDeviceAuth, hashSecret, normalizePairingCode, sanitizeDeviceLabel, TooManyPairingCodesError, proofForToken,
-  PAIRING_CODE_TTL_MS, PENDING_TTL_MS, MAX_OUTSTANDING_CODES, CHALLENGE_TTL_MS,
+  PAIRING_CODE_TTL_MS, PENDING_TTL_MS, MAX_OUTSTANDING_CODES, CHALLENGE_TTL_MS, LAST_SEEN_STEP_MS,
   type MobileDeviceRecord, type MobileDeviceStore,
 } from '../server/mobile/deviceAuth.js';
 
@@ -470,5 +470,50 @@ describe('revokeReplaced (Dec 20 2026)', () => {
     expect(auth.revokeReplaced('00000000-0000-4000-8000-000000000000')).toBe(false);
     expect(onRevoked).not.toHaveBeenCalled();
     expect(store.rows.get(computer.device.id)?.status).toBe('active');
+  });
+});
+
+describe('last seen (Dec 31 2026)', () => {
+  it('follows use of an open session, not only sign-ins, and writes at most once a minute', () => {
+    const phone = approvedPhone();
+    signIn(phone.device.id, phone.deviceToken);
+    const writes = vi.spyOn(store, 'update');
+    const seen = () => auth.list()[0].lastSeenAt;
+    clock += LAST_SEEN_STEP_MS - 1;
+    auth.noteSeen(phone.device.id);
+    expect(writes).not.toHaveBeenCalled();
+    clock += 1;
+    auth.noteSeen(phone.device.id);
+    auth.noteSeen(phone.device.id);
+    expect(seen()).toBe(clock);
+    expect(writes).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the time it was told, never goes back, and replaces a time that lies ahead', () => {
+    const phone = approvedPhone();
+    signIn(phone.device.id, phone.deviceToken);
+    const start = clock;
+    clock += 10 * 60 * 60_000;
+    auth.noteSeen(phone.device.id, start + LAST_SEEN_STEP_MS);
+    expect(auth.list()[0].lastSeenAt).toBe(start + LAST_SEEN_STEP_MS);
+    auth.noteSeen(phone.device.id, start);
+    expect(auth.list()[0].lastSeenAt).toBe(start + LAST_SEEN_STEP_MS);
+    store.update(phone.device.id, { lastSeenAt: clock + 3_600_000 });
+    auth.noteSeen(phone.device.id);
+    expect(auth.list()[0].lastSeenAt).toBe(clock);
+  });
+
+  it('never marks a device that was not signed in, is waiting for Allow, was removed or is unknown', () => {
+    const waiting = pairPhone('Waiting');
+    const fresh = approvedPhone('Never signed in');
+    const removed = approvedPhone('Removed');
+    signIn(removed.device.id, removed.deviceToken);
+    auth.revoke(removed.device.id);
+    const before = store.get(removed.device.id)?.lastSeenAt;
+    clock += LAST_SEEN_STEP_MS;
+    for (const id of [waiting.device.id, fresh.device.id, removed.device.id, 'nobody']) auth.noteSeen(id);
+    expect(store.get(waiting.device.id)?.lastSeenAt).toBeNull();
+    expect(store.get(fresh.device.id)?.lastSeenAt).toBeNull();
+    expect(store.get(removed.device.id)?.lastSeenAt).toBe(before);
   });
 });

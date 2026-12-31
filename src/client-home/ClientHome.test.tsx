@@ -135,7 +135,7 @@ describe('a later launch', () => {
       check: vi.fn(async () => ({ ok: false as const, error: 'No answer.' })),
     });
     render(<ClientHome />);
-    expect(await screen.findByText('Offline: No answer.')).toBeTruthy();
+    expect(await screen.findByText('Not connected: No answer.')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

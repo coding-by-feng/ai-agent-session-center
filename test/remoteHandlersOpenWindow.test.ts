@@ -102,6 +102,28 @@ describe.each([
     expect(res.data).toMatchObject({ state: 'online', via: 'lan', sharedSessions: 3, needsYou: 1 });
   });
 
+  it('moves "last seen" while its window is open, at most once a minute, and not when nothing answers', async () => {
+    windows.openRemoteOrigin.mockReturnValue(ORIGIN);
+    const { check } = await setUp(options);
+    store.get.mockReturnValue({ ...COMPUTER, lastSeenAt: Date.now() - 61_000 } as never);
+    await check();
+    expect(store.update).toHaveBeenCalledExactlyOnceWith('abc', { lastSeenAt: expect.closeTo(Date.now(), -4) });
+    store.get.mockReturnValue({ ...COMPUTER, lastSeenAt: Date.now() - 5_000 } as never);
+    await check();
+    store.get.mockReturnValue({ ...COMPUTER, lastSeenAt: 1 } as never);
+    client.remoteSessionState.mockResolvedValue('no-answer');
+    await check();
+    expect(store.update).toHaveBeenCalledOnce();
+  });
+
+  it('still says online when "last seen" can\'t be saved', async () => {
+    windows.openRemoteOrigin.mockReturnValue(ORIGIN);
+    store.update.mockImplementationOnce(() => { throw new Error('ENOSPC'); });
+    const { check } = await setUp(options);
+    expect(await check()).toMatchObject({ ok: true, data: { state: 'online' } });
+    expect(store.update).toHaveBeenCalledOnce();
+  });
+
   it('spends no session while its window is open and signed in', async () => {
     windows.openRemoteOrigin.mockReturnValue(ORIGIN);
     const { check } = await setUp(options);
@@ -346,5 +368,15 @@ describe('keeping open dashboards signed in', () => {
     client.remoteSessionState.mockRejectedValue(new Error('boom'));
     const { keepOpenWindowsSignedIn } = await setUp({ keepSignedIn: true });
     await expect(keepOpenWindowsSignedIn()).resolves.toBeUndefined();
+  });
+});
+
+describe('"last seen" of an open window whose session has died', () => {
+  it('stays put in a Client, which keeps saying online: that computer no longer takes the session', async () => {
+    windows.openRemoteOrigin.mockReturnValue(ORIGIN);
+    client.remoteSessionState.mockResolvedValue('signed-out');
+    const { check } = await setUp({ keepSignedIn: true });
+    expect((await check()).data).toMatchObject({ state: 'online' });
+    expect(store.update).not.toHaveBeenCalled();
   });
 });

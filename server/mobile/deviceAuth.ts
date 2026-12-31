@@ -129,6 +129,8 @@ const MAX_CHALLENGES_PER_DEVICE = 5;
 /** Base32 without I, O, 0 and 1, which read alike. 10 characters ≈ 50 bits. */
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 10;
+/** `lastSeenAt` moves at most this often while a session is in use: a busy device is one small write a minute. */
+export const LAST_SEEN_STEP_MS = 60 * 1000;
 const MAX_LABEL = 80;
 /**
  * Plan 17 (L2): an `account` row is provisional until its first sign-in (lastSeenAt still null). One that hasn't
@@ -545,6 +547,18 @@ export function createDeviceAuth(opts: DeviceAuthOptions) {
       if (rec.status === 'pending') return { ok: false, reason: 'pending' };
       store.update(rec.id, { lastSeenAt: now() });
       return { ok: true, device: { ...rec, lastSeenAt: now() } };
+    },
+
+    /**
+     * A signed-in device used this computer (Dec 31 2026). Sign-ins alone left "last seen" up to an hour behind, because
+     * one session serves many requests. Only a device that has signed in: its first sign-in is what stamps the rest.
+     * A saved time that lies ahead (this computer's clock was wrong) is replaced.
+     */
+    noteSeen(id: string, at = now()): void {
+      const rec = store.get(id);
+      if (!rec || rec.status !== 'active' || rec.lastSeenAt === null) return;
+      if (rec.lastSeenAt <= now() && at - rec.lastSeenAt < LAST_SEEN_STEP_MS) return;
+      store.update(id, { lastSeenAt: at });
     },
 
     approve(id: string): MobileDeviceView | null {

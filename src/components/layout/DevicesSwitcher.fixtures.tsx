@@ -36,7 +36,7 @@ export const offline = (message: string | null = null): RemoteComputerCheck =>
   ({ state: 'offline', via: null, sharedSessions: null, message });
 /** Something answered at the machine's address and proved nothing: what a removal on the machine looks like. */
 export const unproved = (name: string): RemoteComputerCheck =>
-  ({ ...offline(`Something else answered at ${name}’s address.`), unproved: true });
+  ({ ...offline(`What answered at ${name}’s address doesn’t recognise this computer.`), unproved: true });
 export const pending = (): RemoteComputerCheck => ({ state: 'pending', via: null, sharedSessions: null, message: null });
 
 export function ok<T>(data: T): Promise<RemoteResult<T>> {

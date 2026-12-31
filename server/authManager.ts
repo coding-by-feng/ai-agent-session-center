@@ -336,6 +336,23 @@ export function getTokenComputerId(token: string | null): string | null {
   return tokens.get(token)?.computerId ?? null;
 }
 
+let deviceSeen: ((deviceId: string, at: number) => void) | null = null;
+
+/** Who to tell when a paired phone or computer uses its session (deviceAuth.noteSeen). */
+export function setDeviceSeenListener(listener: ((deviceId: string, at: number) => void) | null): void {
+  deviceSeen = listener;
+}
+
+/** A paired device used this computer, at `at`. Never fails the request it came with. */
+export function noteDeviceSeen(deviceId: string | null, at = Date.now()): void {
+  if (!deviceId || !deviceSeen) return;
+  try {
+    deviceSeen(deviceId, at);
+  } catch (err) {
+    log.warn('auth', `Could not note when a device was last seen: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 /** End every session a paired device (phone or computer) holds. Returns how many tokens were removed. */
 export function revokeTokensForDevice(deviceId: string): number {
   let removed = 0;
@@ -579,7 +596,7 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction):
     }
     const identity = getTokenHostedIdentity(token) ?? (getTokenDeviceId(token) ? currentHostedOwner(hosted) : null);
     void authorizeHosted(hosted, identity).then((allowed) => {
-      if (allowed && validateToken(token)) next();
+      if (allowed && validateToken(token)) { noteDeviceSeen(getTokenDeviceId(token) ?? getTokenComputerId(token)); next(); }
       else { removeToken(token ?? ''); res.status(401).json({ error: 'Order access is no longer authorized. Open xclaude.dev.' }); }
     });
     return;
@@ -595,6 +612,7 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction):
   }
   const token = extractToken(req);
   if (validateToken(token) || isOwnerRequest(req)) {
+    noteDeviceSeen(getTokenDeviceId(token) ?? getTokenComputerId(token));
     next();
     return;
   }

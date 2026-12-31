@@ -72,6 +72,7 @@ describe('frameSummary', () => {
     expect(frameSummary({ online: true, sharedSessions: 3, needsYou: 0 })).toBe('3');
     expect(frameSummary({ online: true, sharedSessions: 0, needsYou: 0 })).toBe('Nothing shared');
     expect(frameSummary({ online: false, sharedSessions: null, needsYou: null })).toBe('Offline');
+    expect(frameSummary({ online: false, unproved: true, sharedSessions: null, needsYou: null })).toBe('Not connected');
   });
 });
 

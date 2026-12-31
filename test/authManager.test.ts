@@ -14,6 +14,7 @@ import {
   stopTokenCleanup,
   getTokenLineage,
   createComputerToken,
+  setDeviceSeenListener,
   getTokenComputerId,
   getTokenDeviceId,
   refreshToken,
@@ -250,6 +251,33 @@ describe('authManager', () => {
       } finally {
         (config as Record<string, unknown>).passwordHash = original;
       }
+    });
+  });
+
+  describe('a paired device’s use of its session (last seen, Dec 31 2026)', () => {
+    const through = async (token: string) => {
+      const { config } = await import('../server/serverConfig.js');
+      const original = config.passwordHash;
+      (config as Record<string, unknown>).passwordHash = hashPassword('pw');
+      const next = vi.fn();
+      const res = { status: vi.fn().mockReturnThis(), json: vi.fn() } as unknown as import('express').Response;
+      const req = { headers: { host: '100.64.0.9:3333', authorization: `Bearer ${token}` }, ip: '100.64.0.2', socket: { remoteAddress: '100.64.0.2' } } as unknown as import('express').Request;
+      try { authMiddleware(req, res, next); } finally { (config as Record<string, unknown>).passwordHash = original; }
+      return next;
+    };
+    afterEach(() => setDeviceSeenListener(null));
+
+    it('tells which phone or computer made each accepted request, and nothing for a password sign-in or a refused one', async () => {
+      const seen = vi.fn();
+      setDeviceSeenListener(seen);
+      for (const token of [createComputerToken('mini'), createToken('phone'), createToken()]) expect(await through(token)).toHaveBeenCalledOnce();
+      expect(await through('no-such-token')).not.toHaveBeenCalled();
+      expect(seen.mock.calls).toEqual([['mini', expect.any(Number)], ['phone', expect.any(Number)]]);
+    });
+
+    it('lets the request through when noting it fails', async () => {
+      setDeviceSeenListener(() => { throw new Error('disk full'); });
+      expect(await through(createComputerToken('mini'))).toHaveBeenCalledOnce();
     });
   });
 

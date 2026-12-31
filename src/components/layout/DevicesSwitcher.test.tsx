@@ -156,7 +156,7 @@ describe('DevicesSwitcher — an account computer’s row', () => {
       return ok(again);
     });
     renderSwitcher();
-    expect(await screen.findByText('Offline: Something else answered at Mac mini’s address.')).toBeTruthy();
+    expect(await screen.findByText('Not connected: What answered at Mac mini’s address doesn’t recognise this computer.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Open Mac mini' })).toBeNull();
     expect(button('More for Mac mini')).toBeTruthy();
     expect(world.api.open).not.toHaveBeenCalled();
@@ -176,7 +176,7 @@ describe('DevicesSwitcher — an account computer’s row', () => {
     world.answers = { 'r-nuc': unproved('Old NUC') };
     renderSwitcher();
     const byLink = await screen.findByRole('region', { name: 'Paired by link' });
-    expect(await within(byLink).findByText('Offline: Something else answered at Old NUC’s address.')).toBeTruthy();
+    expect(await within(byLink).findByText('Not connected: What answered at Old NUC’s address doesn’t recognise this computer.')).toBeTruthy();
     expect(within(byLink).getByText('Removed on that computer')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Connect / })).toBeNull();
     expect(button('Open Old NUC').disabled).toBe(false);
@@ -211,7 +211,7 @@ describe('DevicesSwitcher — an account computer’s row', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toBe('Too many tries from this computer. Wait a minute.');
     // The reason is said once: the status words stay plain.
-    expect(within(region('My computers')).getByText('Offline')).toBeTruthy();
+    expect(within(region('My computers')).getByText('Not connected')).toBeTruthy();
     world.api.check.mockImplementation(() => ok(online()));
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(await screen.findByText('Online · Tailscale · 4 shared')).toBeTruthy();

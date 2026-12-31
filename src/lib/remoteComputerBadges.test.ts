@@ -42,6 +42,10 @@ describe('rowBadges', () => {
     expect(b.reason).toBe('No address answered');
   });
 
+  it('a computer that answers but doesn’t accept this one is not called offline', () => {
+    expect(labels(rowBadges(record(), check({ state: 'offline', message: 'x', unproved: true })))).toEqual(['offline:Not connected']);
+  });
+
   it('an account row drops the offline reason when the check itself was refused (it shows as the alert)', () => {
     const b = rowBadges(record(), check({ state: 'offline', message: 'refused' }), { checkFailed: true });
     expect(b.reason).toBeNull();

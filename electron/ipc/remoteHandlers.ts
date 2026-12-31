@@ -178,6 +178,20 @@ function recordSignIn(id: string, result: ProvedSignInResult, now: number): void
   else if (result.state === 'revoked') s.update(id, { status: 'revoked', confirmCode: null })
 }
 
+/** An open session is checked without a sign-in, so its record's "last seen" is moved here, at most once a minute. */
+const SEEN_STEP_MS = 60_000
+
+function noteSeen(r: RemoteComputer, now: number): void {
+  // A saved time that lies ahead (the clock was wrong) is replaced.
+  if (r.status !== 'active' || Math.abs(now - (r.lastSeenAt ?? 0)) < SEEN_STEP_MS) return
+  // A time that can't be saved (a full disk) must not turn a computer that answered into an error.
+  try {
+    remoteStore().update(r.id, { lastSeenAt: now })
+  } catch (err) {
+    logMainError(`remote:last seen not saved: ${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
 function pendingMessage(r: RemoteComputer): string {
   const code = r.confirmCode ? ` Check the code there is ${r.confirmCode}.` : ''
   return `Waiting for Allow on ${r.name}.${code}`
@@ -192,9 +206,12 @@ function revokedMessage(r: RemoteComputer): string {
   return `${r.name} removed this computer. Remove it here and pair again.`
 }
 
-/** Something answered, but nothing proved it is that computer at the address dialled (plan 18). */
+/**
+ * Something answered, but nothing proved it is that computer at the address dialled (plan 18): its owner removed this
+ * computer there, or another box has the address. The sentence is true of both.
+ */
 function impostorMessage(r: RemoteComputer): string {
-  return `Something else answered at ${r.name}’s address.`
+  return `What answered at ${r.name}’s address doesn’t recognise this computer.`
 }
 
 /**
@@ -276,6 +293,8 @@ async function checkOpenWindow(
     if (state === 'no-answer') continue
     if (state === 'no-password' || (state === 'signed-out' && !handlerOptions.keepSignedIn)) return null
     const via = plan.find((address) => address.origin === origin)?.via ?? null
+    // Only a session that computer still takes counts as seen: a Client stays "online" on a signed-out one.
+    if (state === 'signed-in') noteSeen(r, Date.now())
     const counts = state === 'signed-in' && token ? await sharedSnapshot(depsFor(r), origin, token, { teamMember: r.origin === 'team' }) : null
     return { ok: true, data: { state: 'online', via, ...countsOf(counts), message: null } }
   }
@@ -356,6 +375,10 @@ async function check(id: unknown): Promise<RemoteResult<RemoteComputerCheck>> {
     case 'offline':
       return { ok: true, data: { state: 'offline', via: null, ...NO_COUNTS, message: result.message } }
     case 'error':
+      // A record still waiting for Allow goes on waiting through a refusal that passes.
+      if (r.status === 'pending' && proofRule(r) === 'required') {
+        return { ok: true, data: { state: 'pending', via: null, ...NO_COUNTS, message: unprovedMessage(r) } }
+      }
       return fail(result.message)
   }
 }

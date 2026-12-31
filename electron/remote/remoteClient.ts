@@ -397,10 +397,11 @@ export function dialledAddress(origin: string): string | null {
 
 /**
  * What a machine proved about itself at an address (verifyMachineProof). `mismatch` and `none`: something answered,
- * with a proof for another address or with none. `silent`: nothing answered at all. `tls-required`: it refused plain
+ * with a proof for another address or with none. `refused`: it gives no answer for now (too many attempts, no password,
+ * a fault), which says nothing about the pairing. `silent`: nothing answered at all. `tls-required`: it refused plain
  * HTTP (426) and took nothing.
  */
-export type MachineProof = 'verified' | 'mismatch' | 'none' | 'silent' | 'tls-required'
+export type MachineProof = 'verified' | 'mismatch' | 'none' | 'refused' | 'silent' | 'tls-required'
 
 /**
  * How much a sign-in asks of the machine's proof (plan 18, contract C):
@@ -422,18 +423,33 @@ export type ProofRule = 'required' | 'skip'
  * removed there, gets a decoy and reads as `mismatch`. Never throws.
  */
 export async function verifyMachineProof(deps: RemoteClientDeps, origin: string, creds: RemoteCredentials): Promise<MachineProof> {
+  return (await askProof(deps, origin, creds)).proof
+}
+
+/** Why a question about the proof got no answer for now; null when the answer was one. It passes, and says nothing about the pairing. */
+function passingRefusal(a: Answer): string | null {
+  if (a.status === 429 || (a.status === 403 && field(a.data, ['code']) === 'REMOTE_PASSWORD_REQUIRED')) return commonRefusal(a)
+  return a.status >= 500 ? `That computer answered with an error (${a.status}). Try again in a moment.` : null
+}
+
+/** verifyMachineProof, with the reason when it is `refused` (Dec 31 2026): too many attempts, no password, a fault. */
+async function askProof(
+  deps: RemoteClientDeps, origin: string, creds: RemoteCredentials,
+): Promise<{ proof: Exclude<MachineProof, 'refused'> } | { proof: 'refused'; message: string }> {
   try {
     const nonce = deps.randomHex(32)
     const address = dialledAddress(origin)
-    if (!HEX64.test(nonce) || !address) return 'silent' // nothing was asked
+    if (!HEX64.test(nonce) || !address) return { proof: 'silent' } // nothing was asked
     const tag = deviceProof(creds.deviceToken, `${WHO_TAG_PREFIX}${nonce}`)
     const a = await call(deps, 'POST', `${origin}/api/mobile/identify`, { body: { tag, nonce } })
-    if (isTlsRequired(a)) return 'tls-required'
+    if (isTlsRequired(a)) return { proof: 'tls-required' }
+    const message = passingRefusal(a)
+    if (message !== null) return { proof: 'refused', message }
     const proof = field(a.data, ['data', 'proof'])
-    if (a.status !== 200 || typeof proof !== 'string' || !HEX64.test(proof)) return 'none'
-    return sameHex(proof, deviceProof(creds.deviceToken, `${MAC_PROOF_PREFIX}${nonce}:${address}`)) ? 'verified' : 'mismatch'
+    if (a.status !== 200 || typeof proof !== 'string' || !HEX64.test(proof)) return { proof: 'none' }
+    return { proof: sameHex(proof, deviceProof(creds.deviceToken, `${MAC_PROOF_PREFIX}${nonce}:${address}`)) ? 'verified' : 'mismatch' }
   } catch {
-    return 'silent'
+    return { proof: 'silent' }
   }
 }
 
@@ -509,9 +525,15 @@ async function openSession(
  */
 async function provedSignIn(deps: RemoteClientDeps, target: RemoteTarget, creds: RemoteCredentials): Promise<ProvedSignInResult> {
   let wrong: { origin: string; via: Via } | null = null
+  let refused: string | null = null
   let tlsRequired = false
   for (const { via, origin } of addressPlan(target)) {
-    const proof = await verifyMachineProof(deps, origin, creds)
+    const asked = await askProof(deps, origin, creds)
+    const { proof } = asked
+    if (asked.proof === 'refused') {
+      refused ??= asked.message
+      continue
+    }
     if (proof === 'silent') continue
     if (proof === 'tls-required') {
       tlsRequired = true
@@ -533,6 +555,8 @@ async function provedSignIn(deps: RemoteClientDeps, target: RemoteTarget, creds:
     }
     return openSession(deps, target, origin, via, proven.body)
   }
+  // An address that refuses for now may be the machine: nothing can be said about the pairing until it answers.
+  if (refused !== null) return { state: 'error', message: refused }
   if (wrong) return { state: 'unverified', ...wrong }
   return tlsRequired ? { state: 'pair-again', message: PAIR_AGAIN } : { state: 'offline', message: unreachableMessage(target) }
 }

@@ -20,6 +20,9 @@ function counted(t: Translate, key: 'uc.shared' | 'uc.needsYou', count: number |
   return t(count === 1 ? `${key}.one` : key, { count });
 }
 
+/** It used this computer this lately: it is on, even when nothing answers at its own addresses. */
+export const REACHED_LATELY_MS = 5 * 60_000;
+
 /** Last time anything says it was used, newest first. */
 function lastSeen(row: DeviceRow): number | null {
   const times = [row.paired?.lastSeenAt, row.account?.lastUsedAt, openedComputer(row)?.lastSeenAt].filter((at): at is number => typeof at === 'number' && at > 0);
@@ -62,7 +65,13 @@ export function deviceLine(t: Translate, row: DeviceRow, options: {
     if (check?.pairAgain) return { online: false, action, text: t('uc.pairAgain') };
     // It is connected to this computer, though this one can't reach it.
     if (online) return { online, action, text: t('uc.online') };
-    return { online: false, action, text: state === 'checking' ? t('uc.checking') : join([t('uc.offline'), at === null ? null : seen]) };
+    if (state === 'checking') return { online: false, action, text: t('uc.checking') };
+    // Something answered at its address and doesn't accept this computer (removed there, or another box): the link has
+    // ended, which says nothing about the computer being off (Dec 31 2026: such a row read "Offline").
+    const usedHere = row.paired?.lastSeenAt ?? null;
+    const lately = usedHere !== null && Math.abs(now - usedHere) < REACHED_LATELY_MS;
+    const word = check?.unproved ? 'uc.linkEnded' : check?.refused ? 'uc.couldntConnect' : lately ? 'uc.cantReach' : 'uc.offline';
+    return { online: false, action, text: join([t(word), at === null ? null : seen]) };
   }
   if (row.remote) {
     if (connecting) return { online: false, text: t('uc.connecting'), action: 'connect' };
