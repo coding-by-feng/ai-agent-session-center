@@ -31,11 +31,13 @@ export function currentHostedOwner(config: HostedConfig): HostedIdentity | null 
     return null;
   }
 }
+export type AuthorityFailure = 'authority_denied' | 'authority_timeout' | 'authority_unavailable' | 'authority_invalid';
 /** Signed server-to-server authority check. No cookies/credentials from customer requests are forwarded. */
 export async function authorizeHosted(
   config: HostedConfig,
   identity: HostedIdentity | null,
   fresh = false,
+  onFailure?: (reason: AuthorityFailure) => void,
 ): Promise<boolean> {
   if (
     !identity ||
@@ -68,6 +70,7 @@ export async function authorizeHosted(
   const signature = createHmac('sha256', config.launchKey)
     .update(`${header}.${body}`)
     .digest('base64url');
+  let failure: AuthorityFailure = 'authority_unavailable';
   try {
     const response = await fetch(`${config.websiteOrigin}/api/runtime/authorize`, {
       method: 'POST',
@@ -76,14 +79,23 @@ export async function authorizeHosted(
       body: JSON.stringify({ assertion: `${header}.${body}.${signature}` }),
       signal: AbortSignal.timeout(5000),
     });
-    const result = await response.json();
-    if (response.ok && result.authorized === true && (!identity.desktopGrant || result.desktopGrant === identity.desktopGrant)) {
-      positive.set(key, checkedAt + 20_000);
-      return true;
+    // Never mistake an explicit denial with a non-JSON body for a network failure.
+    if (!response.ok) {
+      failure = response.status === 408 || response.status >= 500
+        ? 'authority_unavailable' : 'authority_denied';
+    } else {
+      failure = 'authority_invalid';
+      const result = await response.json();
+      if (result.authorized === true && (!identity.desktopGrant || result.desktopGrant === identity.desktopGrant)) {
+        positive.set(key, checkedAt + 20_000);
+        return true;
+      }
+      if (result.authorized === false) failure = 'authority_denied';
     }
-  } catch {
-    /* Network failure or malformed responses fail closed. */
+  } catch (error) {
+    if (error instanceof Error && error.name === 'TimeoutError') failure = 'authority_timeout';
   }
   positive.delete(key);
+  onFailure?.(failure);
   return false;
 }

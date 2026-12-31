@@ -33,7 +33,7 @@ import {
   TOKEN_TTL_SECONDS,
 } from './authManager.js';
 import { UUID, type HostedConfig } from './hostedConfig.js';
-import { authorizeHosted, type HostedIdentity } from './hostedAuthority.js';
+import { authorizeHosted, type AuthorityFailure, type HostedIdentity } from './hostedAuthority.js';
 
 export function hostedCookie(token: string, ttl = TOKEN_TTL_SECONDS): string {
   return `auth_token=${token}; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=${ttl}`;
@@ -135,11 +135,11 @@ export function createHostedAccess(config: HostedConfig, onOwnerChanged: () => v
       !Number.isSafeInteger(claims.exp) ||
       // Bound issuer clock skew; expiration remains strict.
       claims.iat > now + 5 ||
-      (!revocation && claims.exp <= now) ||
       claims.exp <= claims.iat ||
       claims.exp - claims.iat > 60
     )
       throw new Error('Invalid launch');
+    if (!revocation && claims.exp <= now) throw new Error('Expired launch');
     return claims;
   }
   function consume(ticket: unknown, pairing = false, check = false) {
@@ -292,7 +292,7 @@ export function createHostedAccess(config: HostedConfig, onOwnerChanged: () => v
     res
       .type('js')
       .send(
-        `window.parent.postMessage({type:'aasc:hosted-error',reason:'launch_refused'},${JSON.stringify(config.websiteOrigin)});`,
+        `window.parent.postMessage({type:'aasc:hosted-error',reason:'launch_refused',retryable:document.currentScript?.dataset.retryable==='true'},${JSON.stringify(config.websiteOrigin)});`,
       );
   });
   router.post(
@@ -300,21 +300,29 @@ export function createHostedAccess(config: HostedConfig, onOwnerChanged: () => v
     express.urlencoded({ extended: false, limit: '8kb' }),
     async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
-      const refused = () =>
-        res
-          .status(403)
-          .type('html')
-          .send(
-            '<!doctype html><title>Launch refused</title><p>Launch expired or refused. Open this order again on xclaude.dev.</p><script src="/hosted/launch-error.js"></script>',
-          );
+      const started = Date.now();
+      type Failure = AuthorityFailure | 'origin' | 'invalid_ticket' | 'expired' | 'replay' | 'owner_mismatch' | 'runtime';
+      const refused = (reason: Failure) => {
+        const retryable = reason === 'expired' || reason === 'authority_timeout' || reason === 'authority_unavailable';
+        // Log only bounded metadata. Never log exceptions, tickets, URLs or customer identifiers.
+        console.warn('[hosted-launch]', JSON.stringify({
+          order: config.orderId.slice(0, 8), reason, retryable, elapsedMs: Date.now() - started,
+        }));
+        res.status(403).type('html').send(
+          `<!doctype html><title>Launch refused</title><p>Launch expired or refused. Open this order again on xclaude.dev.</p><script data-retryable="${retryable}" src="/hosted/launch-error.js"></script>`,
+        );
+      };
       if (req.headers.origin !== config.websiteOrigin) {
-        refused();
+        refused('origin');
         return;
       }
+      let validated = false;
       try {
         const claims = inspect(req.body?.ticket);
-        if (!(await authorizeHosted(config, claims as HostedIdentity, true))) {
-          refused();
+        validated = true;
+        let failure: AuthorityFailure = 'authority_denied';
+        if (!(await authorizeHosted(config, claims as HostedIdentity, true, reason => { failure = reason; }))) {
+          refused(failure);
           return;
         }
         const identity = consume(req.body?.ticket);
@@ -324,8 +332,13 @@ export function createHostedAccess(config: HostedConfig, onOwnerChanged: () => v
         );
         const entry = claims.edition ? `/ui/${claims.edition}/` : '/';
         res.redirect(303, entry + (req.body?.pair === '1' ? '?hostedPair=1' : ''));
-      } catch {
-        refused();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        if (message === 'Expired launch') refused('expired');
+        else if (!validated) refused('invalid_ticket');
+        else if (message === 'Order principal mismatch') refused('owner_mismatch');
+        else if ((error as NodeJS.ErrnoException)?.code === 'EEXIST') refused('replay');
+        else refused('runtime');
       }
     },
   );

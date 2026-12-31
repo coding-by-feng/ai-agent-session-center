@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHmac, randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { runInNewContext } from 'node:vm';
 import { join } from 'node:path';
 import { createServer, request, type Server } from 'node:http';
 import express from 'express';
@@ -886,4 +887,51 @@ it('separates XClaude device grants and refuses revoked device and legacy author
  allowed=false;
  expect((await call('/api/mobile/challenge',json({deviceId:device.deviceId}))).status).toBe(403);
  expect((await call('/api/private',{bearer:token})).status).toBe(401);
+});
+
+it('reports only safe launch categories and never retries denials, replay or invalid tickets', async () => {
+  const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const script = await call('/hosted/launch-error.js');
+    expect(script.status).toBe(200);
+    const check = async (token: string, reason: string, retryable: boolean) => {
+      const response = await call('/hosted/launch', { ticket: token });
+      expect(response.status).toBe(403);
+      expect(response.headers['set-cookie']).toBeUndefined();
+      expect(response.body).toContain(`data-retryable="${retryable}"`);
+      const postMessage = vi.fn();
+      const flag = response.body.match(/data-retryable="(true|false)"/)?.[1];
+      runInNewContext(script.body, {
+        document: { currentScript: { dataset: { retryable: flag } } },
+        window: { parent: { postMessage } },
+      });
+      expect(postMessage).toHaveBeenCalledWith(
+        { type: 'aasc:hosted-error', reason: 'launch_refused', retryable },
+        env.AASC_HOSTED_WEBSITE_ORIGIN,
+      );
+      const [label, metadata] = log.mock.calls.at(-1)!;
+      expect(label).toBe('[hosted-launch]');
+      expect(JSON.parse(metadata)).toEqual({
+        order: orderId.slice(0, 8), reason, retryable, elapsedMs: expect.any(Number),
+      });
+      expect(JSON.stringify(log.mock.calls)).not.toContain(token);
+    };
+    const now = Math.floor(Date.now() / 1000);
+    await check(ticket({ iat: now - 62, exp: now - 2 }), 'expired', true);
+    await check(ticket({ orderId: randomUUID() }), 'invalid_ticket', false);
+    const used = ticket();
+    expect((await call('/hosted/launch', { ticket: used })).status).toBe(303);
+    await check(used, 'replay', false);
+    await check(ticket({ sub: 'other' }), 'owner_mismatch', false);
+    vi.stubGlobal('fetch', async () => new Response('denied', { status: 403 }));
+    await check(ticket(), 'authority_denied', false);
+    vi.stubGlobal('fetch', async () => new Response('', { status: 503 }));
+    await check(ticket(), 'authority_unavailable', true);
+    vi.stubGlobal('fetch', async () => { throw new DOMException('timeout', 'TimeoutError'); });
+    await check(ticket(), 'authority_timeout', true);
+    vi.stubGlobal('fetch', async () => new Response('not-json'));
+    await check(ticket(), 'authority_invalid', false);
+  } finally {
+    log.mockRestore();
+  }
 });
