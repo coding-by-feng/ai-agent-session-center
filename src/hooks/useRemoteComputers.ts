@@ -130,10 +130,10 @@ export function useRemoteComputers(api: RemoteComputersAPI, options: RemoteCompu
       // Joined with the session strip's check of the same computer (Nov 29 2026): one sign-in, one answer.
       const res = await checkShared(api, id);
       if (!res.ok) refused = res.error;
-      next = res.ok ? res.data : { state: 'offline', via: null, sharedSessions: null, message: res.error };
+      next = res.ok ? res.data : { state: 'offline', via: null, sharedSessions: null, message: res.error, refused: true };
     } catch (err) {
       refused = errorText(err);
-      next = { state: 'offline', via: null, sharedSessions: null, message: refused };
+      next = { state: 'offline', via: null, sharedSessions: null, message: refused, refused: true };
     } finally {
       inFlight.current.delete(flight);
     }

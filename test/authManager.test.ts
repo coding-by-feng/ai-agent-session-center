@@ -272,7 +272,7 @@ describe('authManager', () => {
       setDeviceSeenListener(seen);
       for (const token of [createComputerToken('mini'), createToken('phone'), createToken()]) expect(await through(token)).toHaveBeenCalledOnce();
       expect(await through('no-such-token')).not.toHaveBeenCalled();
-      expect(seen.mock.calls).toEqual([['mini'], ['phone']]);
+      expect(seen.mock.calls).toEqual([['mini', expect.any(Number)], ['phone', expect.any(Number)]]);
     });
 
     it('lets the request through when noting it fails', async () => {

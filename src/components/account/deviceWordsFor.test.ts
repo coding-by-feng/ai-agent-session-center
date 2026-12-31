@@ -36,6 +36,15 @@ describe('deviceLine', () => {
     expect(seen(NOW - REACHED_LATELY_MS).text).toMatch(/^Offline · /);
   });
 
+  it('a refusal that passes is neither off nor an ended link, and offers no new link', () => {
+    expect(line(row({ paired: paired({ lastSeenAt: NOW - 20 * MINUTE }) }), offline({ refused: true })))
+      .toEqual({ online: false, action: 'open', text: 'Couldn’t connect just now · Last seen 20 min ago' });
+  });
+
+  it('a "last seen" far ahead of the clock doesn’t count as recent', () => {
+    expect(line(row({ paired: paired({ lastSeenAt: NOW + 60 * MINUTE }) }), offline()).text).toMatch(/^Offline/);
+  });
+
   it('nothing answered and only this computer’s own last check is recent: offline', () => {
     const r = row({ remote: { key: 'd1', name: 'kason-mac', machineId: 'd1', record: { ...record, lastSeenAt: NOW - MINUTE }, connectable: true } });
     expect(line(r, offline()).text).toBe('Offline · Last seen 1 min ago');

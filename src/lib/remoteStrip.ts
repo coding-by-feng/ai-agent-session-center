@@ -41,7 +41,7 @@ export interface RemoteFrame {
   id: string;
   name: string;
   online: boolean;
-  /** It answered but doesn't accept this computer: not the same as off (`offlineWord`). */
+  /** It doesn't accept this computer, or refuses for now: not the same as off (`offlineWord`). */
   unproved?: true;
   /** Why it is not online, as the check said. */
   message: string | null;
@@ -81,7 +81,7 @@ export function buildRemoteFrames(
       id: c.id,
       name: c.name,
       online,
-      ...(check.unproved ? { unproved: true as const } : {}),
+      ...(check.unproved || check.refused ? { unproved: true as const } : {}),
       message: online ? null : check.message,
       sessions,
       sharedSessions: online ? check.sharedSessions : null,

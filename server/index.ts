@@ -880,7 +880,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
       machineAccountWiring.onRemovedByOwner(device, how);
     },
   });
-  setDeviceSeenListener((id) => deviceAuth.noteSeen(id));
+  setDeviceSeenListener((id, at) => deviceAuth.noteSeen(id, at));
   if (acp) app.use('/api/workspace/acp', authMiddleware, acp.router);
   hostedAccessRevoked = () => {
     acp?.close();

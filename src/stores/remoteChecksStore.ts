@@ -44,8 +44,9 @@ export const useRemoteChecksStore = create<RemoteChecksState>((set) => ({
   }),
 }));
 
+/** A check that was refused or failed: never the same as nothing answering. */
 function offline(message: string): RemoteComputerCheck {
-  return { state: 'offline', via: null, sharedSessions: null, needsYou: null, sessions: null, message };
+  return { state: 'offline', via: null, sharedSessions: null, needsYou: null, sessions: null, message, refused: true };
 }
 
 /** Checks out, per API object (each test's fake is its own) and computer id. */

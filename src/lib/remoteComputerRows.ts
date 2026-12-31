@@ -85,10 +85,11 @@ export const PAIR_AGAIN_LINE = 'Pair again to connect securely';
 
 /**
  * The word for a check that found no usable session. "Offline" only when nothing answered: a computer that answers but
- * doesn't accept this one (`unproved`: it was removed there, or another box sits at its address) may well be on.
+ * doesn't accept this one (`unproved`: it was removed there, or another box sits at its address), or refuses for now
+ * (`refused`), may well be on.
  */
-export function offlineWord(check: Pick<RemoteComputerCheck, 'unproved'> | undefined): 'Offline' | 'Not connected' {
-  return check?.unproved ? 'Not connected' : 'Offline';
+export function offlineWord(check: Pick<RemoteComputerCheck, 'unproved' | 'refused'> | undefined): 'Offline' | 'Not connected' {
+  return check?.unproved || check?.refused ? 'Not connected' : 'Offline';
 }
 
 /** The second line of a computer paired by link. It always names the state, so the dot's colour is never the only sign. */

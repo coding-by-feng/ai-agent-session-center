@@ -489,6 +489,20 @@ describe('last seen (Dec 31 2026)', () => {
     expect(writes).toHaveBeenCalledTimes(1);
   });
 
+  it('takes the time it was told, never goes back, and replaces a time that lies ahead', () => {
+    const phone = approvedPhone();
+    signIn(phone.device.id, phone.deviceToken);
+    const start = clock;
+    clock += 10 * 60 * 60_000;
+    auth.noteSeen(phone.device.id, start + LAST_SEEN_STEP_MS);
+    expect(auth.list()[0].lastSeenAt).toBe(start + LAST_SEEN_STEP_MS);
+    auth.noteSeen(phone.device.id, start);
+    expect(auth.list()[0].lastSeenAt).toBe(start + LAST_SEEN_STEP_MS);
+    store.update(phone.device.id, { lastSeenAt: clock + 3_600_000 });
+    auth.noteSeen(phone.device.id);
+    expect(auth.list()[0].lastSeenAt).toBe(clock);
+  });
+
   it('never marks a device that was not signed in, is waiting for Allow, was removed or is unknown', () => {
     const waiting = pairPhone('Waiting');
     const fresh = approvedPhone('Never signed in');

@@ -72,6 +72,7 @@ export const userCenterEn = {
   'uc.offline': 'Offline',
   'uc.cantReach': 'Can’t be reached from here',
   'uc.linkEnded': 'Not connected any more',
+  'uc.couldntConnect': 'Couldn’t connect just now',
   'uc.waitingThere': 'Waiting for Allow on that computer · code {code}',
   'uc.removedThere': 'Removed on that computer',
   'uc.pairAgain': 'Connect again for a secure connection',

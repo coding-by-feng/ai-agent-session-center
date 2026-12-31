@@ -69,7 +69,8 @@ export function deviceLine(t: Translate, row: DeviceRow, options: {
     // Something answered at its address and doesn't accept this computer (removed there, or another box): the link has
     // ended, which says nothing about the computer being off (Dec 31 2026: such a row read "Offline").
     const usedHere = row.paired?.lastSeenAt ?? null;
-    const word = check?.unproved ? 'uc.linkEnded' : usedHere !== null && now - usedHere < REACHED_LATELY_MS ? 'uc.cantReach' : 'uc.offline';
+    const lately = usedHere !== null && Math.abs(now - usedHere) < REACHED_LATELY_MS;
+    const word = check?.unproved ? 'uc.linkEnded' : check?.refused ? 'uc.couldntConnect' : lately ? 'uc.cantReach' : 'uc.offline';
     return { online: false, action, text: join([t(word), at === null ? null : seen]) };
   }
   if (row.remote) {

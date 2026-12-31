@@ -71,8 +71,27 @@ describe('wsManager online checks', () => {
       computer.emit('close');
       computer.emit('close');
       local.emit('close');
-      expect(seen.mock.calls).toEqual([['computer-2']]);
+      expect(seen.mock.calls).toEqual([['computer-2', expect.any(Number)]]);
     } finally {
+      setDeviceSeenListener(null);
+    }
+  });
+
+  it('says when it last heard from it, not when it cleaned up: this computer may have slept in between', async () => {
+    const { setDeviceSeenListener } = await import('../server/authManager.js');
+    const seen = vi.fn();
+    setDeviceSeenListener(seen);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    try {
+      const computer = new FakeSocket();
+      ws.handleConnection(computer as never, { clientId: 'c3', label: 'Air', address: '100.64.0.2', isLocal: false, deviceId: null, pairedId: 'computer-3' });
+      clock.mockReturnValue(1_030_000);
+      computer.emit('pong');
+      clock.mockReturnValue(33_000_000);
+      computer.emit('close');
+      expect(seen.mock.calls).toEqual([['computer-3', 1_030_000]]);
+    } finally {
+      clock.mockRestore();
       setDeviceSeenListener(null);
     }
   });

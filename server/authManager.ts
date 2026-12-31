@@ -336,18 +336,18 @@ export function getTokenComputerId(token: string | null): string | null {
   return tokens.get(token)?.computerId ?? null;
 }
 
-let deviceSeen: ((deviceId: string) => void) | null = null;
+let deviceSeen: ((deviceId: string, at: number) => void) | null = null;
 
 /** Who to tell when a paired phone or computer uses its session (deviceAuth.noteSeen). */
-export function setDeviceSeenListener(listener: ((deviceId: string) => void) | null): void {
+export function setDeviceSeenListener(listener: ((deviceId: string, at: number) => void) | null): void {
   deviceSeen = listener;
 }
 
-/** A paired device used this computer. Never fails the request it came with. */
-export function noteDeviceSeen(deviceId: string | null): void {
+/** A paired device used this computer, at `at`. Never fails the request it came with. */
+export function noteDeviceSeen(deviceId: string | null, at = Date.now()): void {
   if (!deviceId || !deviceSeen) return;
   try {
-    deviceSeen(deviceId);
+    deviceSeen(deviceId, at);
   } catch (err) {
     log.warn('auth', `Could not note when a device was last seen: ${err instanceof Error ? err.message : String(err)}`);
   }

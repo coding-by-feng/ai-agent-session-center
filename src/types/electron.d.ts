@@ -200,6 +200,11 @@ export interface RemoteComputerCheck {
    * Never for a record waiting for Allow, one paired by link, plain offline (nothing answered) or online / revoked.
    */
   unproved?: true
+  /**
+   * Set by the window's own code when the check itself was refused or failed (`ok: false`): too many attempts, no
+   * password there, a fault. With `state: 'offline'`, and it never means that nothing answered.
+   */
+  refused?: true
 }
 
 /** What the session strip draws of another computer's shared session: never a path, a prompt or a command. */

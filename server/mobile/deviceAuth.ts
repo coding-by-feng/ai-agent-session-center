@@ -552,11 +552,13 @@ export function createDeviceAuth(opts: DeviceAuthOptions) {
     /**
      * A signed-in device used this computer (Dec 31 2026). Sign-ins alone left "last seen" up to an hour behind, because
      * one session serves many requests. Only a device that has signed in: its first sign-in is what stamps the rest.
+     * A saved time that lies ahead (this computer's clock was wrong) is replaced.
      */
-    noteSeen(id: string): void {
+    noteSeen(id: string, at = now()): void {
       const rec = store.get(id);
-      if (!rec || rec.status !== 'active' || rec.lastSeenAt === null || now() - rec.lastSeenAt < LAST_SEEN_STEP_MS) return;
-      store.update(id, { lastSeenAt: now() });
+      if (!rec || rec.status !== 'active' || rec.lastSeenAt === null) return;
+      if (rec.lastSeenAt <= now() && at - rec.lastSeenAt < LAST_SEEN_STEP_MS) return;
+      store.update(id, { lastSeenAt: at });
     },
 
     approve(id: string): MobileDeviceView | null {

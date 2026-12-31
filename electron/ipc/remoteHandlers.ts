@@ -182,7 +182,14 @@ function recordSignIn(id: string, result: ProvedSignInResult, now: number): void
 const SEEN_STEP_MS = 60_000
 
 function noteSeen(r: RemoteComputer, now: number): void {
-  if (r.status === 'active' && now - (r.lastSeenAt ?? 0) >= SEEN_STEP_MS) remoteStore().update(r.id, { lastSeenAt: now })
+  // A saved time that lies ahead (the clock was wrong) is replaced.
+  if (r.status !== 'active' || Math.abs(now - (r.lastSeenAt ?? 0)) < SEEN_STEP_MS) return
+  // A time that can't be saved (a full disk) must not turn a computer that answered into an error.
+  try {
+    remoteStore().update(r.id, { lastSeenAt: now })
+  } catch (err) {
+    logMainError(`remote:last seen not saved: ${err instanceof Error ? err.message : String(err)}`)
+  }
 }
 
 function pendingMessage(r: RemoteComputer): string {
@@ -286,6 +293,8 @@ async function checkOpenWindow(
     if (state === 'no-answer') continue
     if (state === 'no-password' || (state === 'signed-out' && !handlerOptions.keepSignedIn)) return null
     const via = plan.find((address) => address.origin === origin)?.via ?? null
+    // Only a session that computer still takes counts as seen: a Client stays "online" on a signed-out one.
+    if (state === 'signed-in') noteSeen(r, Date.now())
     const counts = state === 'signed-in' && token ? await sharedSnapshot(depsFor(r), origin, token, { teamMember: r.origin === 'team' }) : null
     return { ok: true, data: { state: 'online', via, ...countsOf(counts), message: null } }
   }
@@ -337,10 +346,7 @@ async function check(id: unknown): Promise<RemoteResult<RemoteComputerCheck>> {
   const answered = openAt
     ? await checkOpenWindow(r, openAt, creds)
     : held ? await checkOpenWindow(r, held.origin, creds, held.token) : null
-  if (answered) {
-    if (answered.ok && answered.data.state === 'online') noteSeen(r, Date.now())
-    return answered
-  }
+  if (answered) return answered
   const result = await signIn(clientDeps, targetOf(r), creds, proofRule(r))
   recordSignIn(id, result, Date.now())
   switch (result.state) {
@@ -369,6 +375,10 @@ async function check(id: unknown): Promise<RemoteResult<RemoteComputerCheck>> {
     case 'offline':
       return { ok: true, data: { state: 'offline', via: null, ...NO_COUNTS, message: result.message } }
     case 'error':
+      // A record still waiting for Allow goes on waiting through a refusal that passes.
+      if (r.status === 'pending' && proofRule(r) === 'required') {
+        return { ok: true, data: { state: 'pending', via: null, ...NO_COUNTS, message: unprovedMessage(r) } }
+      }
       return fail(result.message)
   }
 }

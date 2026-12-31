@@ -53,6 +53,8 @@ interface WsClient extends WebSocket {
   _beatDelivered: number;
   /** Heartbeats in a row this socket was silent but spared because its queue was still moving. */
   _graceBeats: number;
+  /** When it last said anything: a socket cleaned up after this computer slept was not in use until then. */
+  _heardAt: number;
   /** This device takes a session update as a patch (`caps=patch`); every other device gets it whole. */
   _patch: boolean;
   /** How many sessions this device was last told it can't see (remote devices only). */
@@ -257,6 +259,7 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
   client._isAlive = true;
   client._beatDelivered = 0;
   client._graceBeats = 0;
+  client._heardAt = Date.now();
   client._patch = identity?.caps?.includes('patch') === true;
   client._binaryTerminal = identity?.caps?.includes('bin') === true;
   client._resyncAt = new Map();
@@ -310,6 +313,7 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
   // Handle pong responses
   client.on('pong', () => {
     client._isAlive = true;
+    client._heardAt = Date.now();
   });
 
   // Send full snapshot on connect (includes teams + event sequence for replay)
@@ -341,6 +345,7 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
   client.on('message', (raw: WebSocket.RawData) => {
     // Rate limit: max MAX_MSG_PER_SECOND messages per second per client
     const now = Date.now();
+    client._heardAt = now;
     if (now - client._msgWindowStart > 1000) {
       client._msgWindowStart = now;
       client._msgCount = 0;
@@ -527,7 +532,7 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
  */
 function detachClient(client: WsClient): void {
   if (!clients.delete(client)) return; // already detached (close after error)
-  noteDeviceSeen(client._pairedId); // it was here until now
+  noteDeviceSeen(client._pairedId, client._heardAt);
   if (client._patch) {
     const side = wireSide(client._isLocal);
     side.patchClients = Math.max(0, side.patchClients - 1);

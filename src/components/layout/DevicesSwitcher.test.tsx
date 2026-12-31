@@ -211,7 +211,7 @@ describe('DevicesSwitcher — an account computer’s row', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toBe('Too many tries from this computer. Wait a minute.');
     // The reason is said once: the status words stay plain.
-    expect(within(region('My computers')).getByText('Offline')).toBeTruthy();
+    expect(within(region('My computers')).getByText('Not connected')).toBeTruthy();
     world.api.check.mockImplementation(() => ok(online()));
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(await screen.findByText('Online · Tailscale · 4 shared')).toBeTruthy();
