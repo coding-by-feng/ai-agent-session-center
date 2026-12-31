@@ -75,7 +75,7 @@ const WAITING = 'Waiting for Allow on Mac mini. Check the code there is 482913.'
 const DASHBOARD = 'http://localhost:3333/';
 const DASHBOARD_SESSION = 'f'.repeat(64);
 const NOT_THIS_APP = 'Only this app’s own window can manage remote computers.';
-const SOMETHING_ELSE = 'Something else answered at Mac mini’s address.';
+const SOMETHING_ELSE = 'What answered at Mac mini’s address doesn’t recognise this computer.';
 const LINK_ID = '00000000-0000-4000-8000-00000000000a';
 const LINK_DEVICE = { deviceId: '1b4e28ba-2fa1-41d2-883f-0016d3cca427', deviceToken: 'a-token-of-a-computer-paired-by-link-0123', status: 'active' as const, confirmCode: null };
 

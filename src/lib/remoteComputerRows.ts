@@ -83,6 +83,14 @@ export function matchesName(name: string, text: string): boolean {
  */
 export const PAIR_AGAIN_LINE = 'Pair again to connect securely';
 
+/**
+ * The word for a check that found no usable session. "Offline" only when nothing answered: a computer that answers but
+ * doesn't accept this one (`unproved`: it was removed there, or another box sits at its address) may well be on.
+ */
+export function offlineWord(check: Pick<RemoteComputerCheck, 'unproved'> | undefined): 'Offline' | 'Not connected' {
+  return check?.unproved ? 'Not connected' : 'Offline';
+}
+
 /** The second line of a computer paired by link. It always names the state, so the dot's colour is never the only sign. */
 export function rowDetail(c: RemoteComputer, check: RemoteComputerCheck | undefined): string {
   const state = rowState(c, check);
@@ -91,7 +99,7 @@ export function rowDetail(c: RemoteComputer, check: RemoteComputerCheck | undefi
   if (state === 'pending') {
     return c.confirmCode ? `Waiting for Allow · code ${formatConfirmCode(c.confirmCode)}` : 'Waiting for Allow';
   }
-  if (state === 'offline') return check?.message ? `Offline: ${check.message}` : 'Offline';
+  if (state === 'offline') return check?.message ? `${offlineWord(check)}: ${check.message}` : offlineWord(check);
   if (state === 'revoked') return 'Removed on that computer';
   return 'Checking…';
 }
@@ -112,7 +120,7 @@ export function accountRowDetail(c: RemoteComputer, check: RemoteComputerCheck |
   if (state === 'checking') return 'Checking…';
   if (state === 'revoked') return 'Removed on that computer';
   if (check?.pairAgain) return PAIR_AGAIN_LINE;
-  return check?.message && !checkFailed ? `Offline: ${check.message}` : 'Offline';
+  return check?.message && !checkFailed ? `${offlineWord(check)}: ${check.message}` : offlineWord(check);
 }
 
 /**

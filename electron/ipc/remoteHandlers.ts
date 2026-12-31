@@ -178,6 +178,13 @@ function recordSignIn(id: string, result: ProvedSignInResult, now: number): void
   else if (result.state === 'revoked') s.update(id, { status: 'revoked', confirmCode: null })
 }
 
+/** An open session is checked without a sign-in, so its record's "last seen" is moved here, at most once a minute. */
+const SEEN_STEP_MS = 60_000
+
+function noteSeen(r: RemoteComputer, now: number): void {
+  if (r.status === 'active' && now - (r.lastSeenAt ?? 0) >= SEEN_STEP_MS) remoteStore().update(r.id, { lastSeenAt: now })
+}
+
 function pendingMessage(r: RemoteComputer): string {
   const code = r.confirmCode ? ` Check the code there is ${r.confirmCode}.` : ''
   return `Waiting for Allow on ${r.name}.${code}`
@@ -192,9 +199,12 @@ function revokedMessage(r: RemoteComputer): string {
   return `${r.name} removed this computer. Remove it here and pair again.`
 }
 
-/** Something answered, but nothing proved it is that computer at the address dialled (plan 18). */
+/**
+ * Something answered, but nothing proved it is that computer at the address dialled (plan 18): its owner removed this
+ * computer there, or another box has the address. The sentence is true of both.
+ */
 function impostorMessage(r: RemoteComputer): string {
-  return `Something else answered at ${r.name}’s address.`
+  return `What answered at ${r.name}’s address doesn’t recognise this computer.`
 }
 
 /**
@@ -327,7 +337,10 @@ async function check(id: unknown): Promise<RemoteResult<RemoteComputerCheck>> {
   const answered = openAt
     ? await checkOpenWindow(r, openAt, creds)
     : held ? await checkOpenWindow(r, held.origin, creds, held.token) : null
-  if (answered) return answered
+  if (answered) {
+    if (answered.ok && answered.data.state === 'online') noteSeen(r, Date.now())
+    return answered
+  }
   const result = await signIn(clientDeps, targetOf(r), creds, proofRule(r))
   recordSignIn(id, result, Date.now())
   switch (result.state) {

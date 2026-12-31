@@ -196,7 +196,7 @@ export interface RemoteComputerCheck {
   pairAgain?: true
   /**
    * The machine did not prove itself: Connect enrolls again. Set only for an active record made through the account
-   * when something answered at an address and no proof verified ("Something else answered at <name>’s address.").
+   * when something answered at an address and no proof verified ("What answered at <name>’s address doesn’t recognise this computer.").
    * Never for a record waiting for Allow, one paired by link, plain offline (nothing answered) or online / revoked.
    */
   unproved?: true
@@ -298,8 +298,8 @@ export interface RemoteComputersAPI {
    * computer paired by link, with two differences for such a record, which asks the machine to prove itself before
    * every sign-in:
    *   · while it waits for Allow, `check` answers `pending` with `via: null`;
-   *   · once the machine's owner removes this computer there, `check` answers `offline` with "Something else answered
-   *     at <name>’s address." (it cannot tell that from a box in the machine's place, and sends no sign-in to find out).
+   *   · once the machine's owner removes this computer there, `check` answers `offline` and `unproved` with "What answered
+   *     at <name>’s address doesn’t recognise this computer." (it cannot tell that from a box in the machine's place, and sends no sign-in to find out).
    * With a pending or active record already here for that machine nothing is enrolled: the record is checked, and
    * answered as it stands (or, when nothing answers at any address or the machine refuses, the reason comes back as
    * the error and the record is left alone). One case enrolls again, into the same row: an active record for which

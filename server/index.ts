@@ -130,7 +130,7 @@ import { writeOwnerToken, removeOwnerToken, ownerTokenWanted, discardOwnerToken 
 import { clientRoleOf } from './clientRole.js';
 import { capsOf } from './wsCaps.js';
 import {
-  isPasswordEnabled, verifyPassword, createToken, validateToken, revokeExposedToken,
+  isPasswordEnabled, verifyPassword, createToken, validateToken, revokeExposedToken, setDeviceSeenListener,
   removeToken, parseCookieToken, extractToken, authMiddleware,
   startTokenCleanup, stopTokenCleanup, checkLoginRateLimit,
   recordLoginAttempt, clearLoginAttempts, loginLockedMessage, LOGIN_MAX_ATTEMPTS, refreshToken, getTokenTTL,
@@ -880,6 +880,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
       machineAccountWiring.onRemovedByOwner(device, how);
     },
   });
+  setDeviceSeenListener((id) => deviceAuth.noteSeen(id));
   if (acp) app.use('/api/workspace/acp', authMiddleware, acp.router);
   hostedAccessRevoked = () => {
     acp?.close();

@@ -28,7 +28,7 @@ import { isAgentProcessName } from './mobile/phoneProfile.js';
 import { bindRemoteClientId } from './clientBinding.js';
 import { stripTerminalReplies } from './terminalReplies.js';
 import { noteTypedInput } from './inputBoxCapture.js';
-import { isLineageAlive } from './authManager.js';
+import { isLineageAlive, noteDeviceSeen } from './authManager.js';
 import * as presence from './presenceManager.js';
 import { isLoopbackAddress } from './presenceManager.js';
 import { canSeeSession, countHiddenSessions, filterVisibleSessions, withRemoteFamily } from './sessionVisibility.js';
@@ -527,6 +527,7 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
  */
 function detachClient(client: WsClient): void {
   if (!clients.delete(client)) return; // already detached (close after error)
+  noteDeviceSeen(client._pairedId); // it was here until now
   if (client._patch) {
     const side = wireSide(client._isLocal);
     side.patchClients = Math.max(0, side.patchClients - 1);

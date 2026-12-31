@@ -67,6 +67,8 @@ export const userCenterZhCN = {
   'uc.signInThereAgain': '请在那台电脑上重新登录后再连接',
   'uc.checking': '正在检查…',
   'uc.offline': '离线',
+  'uc.cantReach': '无法从这台电脑访问',
+  'uc.linkEnded': '连接已失效',
   'uc.waitingThere': '等待在那台电脑上点“允许” · 代码 {code}',
   'uc.removedThere': '已在那台电脑上移除',
   'uc.pairAgain': '请重新连接，以使用加密连接',

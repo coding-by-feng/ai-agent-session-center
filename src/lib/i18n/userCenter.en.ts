@@ -70,6 +70,8 @@ export const userCenterEn = {
   'uc.signInThereAgain': 'Sign in again on that computer to connect',
   'uc.checking': 'Checking…',
   'uc.offline': 'Offline',
+  'uc.cantReach': 'Can’t be reached from here',
+  'uc.linkEnded': 'Not connected any more',
   'uc.waitingThere': 'Waiting for Allow on that computer · code {code}',
   'uc.removedThere': 'Removed on that computer',
   'uc.pairAgain': 'Connect again for a secure connection',

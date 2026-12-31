@@ -118,12 +118,12 @@ describe('accountRowDetail', () => {
     ['waiting, before any check', record({ status: 'pending', confirmCode: '482913' }), undefined, 'Waiting for Allow on Mac mini · code\u00a0482\u00a0913'],
     ['waiting with no code', record({ status: 'pending' }), undefined, 'Waiting for Allow on Mac mini'],
     ['offline', record({}), check({ state: 'offline', via: null, sharedSessions: null }), 'Offline'],
-    ['offline with a reason', record({}), check({ state: 'offline', via: null, sharedSessions: null, message: 'Something else answered at Mac mini’s address.' }), 'Offline: Something else answered at Mac mini’s address.'],
+    ['offline with a reason', record({}), check({ state: 'offline', via: null, sharedSessions: null, message: 'What answered at Mac mini’s address doesn’t recognise this computer.' }), 'Offline: What answered at Mac mini’s address doesn’t recognise this computer.'],
     // Removed there: the link rows' own words, so Connect in Open's place has a reason beside it.
     ['revoked by the check', record({}), check({ state: 'revoked', via: 'lan', sharedSessions: null }), 'Removed on that computer'],
     ['revoked with a reason', record({}), check({ state: 'revoked', via: 'lan', sharedSessions: null, message: 'Mac mini removed this computer.' }), 'Removed on that computer'],
     ['a stored revoked record', record({ status: 'revoked' }), undefined, 'Removed on that computer'],
-    ['an answer that proved nothing', record({}), check({ state: 'offline', via: null, sharedSessions: null, message: 'Something else answered at Mac mini’s address.', unproved: true }), 'Offline: Something else answered at Mac mini’s address.'],
+    ['an answer that proved nothing', record({}), check({ state: 'offline', via: null, sharedSessions: null, message: 'What answered at Mac mini’s address doesn’t recognise this computer.', unproved: true }), 'Not connected: What answered at Mac mini’s address doesn’t recognise this computer.'],
     ['not checked yet', record({}), undefined, 'Checking…'],
     ['reachable only without encryption', record({}), check({ state: 'offline', via: null, sharedSessions: null, message: 'Pair again to connect securely.', pairAgain: true }), 'Pair again to connect securely'],
   ])('%s', (_label, c, latest, words) => {
@@ -137,7 +137,7 @@ describe('accountRowDetail', () => {
 });
 
 describe('needsConnect', () => {
-  const unproved = check({ state: 'offline', via: null, sharedSessions: null, message: 'Something else answered at Mac mini’s address.', unproved: true });
+  const unproved = check({ state: 'offline', via: null, sharedSessions: null, message: 'What answered at Mac mini’s address doesn’t recognise this computer.', unproved: true });
 
   it.each([
     ['removed on that computer (stored)', record({ status: 'revoked' }), undefined, true],

@@ -6,6 +6,7 @@
  * process), and the strip's Computer filter. The devices switcher reads the same checks, so their counts agree.
  */
 import { matchesRemoteSearch } from '@/lib/remoteSessions';
+import { offlineWord } from '@/lib/remoteComputerRows';
 import type { ComputerSessionRow } from '@/lib/computersApi';
 import type { RemoteComputer, RemoteComputerCheck, RemoteSessionSummary } from '@/types/electron';
 
@@ -40,6 +41,8 @@ export interface RemoteFrame {
   id: string;
   name: string;
   online: boolean;
+  /** It answered but doesn't accept this computer: not the same as off (`offlineWord`). */
+  unproved?: true;
   /** Why it is not online, as the check said. */
   message: string | null;
   /** The listed sessions, after the strip's search. */
@@ -78,6 +81,7 @@ export function buildRemoteFrames(
       id: c.id,
       name: c.name,
       online,
+      ...(check.unproved ? { unproved: true as const } : {}),
       message: online ? null : check.message,
       sessions,
       sharedSessions: online ? check.sharedSessions : null,
@@ -87,9 +91,9 @@ export function buildRemoteFrames(
   return frames;
 }
 
-/** The frame header's words: "3 · 1 needs you", "Nothing shared", "Offline". */
-export function frameSummary(frame: Pick<RemoteFrame, 'online' | 'sharedSessions' | 'needsYou'>): string {
-  if (!frame.online) return 'Offline';
+/** The frame header's words: "3 · 1 needs you", "Nothing shared", "Offline", "Not connected". */
+export function frameSummary(frame: Pick<RemoteFrame, 'online' | 'unproved' | 'sharedSessions' | 'needsYou'>): string {
+  if (!frame.online) return offlineWord(frame);
   const count = frame.sharedSessions ?? 0;
   if (count === 0) return 'Nothing shared';
   return frame.needsYou ? `${count} · ${frame.needsYou} needs you` : String(count);

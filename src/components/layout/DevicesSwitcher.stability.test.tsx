@@ -197,7 +197,7 @@ describe('DevicesSwitcher — an answer that started before a Connect or a Dismi
     expect(await screen.findByText('Online · Tailscale · 4 shared')).toBeTruthy();
     await act(async () => landOld({ ok: true, data: unproved('Mac mini') }));
     expect(screen.getByText('Online · Tailscale · 4 shared')).toBeTruthy();
-    expect(screen.queryByText(/Something else answered/)).toBeNull();
+    expect(screen.queryByText(/doesn’t recognise/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Connect Mac mini' })).toBeNull();
   });
 
