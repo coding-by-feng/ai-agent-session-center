@@ -2,12 +2,14 @@
  * useCardEffects — shakes a session's card, and sends its robot out, when the session needs you or finishes (Dec 29
  * 2026, lib/cardEffect.ts). Mounted once: by CardEffects in the desktop's main window, by the phone's
  * Sessions screen. A moment must stand ALERT_NOTIFY_SETTLE_MS, as for notifications, and a first look never counts, so
- * opening AASC moves nothing. `openId` is the session being looked at: its card stays still. Lite: nothing.
+ * opening AASC moves nothing, and neither does one "Stop flashing" quieted while it settled. `openId` is the session being looked at: its card stays still. Lite: nothing.
  */
 import { useEffect, useRef } from 'react';
 import { useSessionStore } from '@/stores/sessionStore';
 import { ALERT_NOTIFY_SETTLE_MS, alertKind, newAlertMoments, type AlertKind, type AlertMoment } from '@/lib/alertNotify';
+import { stillStopped } from '@/lib/cardEffect';
 import { fireCardEffects, sessionCardEffect } from '@/lib/sessionCardEffect';
+import { useCardEffectStore } from '@/stores/cardEffectStore';
 import type { Session } from '@/types';
 
 export function useCardEffects({ openId, enabled }: { openId: string | null; enabled: boolean }): void {
@@ -24,9 +26,11 @@ export function useCardEffects({ openId, enabled }: { openId: string | null; ena
       const t = setTimeout(() => {
         timers.delete(t);
         const { sessions } = useSessionStore.getState();
+        const { stopped } = useCardEffectStore.getState();
         const standing = moments.filter((m) => {
           const s = sessions.get(m.sessionId);
-          return s !== undefined && alertKind(s) === m.kind && m.sessionId !== open.current;
+          return s !== undefined && alertKind(s) === m.kind && m.sessionId !== open.current
+            && !stillStopped(stopped.get(m.sessionId), s);
         });
         fireCardEffects(standing, sessions, false);
       }, ALERT_NOTIFY_SETTLE_MS);

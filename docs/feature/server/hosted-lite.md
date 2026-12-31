@@ -1,5 +1,11 @@
 # Hosted Lite / Full workspace
 
+## Diagnosing a refused web launch
+
+A failed POST to `/hosted/launch` keeps HTTP 403 and the generic `launch_refused` message. The external error script reads a server-rendered boolean from its script element. Only a verified expired ticket, an authority timeout, or an unavailable authority can set `retryable: true`. Legacy clients can ignore this hint. A fresh authorization and the normal nonce checks still apply to the next launch.
+
+Filter the service journal for `[hosted-launch]` and the eight-character order prefix. Each rejection logs the category, retry flag and elapsed milliseconds. Check origin and ticket validity for `origin` or `invalid_ticket`, the nonce ledger for `replay`, and ownership for `owner_mismatch`. Distinguish `authority_denied` from `authority_invalid` (unexpected response), `authority_timeout` and `authority_unavailable`. Investigate local errors for `runtime`. Do not copy tickets, assertions or session cookies into reports.
+
 ## Function and scope
 
 Opt-in hosted Lite and Full served from an isolated order VM, embedded only by `https://xclaude.dev`. Absent hosted environment variables, desktop, CLI server and native phone authentication, assets, pairing and frame policy retain their existing behavior. No npm/Electron/mobile release or infrastructure provisioning is part of this change.

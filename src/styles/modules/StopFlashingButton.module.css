@@ -1,0 +1,37 @@
+/* Beside the session list's search box, as tall as the box. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: none;
+  min-width: 44px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: none;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: color 0.2s, border-color 0.2s, background 0.2s;
+}
+.button svg { flex: none; }
+.button:hover {
+  border-color: var(--border-accent);
+  background: var(--bg-subtle);
+  color: var(--accent-text, var(--accent-cyan));
+}
+.button:active { transform: scale(0.95); }
+.button:focus-visible {
+  outline: 2px solid var(--accent-cyan, #00e5ff);
+  outline-offset: 1px;
+}
+@media (pointer: coarse) {
+  .button { height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .button { transition: none; }
+}

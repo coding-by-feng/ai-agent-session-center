@@ -7,6 +7,7 @@
  * reaches the store or the network. Every answer is `{ ok, data } | { ok: false, error }`
  * with a plain sentence: never a stack, a device token or a session token.
  */
+import { xclaudeDesktop } from '../remote/xclaude.js'
 import { computersWindowKey } from '../remote/windowKey.js'
 import { app, ipcMain, safeStorage, shell, type IpcMainInvokeEvent, type Session } from 'electron'
 import { randomBytes, randomUUID } from 'crypto'
@@ -864,6 +865,29 @@ export async function relaySignIn(id: string, fresh: boolean): Promise<RelaySign
 
 export function registerRemoteHandlers(options: RemoteHandlerOptions = {}): void {
   handlerOptions = options
+  let desktop: ReturnType<typeof xclaudeDesktop> | undefined
+  ipcMain.handle('remote:xclaude', (e,action:unknown,order:unknown) => local(e,async()=>{
+    desktop ??= xclaudeDesktop({
+      file:path.join(app.getPath('userData'),'xclaude-device.bin'),
+      available:()=>remoteStore().canStore(), encrypt:s=>safeStorage.encryptString(s),decrypt:b=>safeStorage.decryptString(b),
+      label:thisComputerLabel(),fetch,launch:url=>shell.openExternal(url),close:forgetRemoteWindow,
+      async open(id,link){
+        const read=readRemotePairingLink(link)
+        if(read.ok===false||!read.link.httpsOrigin)return false
+        // An order's server checks with XClaude before it answers, which can take longer than a computer on the desk.
+        const patient={...clientDeps,timeoutMs:15_000}
+        const paired=await pair(patient,read.link,thisComputerLabel())
+        if(paired.ok===false||!paired.approved)return false
+        const result=await signIn(patient,read.link,paired,'skip')
+        if(result.state!=='ok'||result.origin!==read.link.httpsOrigin)return false
+        if(focusRemoteWindow(id))await signBackIn(id,result.origin,result.token,result.expiresIn)
+        else await openRemoteWindow({id,name:read.link.name,origin:result.origin,token:result.token,expiresIn:result.expiresIn,beforeLoad:handlerOptions.beforeLoad})
+        handlerOptions.onOpened?.(id)
+        return true
+      }
+    })
+    return desktop(action,order)
+  }))
   ipcMain.handle('remote:list', (e) => {
     if (!fromLocalApp(e)) return []
     try {

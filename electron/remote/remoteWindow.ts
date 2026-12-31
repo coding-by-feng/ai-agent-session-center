@@ -18,7 +18,7 @@ import { fingerprintOfPem, isTlsPin } from './pinnedTransport.js'
 
 /** One partition per remote: its sign-in cookie and storage stay there. */
 export function remotePartition(id: string): string {
-  return `persist:aasc-remote-${id}`
+  return id.startsWith('xc-') ? `aasc-remote-${id}` : `persist:aasc-remote-${id}`
 }
 
 /** A remote page's preferences: no preload, no Node, sandboxed and isolated. */
@@ -441,7 +441,8 @@ export function closeRemoteWindows(id: string): void {
 /** Forget a remote here: close its windows and wipe its partition (cookie, storage, cache). */
 export async function forgetRemoteWindow(id: string): Promise<void> {
   const partition = remotePartition(id)
-  for (const win of windowsOf(id)) win.close()
+  // Not close(): unsaved text in the page could hold that off, and the page must not outlive its sign-in.
+  for (const win of windowsOf(id)) win.destroy()
   remoteWindows.delete(id)
   lastExternalAt.delete(id)
   pinnedHosts.delete(id)

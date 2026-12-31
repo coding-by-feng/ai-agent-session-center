@@ -46,7 +46,11 @@ export function createHostedPairingRouter(
         for(const [key,value] of codes) if(!key.startsWith('admin:')) {devices.invalidatePairingCode(value.code);codes.delete(key);regenerated.delete(key);}
         ownerIdentity = owner;
       }
-      const codeKey=admin ? `admin:${identity.sub}` : kind;
+      const desktopGrant = 'desktopGrant' in identity ? identity.desktopGrant : undefined;
+      const codeKey=admin ? `admin:${identity.sub}` : desktopGrant ? `desktop:${desktopGrant}` : kind;
+      for(const [key,entry] of codes) if(key.startsWith('desktop:') && entry.expiresAt<=now) {
+        codes.delete(key); regenerated.delete(key);
+      }
       let current = codes.get(codeKey);
       // An explicit admin connect replaces only that administrator's unused code.
       if(admin && current) {devices.invalidatePairingCode(current.code);current=undefined;codes.delete(codeKey);}
@@ -63,7 +67,7 @@ export function createHostedPairingRouter(
       const requestedOrigin = String(claims.aud).slice(0, -'/hosted/order-pairing'.length);
       const fragment = new URLSearchParams({v:'2',name:`VPS ${config.orderId.slice(0,8)}`,https:requestedOrigin,p:'443',mc:current.code});
       const link = kind === 'desktop' ? `https://xclaude.dev/pair#${fragment}` : `${requestedOrigin}/hosted/pair#${current.code}`;
-      res.json({kind, state, link, expiresAt: current.expiresAt});
+      res.json({kind, state, link, desktopGrant, expiresAt: current.expiresAt});
     } catch (error) {
       res.status(error instanceof TooManyPairingCodesError ? 429 : 403).json({ error: 'Pairing access refused' });
     }

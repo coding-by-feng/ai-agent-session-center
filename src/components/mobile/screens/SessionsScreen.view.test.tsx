@@ -25,6 +25,7 @@ import { useUiStore } from '@/stores/uiStore';
 import { useFullControlStore } from '@/stores/fullControlStore';
 import { usePhoneListViewStore } from '@/stores/phoneListViewStore';
 import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
+import { useCardEffectStore } from '@/stores/cardEffectStore';
 import { markSessionRead, resetSessionReadsForTest } from '@/lib/chat/sessionReads';
 
 const NOW = Date.now();
@@ -74,6 +75,24 @@ const openView = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(screen.getByRole('button', { name: /^View: / }));
   return within(await screen.findByRole('dialog', { name: 'View' }));
 };
+
+describe('Stop flashing (Dec 30 2026)', () => {
+  it('quiets every ringing row in one press; the approval stays an approval and rings at its next one', async () => {
+    const user = userEvent.setup();
+    useCardEffectStore.setState({ on: true, stopped: new Map() });
+    patch('s4', { lastActivityAt: NOW + 5 });
+    render(<SessionsScreen />);
+    const ringing = () => document.querySelectorAll('[data-alerting]').length;
+    expect(ringing()).toBeGreaterThan(1);
+    await user.click(screen.getByRole('button', { name: 'Stop 2 flashing sessions' }));
+    expect(ringing()).toBe(0);
+    expect(screen.queryByTestId('stop-flashing')).toBeNull();
+    expect(group('r1').getByTestId('session-row-s1').textContent).toContain('Wants to run: npm test');
+    patch('s1', { status: 'working' });
+    patch('s1', { status: 'approval' });
+    expect(screen.getByRole('button', { name: 'Stop 1 flashing session' })).toBeTruthy();
+  });
+});
 
 describe('Card and List', () => {
   it('Card shows the line and, where the room is not said above, the room; never the project', () => {

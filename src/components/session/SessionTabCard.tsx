@@ -15,7 +15,7 @@ import WorkerBadge from './WorkerBadge';
 import SessionCallMark from '@/components/voice/SessionCallMark';
 import { useCardCallDescription } from '@/hooks/useCardCallDescription';
 import { isAlerting } from '@/lib/alertNotify';
-import { cardEffectOf, cardToneOf } from '@/lib/cardEffect';
+import { cardEffectOf, cardToneOf, stillStopped } from '@/lib/cardEffect';
 import { IS_LITE } from '@/lib/edition';
 import { useCardEffectStore } from '@/stores/cardEffectStore';
 import { useSessionAlert } from '@/lib/sessionAlertLevel';
@@ -196,11 +196,12 @@ export default function SessionTabCard({
   // The rail runs down the left, so the peek opens beside it; the top strip's opens below.
   const peekPlacement = useUiStore((s) => (s.navPosition === 'left' && !s.maximized ? 'right' : 'bottom'));
   // The card glows while it finished unseen (green) or needs you (orange), and shakes as that begins, when its alert
-  // level's card effect is on (lib/cardEffect.ts). Lite keeps the amber ring of a Loud session.
+  // level's card effect is on (lib/cardEffect.ts), until "Stop flashing" quiets it. Lite keeps the amber ring of a Loud session.
   const { outputs: alertOutputs } = useSessionAlert(session);
   const effectsOn = useCardEffectStore((s) => s.on);
   // Another computer's session has that computer's alert level, not that of a room here holding the same id.
-  const alerting = !host && isAlerting(session, { isCurrent, finishedUnseen: !!needsAttention, glow: cardEffectOf(session, alertOutputs, effectsOn, IS_LITE) !== 'off' });
+  const stopped = useCardEffectStore((s) => stillStopped(s.stopped.get(session.sessionId), session));
+  const alerting = !host && !stopped && isAlerting(session, { isCurrent, finishedUnseen: !!needsAttention, glow: cardEffectOf(session, alertOutputs, effectsOn, IS_LITE) !== 'off' });
   const shaking = useCardEffectStore((s) => !host && s.shaking.has(session.sessionId));
 
   // Hover peeks at the session (Oct 23 2026): its name, where it runs, your remark and

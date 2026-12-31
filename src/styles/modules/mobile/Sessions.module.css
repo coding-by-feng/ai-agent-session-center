@@ -105,6 +105,20 @@
   min-width: 0;
 }
 
+/* ✓✓ and how many rows ring, while any does (Dec 30 2026, StopFlashingButton). */
+.searchRow .stopFlashing {
+  min-width: var(--ph-target);
+  height: var(--ph-target);
+  padding: 0 var(--ph-space-3);
+  border: 0;
+  border-radius: var(--ph-radius);
+  background: var(--ph-fill);
+  color: var(--ph-text);
+  font-size: 15px;
+}
+.searchRow .stopFlashing:active { background: var(--ph-fill-strong); }
+.searchRow .stopFlashing:focus-visible { outline-color: var(--ph-focus); }
+
 /* Ours is the only ✕, and it clears the box. */
 .search::-webkit-search-cancel-button { display: none; }
 

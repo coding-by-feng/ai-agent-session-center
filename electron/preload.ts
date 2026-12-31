@@ -88,6 +88,7 @@ const api: ElectronAPI = {
 
   // ── Remote computers: other AASC desktops paired like a phone ──
   remotes: {
+    xclaude: (action: string, order?: string) => ipcRenderer.invoke('remote:xclaude',action,order),
     list:   ()         => ipcRenderer.invoke('remote:list'),
     windowKey: ()      => ipcRenderer.invoke('remote:windowKey'),
     add:    (link)     => ipcRenderer.invoke('remote:add', link),
