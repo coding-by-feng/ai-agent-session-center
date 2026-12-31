@@ -43,8 +43,10 @@ export interface NotificationsServiceDeps {
   /** The device a request speaks for, as History shows it: `This Mac`, a phone's name, … */
   deviceOf(req: Request): string;
   /** May a remote device see this session (live and shared, or a shared archived one)? */
-  remoteCanSee(sessionId: string): boolean;
-  publish(local: NotificationsUpdatePayload, remote: NotificationsUpdatePayload): void | Promise<void>;
+  remoteCanSee(sessionId: string, everything: boolean): boolean;
+  /** Is this another computer with Full control here (peerControl/fullAccess.ts)? It sees every live session's. Absent: none is. */
+  isFull?(req: Request): boolean;
+  publish(local: NotificationsUpdatePayload, remote: NotificationsUpdatePayload, full: NotificationsUpdatePayload): void | Promise<void>;
 }
 
 export interface NotificationsService {
@@ -65,16 +67,21 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : Array.isArray(v
 
 export function createNotificationsService(deps: NotificationsServiceDeps): NotificationsService {
   const router = Router();
-  const visible = (isLocal: boolean) => (r: NotificationRecord): boolean =>
-    isLocal || (r.computerId === null && deps.remoteCanSee(r.sessionId));
+  type Viewer = 'local' | 'full' | 'remote';
+  const viewerOf = (req: Request): Viewer => (deps.isLocal(req) ? 'local' : deps.isFull?.(req) ? 'full' : 'remote');
+  const visible = (who: Viewer) => (r: NotificationRecord): boolean =>
+    who === 'local' || (r.computerId === null && deps.remoteCanSee(r.sessionId, who === 'full'));
 
-  const openFor = (isLocal: boolean): NotificationRecord[] => deps.store.open().filter(visible(isLocal));
+  const openFor = (who: Viewer): NotificationRecord[] => deps.store.open().filter(visible(who));
 
   let timer: ReturnType<typeof setTimeout> | null = null;
   const publishNow = (): void => {
     timer = null;
     void Promise.resolve(
-      deps.publish({ type: 'notifications_update', open: openFor(true) }, { type: 'notifications_update', open: openFor(false) }),
+      deps.publish(
+        { type: 'notifications_update', open: openFor('local') }, { type: 'notifications_update', open: openFor('remote') },
+        { type: 'notifications_update', open: openFor('full') },
+      ),
     ).catch(() => { /* the next change, or GET on reconnect, fills the gap */ });
   };
   const republish = (): void => {
@@ -86,7 +93,7 @@ export function createNotificationsService(deps: NotificationsServiceDeps): Noti
   router.get('/notifications', (req: Request, res: Response) => {
     const isLocal = deps.isLocal(req);
     if (str(req.query.state) !== 'history') {
-      res.json({ ok: true, open: openFor(isLocal) });
+      res.json({ ok: true, open: openFor(viewerOf(req)) });
       return;
     }
     const beforeRaw = Number(str(req.query.before));
@@ -108,7 +115,7 @@ export function createNotificationsService(deps: NotificationsServiceDeps): Noti
     const want = isLocal ? limit : Math.min(limit * 4, NOTIFICATION_HISTORY_MAX);
     const rows = deps.store.history({ before, limit: want + 1, kind, computerId: isLocal ? computerId : 'local' });
     const scanned = rows.slice(0, want);
-    const shown = scanned.filter(visible(isLocal));
+    const shown = scanned.filter(visible(viewerOf(req)));
     // The cursor is the last row read, shown or not, so the next page starts where this read stopped.
     const last = scanned.at(-1);
     res.json({
@@ -127,18 +134,18 @@ export function createNotificationsService(deps: NotificationsServiceDeps): Noti
       res.status(400).json({ ok: false, error: 'Invalid request' });
       return;
     }
-    const isLocal = deps.isLocal(req);
+    const mayTouch = visible(viewerOf(req));
     const body = parsed.data;
     if ('keys' in body) {
       const wanted = new Set(body.keys);
-      const mine = deps.store.open().filter((r) => wanted.has(r.key) && visible(isLocal)(r));
+      const mine = deps.store.open().filter((r) => wanted.has(r.key) && mayTouch(r));
       const by = deps.deviceOf(req);
       for (const r of mine) deps.tracker.dismiss(r.key, by);
       res.json({ ok: true, count: mine.length });
       return;
     }
     const rec = deps.store.open().find((r) => r.key === body.key);
-    if (!rec || !visible(isLocal)(rec)) {
+    if (!rec || !mayTouch(rec)) {
       res.status(404).json({ ok: false, error: 'Not found' });
       return;
     }

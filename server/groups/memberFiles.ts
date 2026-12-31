@@ -8,17 +8,21 @@
  *   - every path is relative, `..`-free and resolved to its real (symlink-free) path inside the real root
  *     (fsSafe `resolveWithin`); a symlink that leads out is refused;
  *   - a credential or secret-looking path (`.env`, keys, `.ssh/`, databases…) is neither listed nor read nor written;
+ *   - AASC's own data (its levels, password hash and owner token), the home folder itself, `~/Library` and the home
+ *     folder's hidden folders are out of reach whatever session works there, as for the Files tab (fileRoots.ts): a
+ *     computer could otherwise raise its own level by writing peer-control.json (security review, Dec 31 2026);
  *   - reads are text only, at most MEMBER_FILE_MAX_BYTES; a folder lists at most MEMBER_LIST_MAX entries;
  *   - a write replaces or creates one text file in a folder that already exists, through a temp file + rename, and
  *     never follows a symlink at the target.
  * A new session starts in a folder its grant covers (`memberMayStart`, compared on real paths), never the home folder
- * itself, with a fixed agent command: no startup command, no flags.
+ * itself (Full control: that too), never in AASC's own data, with a fixed agent command: no startup command, no flags.
  */
 import { lstat, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { isCredentialPath, isProbablyBinary, isWithin, PathSafetyError, resolveWithin } from '../fsSafe.js';
 import { pathLooksSecret } from '../mobile/secretPaths.js';
+import { peerControlDataDir } from '../peerControl/records.js';
 
 /** Half the peer client's 2 MB answer cap (PEER_MAX_BYTES), so a file still fits once JSON-escaped. */
 export const MEMBER_FILE_MAX_BYTES = 512 * 1024;
@@ -37,6 +41,23 @@ export type MemberFileView =
   | { kind: 'folder'; path: string; entries: Array<{ name: string; kind: 'file' | 'folder'; size: number | null }>; truncated: boolean }
   | { kind: 'file'; path: string; text: string; size: number };
 
+/** AASC's data folder, wherever this server keeps it, by its real path. */
+const dataFolder = async (): Promise<string> => {
+  const dir = peerControlDataDir();
+  return realpath(dir).catch(() => dir);
+};
+
+/** Is this real path one no session's folder opens to another computer? */
+async function offLimits(real: string): Promise<boolean> {
+  const home = await realpath(homedir()).catch(() => homedir());
+  if (isWithin(real, home)) return true;
+  if (isWithin(home, real)) {
+    const top = relative(home, real).split(sep)[0].toLowerCase();
+    if (top.startsWith('.') || top === 'library') return true;
+  }
+  return isWithin(await dataFolder(), real);
+}
+
 const secret = (rel: string): boolean => rel !== '' && (isCredentialPath(rel) || pathLooksSecret(rel));
 
 function cleanRel(rel: unknown): string {
@@ -54,12 +75,16 @@ async function resolve(root: string, rel: string): Promise<{ realRoot: string; t
   } catch {
     throw new MemberFileError('not-found');
   }
+  if (await offLimits(realRoot)) throw new MemberFileError('not-found');
   if (rel === '') return { realRoot, target: realRoot };
+  let target: string;
   try {
-    return { realRoot, target: await resolveWithin(realRoot, rel) };
+    target = await resolveWithin(realRoot, rel);
   } catch (err) {
     throw new MemberFileError(err instanceof PathSafetyError && err.reason === 'not-found' ? 'not-found' : 'invalid');
   }
+  if (await offLimits(target)) throw new MemberFileError('not-found');
+  return { realRoot, target };
 }
 
 /** A folder's entries, or a text file's contents, under `root` (a session's project folder). */
@@ -115,20 +140,24 @@ export async function memberWrite(root: string, relRaw: unknown, text: unknown):
 }
 
 /**
- * The real folder a member may start a session in, or null: it exists, is a folder, is not the home folder or above
- * it, looks secret nowhere, and `mayStart` (the grant) says yes for its real path.
+ * The real folder a member may start a session in (`~/…` is this computer's home), or null: it exists, is a folder, is not the home folder or above
+ * it (`homeToo`, Full control: the home folder is allowed), isn't AASC's own data, looks secret nowhere, and `mayStart` (the grant)
+ * says yes for its real path.
  */
-export async function memberStartFolder(folder: unknown, mayStart: (realFolder: string) => boolean): Promise<string | null> {
-  if (typeof folder !== 'string' || !folder.startsWith('/') || folder.length > 4096 || folder.includes('\0')) return null;
+export async function memberStartFolder(folder: unknown, mayStart: (realFolder: string) => boolean, homeToo = false): Promise<string | null> {
+  if (typeof folder !== 'string' || folder.length > 4096 || folder.includes('\0')) return null;
+  const asked = /^~(\/|$)/.test(folder) ? homedir() + folder.slice(1) : folder;
+  if (!asked.startsWith('/')) return null;
   let real: string;
   try {
-    real = await realpath(folder);
+    real = await realpath(asked);
     if (!(await stat(real)).isDirectory()) return null;
   } catch {
     return null;
   }
   const home = await realpath(homedir()).catch(() => homedir());
-  if (real === '/' || real === home || isWithin(real, home)) return null;
+  if (real === '/' || (real === home ? !homeToo : isWithin(real, home))) return null;
+  if (isWithin(await dataFolder(), real)) return null;
   if (pathLooksSecret(real) || real.split(sep).some((s) => CREDENTIAL_SEGMENT.test(s))) return null;
   return mayStart(real) ? real : null;
 }

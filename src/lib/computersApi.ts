@@ -8,7 +8,7 @@
  */
 import { z } from 'zod';
 
-export const PEER_LEVELS = ['off', 'read', 'ask', 'act', 'manage'] as const;
+export const PEER_LEVELS = ['off', 'read', 'ask', 'act', 'manage', 'full'] as const;
 export type ComputerLevel = (typeof PEER_LEVELS)[number];
 
 const RequestSchema = z.object({
@@ -45,18 +45,20 @@ const RowSchema = z.object({
   /** A team computer: what its grant allows on this one session (the list's own level is the highest of them). */
   level: z.enum(PEER_LEVELS).optional(),
   request: RequestSchema.nullable().default(null),
-  /** A team computer (plan Part E): what its grant lets this member do with the session's project files. */
+  /** What this window may do with the session's project files: a team's grant, or Full control there. */
   files: z.enum(['none', 'read', 'write']).optional(),
 });
 export type ComputerSessionRow = z.infer<typeof RowSchema>;
 
-/** A team computer's folders this member may start sessions in ('any': its whole computer). */
+/** The folders sessions may be started in there: a team's grant, or 'any' (its whole computer, as with Full control). */
 const StartSchema = z.object({ folders: z.union([z.array(z.string()), z.literal('any')]) });
 export type ComputerStart = z.infer<typeof StartSchema>;
 /** Its rooms in list order; absent from an older computer, whose rows still name theirs (`roomPath`). */
 const RoomSchema = z.object({ id: z.string(), name: z.string(), parentId: z.string().nullable(), color: z.string().nullable() });
 export type ComputerRoom = z.infer<typeof RoomSchema>;
 const ListSchema = z.object({
+  /** Full control there (Dec 31 2026): `level` says `manage`, the most an older window can read. */
+  full: z.boolean().optional(),
   level: z.enum(PEER_LEVELS), sessions: z.array(RowSchema), start: StartSchema.optional(), rooms: z.array(RoomSchema).optional(),
 });
 export type ComputerSessions = z.infer<typeof ListSchema>;

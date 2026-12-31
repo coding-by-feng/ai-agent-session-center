@@ -109,7 +109,7 @@ describe('the tool registry', () => {
         .map((t) => t.name)
         .sort(),
     ).toEqual([
-      'agenda_delete', 'history_delete', 'note_delete', 'queue_clear', 'resource_restore', 'resource_uninstall',
+      'agenda_delete', 'computer_session_end', 'computer_session_start', 'history_delete', 'note_delete', 'queue_clear', 'resource_restore', 'resource_uninstall',
       'session_close', 'session_interrupt', 'session_kill', 'session_restart', 'snippet_delete',
     ]);
     expect(
@@ -138,7 +138,7 @@ describe('the tool registry', () => {
 
   it('every ask, destructive and outward tool defines confirm', () => {
     const waiting = allTools().filter((t) => t.risk === 'ask' || t.risk === 'destructive' || t.risk === 'outward');
-    expect(waiting.filter((t) => t.risk === 'destructive').length).toBe(11);
+    expect(waiting.filter((t) => t.risk === 'destructive').length).toBe(13);
     expect(waiting.filter((t) => t.risk === 'outward').length).toBe(8);
     for (const t of waiting) expect(typeof t.confirm, t.name).toBe('function');
   });
@@ -153,12 +153,13 @@ describe('the tool registry', () => {
   // 2026: the browser toolset's 16 left with the BROWSER tab: Claude 184 / 178. Dec 18 2026: agenda_link_session and
   // agenda_unlink_session (agenda toolset, Claude only by default): 186 / 180. Dec 20 2026 agenda_set_status: 187 / 181.
   // Dec 23 2026: central_create, a global or room central's only: Claude 188 / 182 / 181; Codex 118, 112, 112.
-  it('a Claude central lists 188 tools as global, 182 as room and 181 as project; a Codex central lists 118 (global), 112 (room) and 112 (project)', () => {
-    for (const [kind, count] of [['global', 188], ['room', 182], ['project', 181]] as const) {
+  // Dec 31 2026: computer_session_end and computer_session_start, a global central's only: Claude 190, Codex 120.
+  it('a Claude central lists 190 tools as global, 182 as room and 181 as project; a Codex central lists 120 (global), 112 (room) and 112 (project)', () => {
+    for (const [kind, count] of [['global', 190], ['room', 182], ['project', 181]] as const) {
       expect(toolsFor({ toolsets: defaultToolsets(kind, 'claude'), kind }, MCP_MAX_PHASE), kind).toHaveLength(count);
     }
     const codexGlobal = toolsFor({ toolsets: defaultToolsets('global', 'codex'), kind: 'global' }, MCP_MAX_PHASE);
-    expect(codexGlobal).toHaveLength(118);
+    expect(codexGlobal).toHaveLength(120);
     for (const name of ['room_list', 'room_create', 'room_nest', 'room_move_session', 'history_list', 'history_search', 'call_list', 'call_get', 'daily_review_get']) {
       expect(codexGlobal.map((t) => t.name), name).toContain(name);
     }

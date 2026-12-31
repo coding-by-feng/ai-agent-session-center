@@ -11,7 +11,9 @@ import { getForegroundProcess, getTerminalSessionId, getTerminals, readTerminalS
 import * as presence from './presenceManager.js';
 import { centralCaller, clientIdFromRequest, reconnectCardTerminal, requireVisibleSession } from './apiRouter.js';
 import { isLocalRequest } from './requestLocality.js';
-import { canSeeSession } from './sessionVisibility.js';
+import { remoteSeesSession } from './sessionVisibility.js';
+import { fullComputerCheck } from './peerControl/fullAccess.js';
+import { peerClientSees } from './peerControl/fullComputers.js';
 import { extractToken, getTokenDeviceId, getTokenLineage, isLineageAlive } from './authManager.js';
 import { onTerminalHook } from './hookSignals.js';
 import { terminalHeard } from './heardTerminals.js';
@@ -31,11 +33,12 @@ const terminalExists = (terminalId: string): boolean => getTerminals().some((t) 
  * May the remote caller behind `req` still reach a session? Its sign-in (token
  * lineage, which survives token refreshes) must still be alive: removing a phone
  * revokes its tokens, signing out removes them. And the session must still be
- * shared with remote devices: the same rule as the /sessions/:id gate.
+ * shared with remote devices, or the computer have Full control here: the same rule as the /sessions/:id gate.
  */
 function remoteAccess(req: Request): (sessionId: string) => boolean {
   const lineage = getTokenLineage(extractToken(req));
-  return (sessionId) => lineage !== null && isLineageAlive(lineage) && canSeeSession(false, getSession(sessionId));
+  const full = fullComputerCheck(req);
+  return (sessionId) => lineage !== null && isLineageAlive(lineage) && remoteSeesSession(full(), getSession(sessionId));
 }
 
 /** promptOnScreen.ts reads the screens these draw, by a session's `cliSource`. */
@@ -105,10 +108,7 @@ export function serverPromptGate(): PromptGateDeps {
     isLocal: isLocalRequest,
     isPhone: (req) => getTokenDeviceId(extractToken(req)) !== null,
     remoteAccess,
-    stillShared: (sessionId) => {
-      const s = getSession(sessionId);
-      return !!s && canSeeSession(false, s);
-    },
+    stillShared: (sessionId, clientId) => peerClientSees(clientId, getSession(sessionId)),
     clientIdOf: clientIdFromRequest,
     getSession,
     terminalExists,

@@ -128,7 +128,7 @@ describe('member start route', () => {
     const ok = await start(join(project, 'src'), 'codex');
     expect(ok.status).toBe(200);
     expect((await ok.json()).data.sessionId).toBe('new-1');
-    expect(calls).toEqual([{ path: '/api/terminals', body: {
+    expect(calls).toEqual([{ path: '/terminals', body: {
       host: 'localhost', workingDir: join(project, 'src'), command: 'codex', forceNew: true, requireExistingDir: true, autoConfirmTrust: false,
     } }]);
     expect((await start(dir)).status).toBe(403);

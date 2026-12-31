@@ -327,6 +327,7 @@ describe('notifications routes', () => {
   let server: Server;
   let base = '';
   let published: Array<{ local: NotificationsUpdatePayload; remote: NotificationsUpdatePayload }>;
+  let fullCopies: NotificationsUpdatePayload[] = [];
   const shared = new Set(['shared', 'archived-shared']);
 
   beforeEach(async () => {
@@ -346,8 +347,9 @@ describe('notifications routes', () => {
       tracker,
       isLocal: (req: Request) => req.headers['x-test-remote'] !== '1',
       deviceOf: (req: Request) => (req.headers['x-test-remote'] === '1' ? 'Pixel 9' : 'This Mac'),
-      remoteCanSee: (id) => shared.has(id),
-      publish: (local, remote) => { published.push({ local, remote }); },
+      remoteCanSee: (id, everything) => shared.has(id) || (everything && sessions.has(id)),
+      isFull: (req: Request) => req.headers['x-test-full'] === '1',
+      publish: (local, remote, full) => { published.push({ local, remote }); fullCopies.push(full); },
     });
     for (const id of ['shared', 'hidden']) {
       sessions.set(id, { sessionId: id, status: 'input', title: id });
@@ -384,6 +386,21 @@ describe('notifications routes', () => {
     expect((local.body.open as NotificationRecord[]).map((r) => r.sessionId).sort()).toEqual(['hidden', 'r1', 'shared']);
     const phone = await call('GET', '/notifications', undefined, remote);
     expect((phone.body.open as NotificationRecord[]).map((r) => r.sessionId)).toEqual(['shared']);
+  });
+
+  // Dec 31 2026: a paired computer with Full control here sees unshared sessions, so their waits too; never another computer's.
+  it('gives a computer with Full control every session of this Mac, and lets it dismiss them', async () => {
+    const full = { ...remote, 'x-test-full': '1' };
+    const seen = await call('GET', '/notifications', undefined, full);
+    const open = seen.body.open as NotificationRecord[];
+    expect(open.map((r) => r.sessionId).sort()).toEqual(['hidden', 'shared']);
+    const history = await call('GET', '/notifications?state=history&limit=10', undefined, full);
+    expect((history.body.records as NotificationRecord[]).map((r) => r.id)).toEqual(['h2', 'h1']);
+    const key = open.find((r) => r.sessionId === 'hidden')!.key;
+    expect((await call('POST', '/notifications/dismiss', { key }, remote)).status).toBe(404);
+    expect((await call('POST', '/notifications/dismiss', { key }, full)).status).toBe(200);
+    // Dismissed, it stays open (hidden in the bell) until the wait ends; the copy sent to that computer says so.
+    await vi.waitFor(() => expect(fullCopies.at(-1)?.open.find((r) => r.sessionId === 'hidden')?.dismissedAt).toEqual(expect.any(Number)));
   });
 
   it('reads History cut the same way, and never a paired computer for a remote device', async () => {

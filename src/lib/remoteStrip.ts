@@ -87,11 +87,11 @@ export function buildRemoteFrames(
   return frames;
 }
 
-/** The frame header's words: "3 · 1 needs you", "Nothing shared", "Offline". */
-export function frameSummary(frame: Pick<RemoteFrame, 'online' | 'sharedSessions' | 'needsYou'>): string {
+/** The frame header's words: "3 · 1 needs you", "Nothing shared", "Offline". With Full control there, sharing says nothing. */
+export function frameSummary(frame: Pick<RemoteFrame, 'online' | 'sharedSessions' | 'needsYou'>, full = false): string {
   if (!frame.online) return 'Offline';
   const count = frame.sharedSessions ?? 0;
-  if (count === 0) return 'Nothing shared';
+  if (count === 0) return full ? 'No sessions' : 'Nothing shared';
   return frame.needsYou ? `${count} · ${frame.needsYou} needs you` : String(count);
 }
 

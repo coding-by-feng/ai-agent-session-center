@@ -1,7 +1,7 @@
 /**
- * RemoteStartSession — "New session" on a team computer's frame (Dec 20 2026, plan Part E): only where that
- * computer's grant lets this member start sessions (`start.folders`), and only in those folders ('any' asks for a
- * path). That computer checks the folder again, runs a plain Claude or Codex there, and the new session opens here.
+ * RemoteStartSession — "New session" on another computer's frame (Dec 20 2026, plan Part E): only where that
+ * computer's team grant, or its Full control (Dec 31 2026), lets people here start sessions (`start.folders`), and only
+ * in those folders ('any' asks for a path). That computer checks the folder again, runs a plain Claude or Codex there, and the new session opens here.
  */
 import { useState } from 'react';
 import Modal from '@/components/ui/Modal';
@@ -54,7 +54,7 @@ export default function RemoteStartSession({ computerId, computerName, start }: 
         size="sm"
         label="New session"
         ariaLabel={`New session on ${computerName}`}
-        description="Start a session there, in a folder its team grant allows"
+        description={folders ? 'Start a session there, in a folder its team grant allows' : 'Start a session there, in any folder'}
         onClick={() => { setError(null); openModal(modalId); }}
       >
         <span aria-hidden="true">+</span>
@@ -65,7 +65,7 @@ export default function RemoteStartSession({ computerId, computerName, start }: 
             {folders ? (
               <NativeSelect value={chosen} onChange={setFolder} options={folders.map((f) => ({ value: f, label: f }))} />
             ) : (
-              <TextInput value={folder} onChange={(e) => setFolder(e.currentTarget.value)} placeholder="/Users/…/project" spellCheck={false} />
+              <TextInput value={folder} onChange={(e) => setFolder(e.currentTarget.value)} placeholder="~/Documents/project" spellCheck={false} />
             )}
           </Field>
           <Field label="Agent">

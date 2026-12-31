@@ -53,6 +53,17 @@ afterEach(() => {
 const posts = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
 
 describe('RemoteComputerFrames — acting on another computer’s card', () => {
+  // Dec 31 2026. An older window reads the same answer as `manage`.
+  it('says Full control and offers a new session in any folder where that computer gave it', async () => {
+    fetchMock.mockImplementation((url: string) => (url === '/api/computers/studio/sessions'
+      ? json(200, { success: true, data: { level: 'manage', full: true, start: { folders: 'any' }, sessions: [row({ files: 'write' })], hidden: 0 } })
+      : json(404, { success: false, error: 'Not found' })));
+    render(<RemoteComputerFrames frames={[FRAME]} vertical />);
+    expect(await screen.findByText('Full control')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'New session on Studio' }));
+    expect(await screen.findByRole('textbox', { name: 'Folder' })).toHaveAttribute('placeholder', '~/Documents/project');
+  });
+
   it('is the list’s own card: two lines on the rail, its buttons beside the opener', async () => {
     level = 'manage';
     pinned = true;

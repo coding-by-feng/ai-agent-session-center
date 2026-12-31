@@ -23,8 +23,12 @@ const here = dirname(fileURLToPath(import.meta.url));
  * includes the ones before it.
  *
  * `manage` (plan Part A, Dec 19 2026): act, and kill, archive, restart or switch a session's agent. Never a default.
+ *
+ * `full` (Dec 31 2026): manage, on every session here, shared or not, and start new ones and read and change project
+ * files. Never a default; only this computer's own window turns it on. Other computers are told `manage` plus
+ * `full: true`: an AASC from before it reads no level it doesn't know.
  */
-export const PEER_LEVELS = ['off', 'read', 'ask', 'act', 'manage'] as const;
+export const PEER_LEVELS = ['off', 'read', 'ask', 'act', 'manage', 'full'] as const;
 export type PeerLevel = (typeof PEER_LEVELS)[number];
 
 /** Does `level` include `needed`? (`act` includes `ask`, which includes `read`.) */
@@ -94,7 +98,7 @@ export type PairOrigin = 'account' | 'code';
 
 /**
  * Decision D4 (Dec 19 2026): a computer on this account lets its people act and its centrals read; a link-paired one
- * lets its people read and its centrals nothing. `manage` is never a default: the owner ticks it.
+ * lets its people read and its centrals nothing. `manage` and `full` are never a default: the owner picks them.
  */
 export function defaultLevels(origin: PairOrigin): { people: PeerLevel; central: PeerLevel } {
   return origin === 'account' ? { people: 'act', central: 'read' } : { people: 'read', central: 'off' };

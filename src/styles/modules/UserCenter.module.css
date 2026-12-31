@@ -256,6 +256,18 @@ section > .head > h4 {
   padding: 8px 0;
 }
 
+/* A menu's longest choice would leave the words beside it one word wide: it goes under them. */
+@container (max-width: 520px) {
+  .line:has(> select) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .line > select {
+    width: 100%;
+  }
+}
+
 .line + .line,
 .lineGroup + .line,
 .line + .lineGroup,

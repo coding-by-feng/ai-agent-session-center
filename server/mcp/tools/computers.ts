@@ -171,8 +171,11 @@ const Said = z.object({ text: z.string().max(8_000), at: z.number().finite() }).
 const PeerDetailSchema = PeerRowSchema.extend({
   lastPrompt: Said,
   lastAnswer: Said,
+  /** Its queue, with the item ids an act names. Absent from an older computer. */
+  queue: z.array(z.object({ id: z.number().finite(), text: z.string().max(2_000), paused: z.boolean() })).max(50).catch([]),
   request: z
     .object({
+      id: z.string().regex(PEER_ID_RE).nullable().catch(null),
       kind: z.string().max(40),
       tool: z.string().max(200),
       text: z.string().max(2_000).nullable(),
@@ -364,8 +367,8 @@ const computerSessionGet = defineTool({
   title: 'A session on another computer',
   description:
     'One session that another of the person’s computers shares: its card (status, model, effort, context, room, folder, queue), its ' +
-    'last prompt and last answer (each cut to 4 000 characters) and the request it waits on, if any. Global centrals only. Read only: ' +
-    'to act on it, tell the person.',
+    'last prompt and last answer (each cut to 4 000 characters), its queued prompts and the request it waits on, if any, with the ids ' +
+    'computer_session_act takes. Global centrals only. Read only.',
   risk: 'read',
   phase: 1,
   input: { computer: COMPUTER_REF, id: PEER_SESSION_REF },
@@ -402,19 +405,22 @@ const computerSessionGet = defineTool({
       lastAnswer: s.lastAnswer ? { text: fence(src, 'answer', s.lastAnswer.text), at: s.lastAnswer.at } : null,
       request: s.request
         ? {
+            id: s.request.id,
             kind: plain(s.request.kind, 20),
             tool: fence(src, 'tool', s.request.tool),
             text: s.request.text === null ? null : fence(src, 'request', s.request.text),
             options: s.request.options.map((o) => fence(src, 'option', o)),
           }
         : null,
+      queue: s.queue.map((q) => ({ itemId: q.id, text: fence(src, 'queued-prompt', q.text), paused: q.paused })),
     };
     const now = ctx.now();
     const lines = [
       `${fence(src, 'session-card', sessionRow(peer, s, now))}`,
-      ...(data.request ? [`Waiting on the person: ${data.request.kind} for ${data.request.tool}${data.request.text ? `: ${data.request.text}` : ''}`] : []),
+      ...(data.request ? [`Waiting on the person${data.request.id ? ` (request ${data.request.id})` : ''}: ${data.request.kind} for ${data.request.tool}${data.request.text ? `: ${data.request.text}` : ''}`] : []),
       ...(data.lastPrompt ? [`Last prompt (${ago(now - data.lastPrompt.at)}): ${data.lastPrompt.text}`] : []),
       ...(data.lastAnswer ? [`Last answer (${ago(now - data.lastAnswer.at)}): ${data.lastAnswer.text}`] : []),
+      ...data.queue.map((q) => `Queued, item ${q.itemId}${q.paused ? ' (paused)' : ''}: ${q.text}`),
     ];
     return { data, summary: lines.join('\n') };
   },
@@ -616,9 +622,15 @@ function actNotAllowed(self: string): string {
   );
 }
 
+const ACT_ACTIONS = [
+  'queue_add', 'queue_edit', 'queue_move', 'queue_remove', 'queue_pause', 'interrupt', 'set_title', 'set_remark', 'set_alert_level',
+  'room_move', 'pin', 'proceed', 'model', 'effort', 'answer',
+] as const;
+const END_ACTIONS = ['kill', 'archive', 'restart', 'switch_agent'] as const;
+
 const ActDoneSchema = z.object({
   sessionId: z.string().regex(PEER_ID_RE),
-  action: z.enum(['queue_add', 'interrupt', 'set_title', 'set_remark', 'set_alert_level', 'room_move']),
+  action: z.enum([...ACT_ACTIONS, ...END_ACTIONS]),
   done: z.string().max(80),
 });
 
@@ -629,32 +641,163 @@ const computerSessionAct = defineTool({
   description:
     'Does one thing to a session another of the person’s computers shares, through that computer’s own AASC and its rules: ' +
     'queue_add {text} (a paused queue item), interrupt {} (Esc: stops its turn), set_title {title}, set_remark {remark}, ' +
-    'set_alert_level {level: silent…urgent or null}, room_move {roomId or null}. Needs that computer’s owner to have allowed ' +
-    'acting. It never answers a dialog, kills, starts or resumes a session. Find the session with computer_session_list ' +
+    'set_alert_level {level: silent…urgent or null}, room_move {roomId or null}, pin {pinned}, proceed {} (types “proceed”), ' +
+    'model {model}, effort {effort}, queue_edit {itemId, text}, queue_move {itemId, to}, queue_remove {itemId}, queue_pause ' +
+    '{itemId, paused}, answer {requestId, choice: allow_once, deny or option, optionIndex}. computer_session_get shows the item ' +
+    'and request ids. Needs that computer’s owner to have allowed acting. It never answers “always allow”; ' +
+    'computer_session_end ends or restarts one, computer_session_start starts one. Find the session with computer_session_list ' +
     'first; anything that changes work goes only after the person said yes. Global centrals only.',
   risk: 'steers',
   phase: 2,
   input: {
     computer: COMPUTER_REF,
     id: PEER_SESSION_REF,
-    action: z.enum(['queue_add', 'interrupt', 'set_title', 'set_remark', 'set_alert_level', 'room_move']).describe('What to do.'),
+    action: z.enum(ACT_ACTIONS).describe('What to do.'),
     args: z.record(z.string(), z.unknown()).optional().describe('The action’s arguments, as listed above ({} for interrupt).'),
   },
   async run(args, ctx) {
     requireGlobal(ctx);
     const access = requireAccess();
     const peer = resolvePeer(access, args.computer);
-    const r = await peerPost<unknown>({ access }, peer, `/sessions/${encodeURIComponent(args.id)}/act`, { action: args.action, args: args.args ?? {} }, centralName(ctx));
-    if (!r.ok) {
-      const self = access.selfName();
-      const words = r.reason === 'not-allowed' ? actNotAllowed(self) : r.reason === 'old-version' ? 'its AASC cannot be acted on yet; update AASC there' : refusalWords(r.reason, self);
-      throw new ToolError(REFUSAL_CODES[r.reason], `Not done. That computer: ${words}.`, LIST_HINT);
+    // As request_answer here: a central never widens what a session may do for good.
+    if (args.action === 'answer' && !['allow_once', 'deny', 'option'].includes(String(args.args?.choice))) {
+      throw new ToolError('INVALID', 'A central answers a request allow_once, deny or option.', 'There is no always-allow: ask the person for that.');
     }
-    const parsed = ActDoneSchema.safeParse(r.data);
-    if (!parsed.success) throw new ToolError('UPSTREAM', 'That computer answered with nothing readable.', 'computer_session_get shows the session as it is now.');
+    return act(ctx, access, peer, args.id, args.action, args.args ?? {}, actNotAllowed(access.selfName()));
+  },
+});
+
+/**
+ * Acts that would happen twice if sent twice. The same one again within this long is a retry of one that got no answer:
+ * that computer replays what it did. The others name a state (a title, a pin), so repeating one is harmless.
+ */
+const ONCE_ACTS: ReadonlySet<string> = new Set(['queue_add', 'proceed', 'answer', 'restart', 'switch_agent']);
+const ACT_SAME_WINDOW_MS = 30_000;
+function actKeyOf(ctx: ToolContext, peerId: string, id: string, action: string, args: Record<string, unknown>): string | null {
+  if (!ONCE_ACTS.has(action)) return null;
+  const bucket = Math.floor(ctx.now() / ACT_SAME_WINDOW_MS);
+  return `act-${createHash('sha256').update(JSON.stringify([ctx.central.centralId, peerId, id, action, args, bucket])).digest('hex').slice(0, 24)}`;
+}
+
+/** One act on that computer, and what it said it did. */
+async function act(ctx: ToolContext, access: PeerAccess, peer: PeerInfo, id: string, action: string, args: Record<string, unknown>, notAllowed: string) {
+  const key = actKeyOf(ctx, peer.id, id, action, args);
+  const r = await peerPost<unknown>({ access }, peer, `/sessions/${encodeURIComponent(id)}/act`, { action, args, ...(key ? { key } : {}) }, centralName(ctx));
+  if (!r.ok) {
+    // The connection ended before an answer: it may have been done all the same.
+    if (r.reason === 'offline') {
+      throw new ToolError('UNAVAILABLE', `No answer from that computer, so it may or may not have been done: ${refusalWords(r.reason, access.selfName())}.`, 'Look with computer_session_get before trying again.');
+    }
+    const words = r.reason === 'not-allowed' ? notAllowed : r.reason === 'old-version' ? 'its AASC cannot be acted on yet; update AASC there' : refusalWords(r.reason, access.selfName());
+    throw new ToolError(REFUSAL_CODES[r.reason], `Not done. That computer: ${words}.`, LIST_HINT);
+  }
+  const parsed = ActDoneSchema.safeParse(r.data);
+  if (!parsed.success) throw new ToolError('UPSTREAM', 'That computer answered with nothing readable.', 'computer_session_get shows the session as it is now.');
+  return {
+    data: { computer: peerName(peer), computerId: peer.id, sessionId: parsed.data.sessionId, action: parsed.data.action, done: parsed.data.done },
+    summary: `${peer.name}: ${parsed.data.done}.`,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Full control (Dec 31 2026): computer_session_end, computer_session_start. Both ask the person here first.
+// ---------------------------------------------------------------------------
+
+const levelWords = (self: string, level: string, command: string): string =>
+  `its owner has not allowed this computer's centrals to do that. On that computer, open Settings → Account, find ` +
+  `${JSON.stringify(oneLine(self, 60))} under Devices and set "Its centrals can" to ${JSON.stringify(level)} (or run aasc-server peer-control ${command} there)`;
+
+const END_WORDS: Readonly<Record<(typeof END_ACTIONS)[number], string>> = {
+  kill: 'end', archive: 'end and archive', restart: 'restart', switch_agent: 'switch the agent of',
+};
+
+function requireAgent(args: { action: string; agent?: string }): void {
+  if (args.action === 'switch_agent' && args.agent === undefined) throw new ToolError('INVALID', 'switch_agent needs the agent to switch to.', 'Pass agent.');
+}
+
+const computerSessionEnd = defineTool({
+  name: 'computer_session_end',
+  toolset: 'sessions',
+  title: 'End or restart a session on another computer',
+  description:
+    'Ends (kill), archives, restarts or switches the agent of a session on another of the person’s computers, through that ' +
+    'computer’s own AASC. It always asks the person first. switch_agent needs `agent`. Give the whole session id that ' +
+    'computer_session_list returns, not the short one. Needs that computer’s owner to have allowed ending and restarting. ' +
+    'Global centrals only.',
+  risk: 'destructive',
+  phase: 5,
+  askEveryTime: true,
+  input: {
+    computer: COMPUTER_REF,
+    id: PEER_SESSION_REF,
+    action: z.enum(END_ACTIONS).describe('What to do.'),
+    agent: z.enum(['claude', 'codex', 'opencode', 'antigravity']).optional().describe('For switch_agent: the agent it goes on with.'),
+  },
+  async confirm(args, ctx) {
+    requireGlobal(ctx);
+    requireAgent(args);
+    // Read there, so the person is asked about the session as it is, under its own name.
+    const target = await sharedSessionForLink(ctx, args.computer, args.id);
+    const to = args.action === 'switch_agent' ? ` to ${args.agent}` : '';
     return {
-      data: { computer: peerName(peer), computerId: peer.id, sessionId: parsed.data.sessionId, action: parsed.data.action, done: parsed.data.done },
-      summary: `${peer.name}: ${parsed.data.done}.`,
+      summary: `${END_WORDS[args.action]} the session ${JSON.stringify(oneLine(target.title, 80))} (${plain(target.sessionId, 12)}) on ${JSON.stringify(oneLine(target.computer, 40))}${to}`,
+      fingerprint: `${target.computerId}:${target.sessionId}:${args.action}${to}`,
+    };
+  },
+  async run(args, ctx) {
+    requireGlobal(ctx);
+    requireAgent(args);
+    const access = requireAccess();
+    const peer = resolvePeer(access, args.computer);
+    const target = await sharedSessionForLink(ctx, args.computer, args.id);
+    const refused = levelWords(access.selfName(), '…and end or restart them', 'allow-manage <name>');
+    return act(ctx, access, peer, target.sessionId, args.action, args.action === 'switch_agent' ? { to: args.agent } : {}, refused);
+  },
+});
+
+const computerSessionStart = defineTool({
+  name: 'computer_session_start',
+  toolset: 'sessions',
+  title: 'Start a session on another computer',
+  description:
+    'Starts a Claude Code or Codex session in a folder on another of the person’s computers. It always asks the person first. ' +
+    'Needs that computer’s owner to have given this computer’s centrals Full control. The folder is a whole path there: ' +
+    'computer_session_list shows the ones its sessions use. Then give it work with computer_session_ask. Global centrals only.',
+  risk: 'destructive',
+  phase: 5,
+  askEveryTime: true,
+  input: {
+    computer: COMPUTER_REF,
+    folder: z.string().min(1).max(4_096).describe('The folder there, as a whole path.'),
+    agent: z.enum(['claude', 'codex']).default('claude').describe('Which agent.'),
+  },
+  confirm(args, ctx) {
+    requireGlobal(ctx);
+    const peer = resolvePeer(requireAccess(), args.computer);
+    const folder = args.folder.length > 160 ? `…${args.folder.slice(-159)}` : args.folder;
+    return {
+      summary: `start a ${args.agent} session on ${JSON.stringify(oneLine(peer.name, 40))} in ${JSON.stringify(oneLine(folder, 160))}`,
+      fingerprint: `${peer.id}:${args.agent}:${args.folder}`,
+    };
+  },
+  async run(args, ctx) {
+    requireGlobal(ctx);
+    const access = requireAccess();
+    const peer = resolvePeer(access, args.computer);
+    const r = await peerPost<unknown>({ access }, peer, '/start', { folder: args.folder, agent: args.agent }, centralName(ctx));
+    if (!r.ok) {
+      // A computer that gave no Full control, and one too old to know it, both answer that there is no such route.
+      const words = r.reason === 'not-allowed' || r.reason === 'not-found'
+        ? `${levelWords(access.selfName(), 'Full control', 'allow-full <name>')}, or the folder is not there or may not hold a session`
+        : r.reason === 'busy' ? 'this computer has started as many sessions there as one hour allows'
+        : r.reason === 'old-version' ? 'its AASC cannot start sessions for another computer yet; update AASC there' : refusalWords(r.reason, access.selfName());
+      throw new ToolError(REFUSAL_CODES[r.reason], `Not started. That computer: ${words}.`, LIST_HINT);
+    }
+    const parsed = z.object({ sessionId: z.string().regex(PEER_ID_RE) }).safeParse(r.data);
+    if (!parsed.success) throw new ToolError('UPSTREAM', 'That computer answered with nothing readable.', 'computer_session_list shows whether it started.');
+    return {
+      data: { computer: peerName(peer), computerId: peer.id, sessionId: parsed.data.sessionId, agent: args.agent },
+      summary: `Started a ${args.agent} session on ${peer.name}: ${parsed.data.sessionId}. It takes a moment to be ready; its id changes once its agent reports in, so find it again with computer_session_list.`,
     };
   },
 });
@@ -692,7 +835,7 @@ export async function sharedSessionForLink(
   return { computerId: peer.id, computer: peer.name, sessionId: parsed.data.id, title: parsed.data.title };
 }
 
-export const computerTools: readonly ToolDef[] = [computerList, computerSessionList, computerSessionGet, computerSessionAsk, computerAskWait, computerSessionAct];
+export const computerTools: readonly ToolDef[] = [computerList, computerSessionList, computerSessionGet, computerSessionAsk, computerAskWait, computerSessionAct, computerSessionEnd, computerSessionStart];
 
 /** The tools only a global central is given (registry.ts `toolsFor`). */
 export const GLOBAL_ONLY_TOOLS: ReadonlySet<string> = new Set(computerTools.map((t) => t.name));

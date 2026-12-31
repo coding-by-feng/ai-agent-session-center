@@ -17,7 +17,7 @@ interface FakeSession { sessionId: string; remoteVisible?: boolean }
 let store: AlertStore;
 let sessions: Map<string, FakeSession>;
 let aliases: Map<string, string>;
-let published: Array<{ local: AlertsUpdatePayload; remote: AlertsUpdatePayload }>;
+let published: Array<{ local: AlertsUpdatePayload; remote: AlertsUpdatePayload; full: AlertsUpdatePayload }>;
 let service: AlertsService;
 let server: Server;
 let base = '';
@@ -38,7 +38,8 @@ beforeEach(async () => {
     clientId: (req: Request) => String(req.headers['x-aasc-client-id'] ?? ''),
     getSession: (id) => sessions.get(aliases.get(id) ?? id) ?? null,
     canSee: (isLocal, s) => isLocal || s.remoteVisible === true,
-    publish: (local, remote) => { published.push({ local, remote }); },
+    seesAll: (req: Request) => req.headers['x-test-remote'] !== '1' || req.headers['x-test-full'] === '1',
+    publish: (local, remote, full) => { published.push({ local, remote, full }); },
   });
   const a = express();
   a.use(express.json());
@@ -176,6 +177,19 @@ describe('the broadcast', () => {
     expect(last.local).toEqual({ type: 'alerts_update', alerts: [expect.objectContaining({ id: 'a2' })] });
     expect(last.remote).toEqual({ type: 'alerts_update', alerts: [] });
     expect(published[1].remote.alerts.map((a) => a.id)).toEqual(['a1']);
+  });
+
+  // Dec 31 2026: a paired computer with Full control here.
+  it('gives a computer with Full control an unshared session’s alert, without the central’s id, and lets it dismiss it', async () => {
+    await raise({ sessionId: 's2' });
+    expect(published.at(-1)!.full.alerts).toEqual([expect.objectContaining({ sessionId: 's2', centralId: '' })]);
+    const headers = { 'x-test-remote': '1' };
+    const read = async (h: Record<string, string>) => ((await (await fetch(`${base}/alerts`, { headers: h })).json()) as { alerts: RaisedAlert[] }).alerts;
+    expect(await read(headers)).toEqual([]);
+    const [alert] = await read({ ...headers, 'x-test-full': '1' });
+    expect(alert.sessionId).toBe('s2');
+    expect((await fetch(`${base}/alerts/${alert.id}/dismiss`, { method: 'POST', headers })).status).toBe(404);
+    expect((await fetch(`${base}/alerts/${alert.id}/dismiss`, { method: 'POST', headers: { ...headers, 'x-test-full': '1' } })).status).toBe(200);
   });
 
   it('re-sends on republish (a session was shared or hidden)', async () => {

@@ -4,12 +4,14 @@
  * device (or an older server) the list is null and the switch is not drawn.
  */
 import { z } from 'zod';
+import { windowKey } from './computersApi';
 
 /**
  * One ladder, each level including the ones before it: `ask` (R2, Dec 10 2026) sends prompts, `act` (R3) changes a
  * session, `manage` (Dec 19 2026) ends, archives, restarts or switches its agent.
+ * `full` (Dec 31 2026) does all of that on every session, shared or not, starts new ones and changes project files.
  */
-export const PEER_LEVELS = ['off', 'read', 'ask', 'act', 'manage'] as const;
+export const PEER_LEVELS = ['off', 'read', 'ask', 'act', 'manage', 'full'] as const;
 export type PeerLevel = (typeof PEER_LEVELS)[number];
 
 const ComputerSchema = z.object({
@@ -39,12 +41,15 @@ export async function loadPeerLevels(signal?: AbortSignal): Promise<Map<string, 
   }
 }
 
-/** Set its centrals' level (`level`) or its people's (`people`). */
+/** Set its centrals' level (`level`) or its people's (`people`). Full control is turned on in the app's own window only. */
 export async function setPeerLevel(computerId: string, change: { level?: PeerLevel; people?: PeerLevel }): Promise<void> {
+  const key = await windowKey();
   const res = await fetch(`/api/peer-control/computers/${encodeURIComponent(computerId)}`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(key ? { 'X-AASC-Window': key } : {}) },
     body: JSON.stringify(change),
   });
-  if (!res.ok) throw new Error('Could not change what that computer may do here. Try again.');
+  if (res.ok) return;
+  const said = (await res.json().catch(() => null)) as { error?: unknown; code?: unknown } | null;
+  throw new Error(said?.code === 'WINDOW_ONLY' && typeof said.error === 'string' ? said.error : 'Could not change what that computer may do here. Try again.');
 }

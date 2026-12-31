@@ -1,7 +1,7 @@
 /**
  * @module memberRoutes
- * A team member's file and start routes on Peer Control (Dec 20 2026, device-parity plan Part E). Only a member's
- * device reaches them (a paired computer or a phone gets 404), and only as far as its grant's `files` and `canStart`
+ * A team member's file and start routes on Peer Control (Dec 20 2026, device-parity plan Part E), and since Dec 31 2026
+ * a paired computer's with Full control (FULL_GRANT). Any other paired computer or a phone gets 404. They reach only as far as the grant's `files` and `canStart`
  * switches say: the level ladder (`read`/`act`/`manage`) is checked by the router as for every other call.
  *
  *   GET  /sessions/:id/files?path=   a folder's entries or a text file, under that session's project folder (files ≥ read)
@@ -27,7 +27,15 @@ export interface MemberGrantView {
   mayStart(realFolder: string): boolean;
   /** Where it may start sessions: the granted project folders, 'any' for a whole-computer grant, [] for none. */
   startFolders(): string[] | 'any';
+  /** Full control: the home folder itself may be a session's folder too, as in this computer's own window. */
+  home?: boolean;
+  startsPerHour?: number;
 }
+
+/** Full control (records.ts `full`): every session's project files and any folder. Secret files stay out (memberFiles.ts). */
+export const FULL_GRANT: MemberGrantView = {
+  files: () => 'write', mayStart: () => true, startFolders: () => 'any', home: true, startsPerHour: 60,
+};
 
 /** A member may start at most this many sessions an hour on this computer. */
 export const MEMBER_STARTS_PER_HOUR = 10;
@@ -40,7 +48,7 @@ export interface MemberRouteContext {
   record(p: { id: string }, action: NewPeerActivity['action'], sessionId: string | null, outcome: 'ok' | 'not-found' | 'not-allowed' | 'refused', act: string): void;
   /** The sessions this caller sees (its grants). */
   visible(p: { id: string; member: unknown }): Session[];
-  grantOf(computerId: string): MemberGrantView | null;
+  grantOf(p: { id: string; member: unknown }): MemberGrantView | null;
   acts?: PeerActDeps;
   fail(res: Response, status: number, error: string): void;
 }
@@ -59,7 +67,7 @@ export function mountMemberRoutes(router: Router, ctx: MemberRouteContext): void
   const sessionFor = (req: Request, res: Response): { p: { id: string; member: unknown }; grant: MemberGrantView; session: Session } | null => {
     const p = ctx.peerOf(req, res);
     if (!p) return null;
-    const grant = p.member ? ctx.grantOf(p.id) : null;
+    const grant = ctx.grantOf(p);
     const ref = String(req.params.id ?? '');
     const session = grant && ID_RE.test(ref) ? ctx.visible(p).find((s) => s.sessionId === ref) ?? null : null;
     if (!grant || !session || !session.projectPath) {
@@ -116,19 +124,19 @@ export function mountMemberRoutes(router: Router, ctx: MemberRouteContext): void
   router.post('/start', async (req, res) => {
     const p = ctx.peerOf(req, res);
     if (!p) return;
-    const grant = p.member ? ctx.grantOf(p.id) : null;
+    const grant = ctx.grantOf(p);
     if (!grant || !ctx.acts) return ctx.fail(res, 404, 'not-found');
     const body = StartBody.safeParse(req.body);
     if (!body.success) return ctx.fail(res, 400, 'bad-request');
     if (!ctx.allowed(req, res, p, 'act', null, 'read', 'start')) return;
-    const real = await memberStartFolder(body.data.folder, (f) => grant.mayStart(f));
+    const real = await memberStartFolder(body.data.folder, (f) => grant.mayStart(f), grant.home === true);
     if (!real) {
       ctx.record(p, 'act', null, 'not-allowed', 'start');
       return ctx.fail(res, 403, 'not-allowed');
     }
     const now = Date.now();
     const recent = (starts.get(p.id) ?? []).filter((t) => now - t < 3_600_000);
-    if (recent.length >= MEMBER_STARTS_PER_HOUR) {
+    if (recent.length >= (grant.startsPerHour ?? MEMBER_STARTS_PER_HOUR)) {
       starts.set(p.id, recent);
       return ctx.fail(res, 429, 'busy');
     }
@@ -137,7 +145,7 @@ export function mountMemberRoutes(router: Router, ctx: MemberRouteContext): void
       // A fixed command in a checked folder: no startup command, flags or resume, and Claude's folder-trust prompt
       // is left for whoever opens the session (never confirmed for the member).
       const r = await ctx.acts.call(p.id, {
-        method: 'POST', path: '/api/terminals',
+        method: 'POST', path: '/terminals',
         body: { host: 'localhost', workingDir: real, command: body.data.agent, forceNew: true, requireExistingDir: true, autoConfirmTrust: false },
       }, 'person');
       const data = r.data as { ok?: boolean; terminalId?: string } | null;

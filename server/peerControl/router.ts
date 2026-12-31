@@ -36,7 +36,7 @@ import { peerSessionDetail, peerRooms, peerSessionRow } from './view.js';
 import { ACTION_LEVEL, ACT_DONE, ActBody, actCall, type PeerCall } from './acts.js';
 import { applyQueueOp } from './queueOps.js';
 import { roomPathOf } from '../../src/lib/roomTree.js';
-import { mountMemberRoutes, type MemberGrantView } from './memberRoutes.js';
+import { FULL_GRANT, mountMemberRoutes, type MemberGrantView } from './memberRoutes.js';
 
 /** How the request reached this computer. Only `tailnet` and `https` are accepted on the peer routes. */
 export type PeerChannel = 'local' | 'lan' | 'tailnet' | 'https' | 'public';
@@ -62,6 +62,10 @@ export interface PeerControlRouterDeps {
   /** The active paired computers (desktop devices). */
   pairedComputers(): PairedComputer[];
   levels: PeerLevelStore;
+  /** May this request turn Full control on? Only this computer's own window, where there is one. Absent: yes. */
+  mayGrantFull?(req: Request): boolean;
+  /** The owner changed a level: Full control starts or ends at once (wiring.ts). */
+  onLevelsChanged?(): void;
   activity: PeerActivityLog;
   /** R2: asks. Absent (tests of R1, a build without them): the ask routes answer 404 as an older computer would. */
   asks?: PeerAskDeps;
@@ -207,12 +211,18 @@ export function createPeerControlRouter(deps: PeerControlRouterDeps): Router {
   router.put('/computers/:computerId', ownerOnly, (req, res) => {
     const id = str(req.params.computerId);
     const parsed = LevelBody.safeParse(req.body);
-    if (!parsed.success) return fail(res, 400, 'level must be off, read, ask, act or manage');
+    if (!parsed.success) return fail(res, 400, 'level must be off, read, ask, act, manage or full');
     const computer = deps.pairedComputers().find((c) => c.id === id);
     if (!computer) return fail(res, 404, 'No paired computer has that id.');
+    // Both levels are written together, the one not named as it reads now: changing one never moves the other.
+    const now = deps.levels.levelsOf(computer.id, computer.origin ?? 'code');
+    // A program on this computer passes the loopback gate too, and must not hand itself out: raising a level to Full
+    // control takes the window (as a phone's switch does). Leaving one that is already full as it is needs nothing.
+    const raises = (parsed.data.level === 'full' && now.central !== 'full') || (parsed.data.people === 'full' && now.people !== 'full');
+    if (raises && deps.mayGrantFull && !deps.mayGrantFull(req)) {
+      return void res.status(403).json({ success: false, error: 'Turn Full control on in the AASC app’s own window on this computer.', code: 'WINDOW_ONLY' });
+    }
     try {
-      // Both levels are written together, the one not named as it reads now: changing one never moves the other.
-      const now = deps.levels.levelsOf(computer.id, computer.origin ?? 'code');
       deps.levels.setBoth(computer.id, computer.label, {
         central: parsed.data.level ?? now.central,
         people: parsed.data.people ?? now.people,
@@ -221,6 +231,7 @@ export function createPeerControlRouter(deps: PeerControlRouterDeps): Router {
       log.error('peer-control', `could not save the level: ${err instanceof Error ? err.message : String(err)}`);
       return fail(res, 500, 'Could not save the setting.');
     }
+    deps.onLevelsChanged?.();
     const both = deps.levels.levelsOf(computer.id, computer.origin ?? 'code');
     res.json({ success: true, data: { computerId: computer.id, level: both.central, people: both.people } });
   });
@@ -231,9 +242,14 @@ export function createPeerControlRouter(deps: PeerControlRouterDeps): Router {
 
   // ---- a paired computer's central ----
   type MemberRule = (session: Session) => Exclude<PeerLevel, 'off'> | null;
-  type Peer = { id: string; label: string; central: string; actor: PeerActor; member: MemberRule | null };
-  /** What this caller may see: its team's grants for a member, sharing for a paired computer. */
-  const sees = (p: Peer) => (s: Session): boolean => (p.member ? p.member(s) !== null : deps.canSee(s));
+  type Peer = { id: string; label: string; central: string; actor: PeerActor; member: MemberRule | null; full: boolean };
+  /**
+   * What this caller may see: its team's grants for a member; sharing for a paired computer, everything with Full
+   * control. A central there never gets this computer's own centrals from it: no central steers another
+   * (mcp/policy.ts), and theirs would lend it their tools.
+   */
+  const sees = (p: Peer) => (s: Session): boolean =>
+    (p.member ? p.member(s) !== null : (p.full && !(p.actor === 'central' && s.central)) || deps.canSee(s));
   const recent = new Map<string, number[]>();
   /** A sliding minute per computer; true when this call is over the limit. */
   const overLimit = (computerId: string, now = Date.now()): boolean => {
@@ -259,7 +275,8 @@ export function createPeerControlRouter(deps: PeerControlRouterDeps): Router {
       fail(res, 429, 'Too many requests');
       return null;
     }
-    return { ...computer, central: centralNameOf(req), actor: actorOf(req), member: deps.memberRule?.(computer.id) ?? null };
+    const p: Peer = { ...computer, central: centralNameOf(req), actor: actorOf(req), member: deps.memberRule?.(computer.id) ?? null, full: false };
+    return { ...p, full: p.member === null && levelFor(p) === 'full' && ACCEPTED_CHANNELS.has(deps.channelOf(req)) };
   };
   const RANK: readonly PeerLevel[] = PEER_LEVELS;
   /**
@@ -283,6 +300,10 @@ export function createPeerControlRouter(deps: PeerControlRouterDeps): Router {
     const both = deps.levels.levelsOf(p.id, origin);
     return p.actor === 'people' ? both.people : both.central;
   };
+  /** The level as another computer is told it: one from before Full control knows no level above `manage`. */
+  const told = (level: PeerLevel) => (level === 'full' ? { level: 'manage' as const, full: true } : { level });
+  /** Files and new sessions: a member's by its grant, all of them with Full control, else none. */
+  const grantFor = (p: Peer): MemberGrantView | null => (p.member ? deps.memberGrant?.(p.id) ?? null : p.full ? FULL_GRANT : null);
   const record = (p: Peer, action: NewPeerActivity['action'], sessionId: string | null, outcome: PeerOutcome, act?: string): void => {
     try {
       deps.activity.add({
@@ -321,18 +342,19 @@ export function createPeerControlRouter(deps: PeerControlRouterDeps): Router {
     const rooms = deps.rooms();
     record(p, 'list', null, 'ok');
     // A member's grant also says what it may do with files and where it may start sessions (memberRoutes.ts).
-    const grant = p.member ? deps.memberGrant?.(p.id) ?? null : null;
+    const grant = grantFor(p);
+    const files = (s: Session) => (grant && s.projectPath ? { files: grant.files(s) } : {});
     const memberRow = (s: Session) => ({
       // The limit line is about the owner's plan, not this session: a team member isn't told it.
-      ...peerSessionRow(s, rooms), usageLimit: null, level: p.member?.(s), ...(grant && s.projectPath ? { files: grant.files(s) } : {}),
+      ...peerSessionRow(s, rooms), usageLimit: null, level: p.member?.(s), ...files(s),
     });
     const startFolders = grant?.startFolders() ?? [];
     res.json({
       success: true,
       data: {
-        level: levelFor(p),
+        ...told(levelFor(p)),
         // A member's level differs per session (its grants): each row says it, so its window draws only what's allowed.
-        sessions: shared.map((s) => (p.member ? memberRow(s) : peerSessionRow(s, rooms))),
+        sessions: shared.map((s) => (p.member ? memberRow(s) : { ...peerSessionRow(s, rooms), ...files(s) })),
         rooms: peerRooms(shared, rooms),
         // A team member is never told how much else runs here.
         hidden: p.member ? 0 : live.length - shared.length,
@@ -365,18 +387,16 @@ export function createPeerControlRouter(deps: PeerControlRouterDeps): Router {
   });
 
   // ---- Plan Part E: a team member's files and new sessions (memberRoutes.ts) ----
-  if (deps.memberGrant) {
-    const grantOf = deps.memberGrant;
-    mountMemberRoutes(router, {
-      peerOf,
-      allowed: (req, res, p, action, sessionId, needed, act) => allowed(req, res, p as Peer, action, sessionId, needed, act),
-      record: (p, action, sessionId, outcome, act) => record(p as Peer, action, sessionId, outcome, act),
-      visible: (p) => deps.sessions().filter((s) => s.status !== 'ended' && sees(p as Peer)(s)),
-      grantOf: (computerId) => grantOf(computerId),
-      ...(deps.acts ? { acts: deps.acts } : {}),
-      fail,
-    });
-  }
+  // Since Dec 31 2026 a paired computer with Full control too; any other computer gets 404 there.
+  mountMemberRoutes(router, {
+    peerOf,
+    allowed: (req, res, p, action, sessionId, needed, act) => allowed(req, res, p as Peer, action, sessionId, needed, act),
+    record: (p, action, sessionId, outcome, act) => record(p as Peer, action, sessionId, outcome, act),
+    visible: (p) => deps.sessions().filter((s) => s.status !== 'ended' && sees(p as Peer)(s)),
+    grantOf: (p) => grantFor(p as Peer),
+    ...(deps.acts ? { acts: deps.acts } : {}),
+    fail,
+  });
 
   // ---- R3: acts (Dec 15 2026); people, manage, queue items and write keys (plan Part A, Dec 19 2026) ----
   const acts = deps.acts;

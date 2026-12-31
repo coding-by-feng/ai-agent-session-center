@@ -45,7 +45,7 @@ Commands:
   keep-awake            keep this box from sleeping · off|busy|always|status
   central-grants        centrals' "Always allow" grants · list|remove <centralId> <tool>
   allow-without-asking  let sessions create, message, close and kill each other with no Allow card · on|off|status
-  peer-control          let a paired computer's centrals read (and ask) shared sessions · allow|allow-ask|off <computer> · activity
+  peer-control          what a paired computer may do here · allow|allow-ask|allow-act|allow-manage|allow-full|off <computer> · people <computer> <level> · activity
   review-link           a self-approving pairing link for a reviewer's computer · create [--days N] [--uses N]|list|revoke <ref>
   agenda-sync           the agenda's AASC Cloud sync (on while signed in) · status · now
   sleep-idle            close the CLI of a session left idle, to free memory · off|<minutes>|status

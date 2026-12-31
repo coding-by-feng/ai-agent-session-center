@@ -11,8 +11,10 @@ import type { Pairings } from '@/hooks/usePairings';
 import { openedComputer, removalPlan, type DeviceRow } from '@/lib/accountDeviceList';
 import { deviceWords } from '@/lib/accountDevices';
 import type { MessageKey } from '@/lib/i18n';
+import { computersAvailable } from '@/lib/computersApi';
 import { loadFullControl, setFullControl, type FullControlEntry, type PairedPhone } from '@/lib/mobilePairingApi';
-import { setPeerLevel, type PeerComputer, type PeerLevel } from '@/lib/peerControlApi';
+import { PEER_LEVELS, setPeerLevel, type PeerComputer, type PeerLevel } from '@/lib/peerControlApi';
+import { refreshComputer, useComputerControlStore } from '@/stores/computerControlStore';
 import { useLanguageStore, useT } from '@/stores/languageStore';
 import styles from '@/styles/modules/UserCenter.module.css';
 import type { RemoteComputerCheck } from '@/types/electron';
@@ -22,7 +24,6 @@ import { ago, dayOf, reason } from './words';
 
 /** The server's cap on a name (deviceAuth MAX_LABEL). */
 const MAX_NAME = 80;
-const PEER_LEVELS: readonly PeerLevel[] = ['off', 'read', 'ask', 'act', 'manage'];
 
 export interface DeviceDetailsProps {
   id: string;
@@ -59,6 +60,7 @@ export default function DeviceDetails(props: DeviceDetailsProps) {
     <div id={id} className={styles.details}>
       {paired && paired.fullControl !== undefined && <FullControl phone={paired} pairings={pairings} onError={setError} />}
       {peer && <PeerLines computer={peer} now={pairings.now} onChanged={onPeerChanged} onError={setError} />}
+      <ThereLine row={row} online={check?.state === 'online'} />
       <LastConnection row={row} check={check} reach={reach} now={pairings.now} />
       <About row={row} />
       {error && <p className={styles.error} role="alert">{error}</p>}
@@ -160,14 +162,33 @@ function PeerLines({ computer, now, onChanged, onError }: {
   return (
     <>
       {computer.people !== undefined && (
-        <Line title={t('uc.peer.people')}>
+        <Line title={t('uc.peer.people')} detail={computer.people === 'full' ? t('uc.peer.full.hint') : null}>
           <NativeSelect aria-label={t('uc.peer.people')} value={computer.people} options={options} disabled={busy} onChange={(people) => void save({ people })} />
         </Line>
       )}
-      <Line title={t('uc.peer.centrals')} detail={lastRead}>
+      <Line title={t('uc.peer.centrals')} detail={[computer.level === 'full' ? t('uc.peer.full.hint') : null, lastRead].filter(Boolean).join(' ') || null}>
         <NativeSelect aria-label={t('uc.peer.centrals')} value={computer.level} options={options} disabled={busy} onChange={(level) => void save({ level })} />
       </Line>
     </>
+  );
+}
+
+/** The other direction: what that computer's owner lets people here do there. Only its owner changes it, on that computer. */
+function ThereLine({ row, online }: { row: DeviceRow; online: boolean }) {
+  const t = useT();
+  const id = openedComputer(row)?.id ?? null;
+  const control = useComputerControlStore((s) => (id ? s.byComputer[id] : undefined));
+  const refused = useComputerControlStore((s) => (id ? s.errors[id]?.code === 'not-allowed' : false));
+  useEffect(() => {
+    if (id && online && computersAvailable()) void refreshComputer(id);
+  }, [id, online]);
+  const level = control ? (control.full ? 'full' : control.level) : refused ? 'off' : null;
+  if (!online || level === null) return null;
+  return (
+    <Line
+      title={t('uc.peer.there')}
+      detail={level === 'full' ? t('uc.peer.there.full') : `${t(`uc.peer.there.${level}`)} ${t('uc.peer.there.how', { device: row.name })}`}
+    />
   );
 }
 

@@ -60,6 +60,16 @@ export function canSeeSession(
 }
 
 /**
+ * The same question for a device that is never this computer. `everything`: its owner gave it Full control here
+ * (peerControl/fullAccess.ts), so sharing doesn't limit it. The session must still exist: `canSeeSession(true, null)`
+ * is yes because this computer may ask about anything, and through a remote gate that yes would let a name that is no
+ * session (`/sessions/Clear-All`), or one only history knows, past it (security review, Dec 31 2026).
+ */
+export function remoteSeesSession(everything: boolean, session: VisibilityCandidate | null | undefined): boolean {
+  return session != null && canSeeSession(everything, session);
+}
+
+/**
  * The subset of a session map/record this client may see.
  *
  * Returns the input object unchanged for a local client — the overwhelmingly

@@ -129,7 +129,7 @@ describe('the lists', () => {
   it('name real tools, and never one that leaves the Mac, shares a session or uninstalls', () => {
     for (const name of [...FREE_TOOLS, ...FREE_SELF_TOOLS]) expect(byName(name), name).toBeDefined();
     const asks = everyTool.filter((t) => WAITS_FOR_PERSON.has(t.risk) && !mayRunFreely(t)).map((t) => t.name);
-    expect(asks.filter((n) => !n.startsWith('cloud_')).sort()).toEqual(['memory_retire', 'resource_uninstall', 'session_set_shared']);
+    expect(asks.filter((n) => !n.startsWith('cloud_')).sort()).toEqual(['computer_session_end', 'computer_session_start', 'memory_retire', 'resource_uninstall', 'session_set_shared']);
     for (const t of everyTool.filter((x) => x.toolset === 'cloud' || x.risk === 'outward')) expect(mayRunFreely(t), t.name).toBe(false);
     // Not even one put on the list by mistake.
     expect(mayRunFreely({ name: 'session_kill', risk: 'outward', toolset: 'sessions' })).toBe(false);

@@ -9,7 +9,7 @@
  *   keep-awake                                keep the box from sleeping: off, busy, always (Nov 27 2026)
  *   central-grants                            list or remove centrals' "Always allow" grants (Dec 4 2026)
  *   allow-without-asking                      let sessions act on each other with no Allow card: on, off (Dec 28 2026)
- *   peer-control                              let a paired computer's centrals read (allow) or also ask (allow-ask) the shared sessions
+ *   peer-control                              what a paired computer may do here: allow … allow-full for its centrals, people <computer> <level> for its people
  *   agenda-sync                               the agenda's AASC Cloud sync, on while signed in: status, now (Dec 8 2026)
  *   review-link                               a self-approving, days-long pairing link for a reviewer's computer (Dec 19 2026)
  *   sleep-idle                                close the CLI of idle sessions, to free memory (Nov 17 2026)

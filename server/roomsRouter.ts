@@ -44,6 +44,8 @@ export interface RoomsServiceDeps {
   seed: () => Room[];
   /** Is the request from this machine? Must be `isLocalRequest`, like every other visibility gate. */
   isLocal: (req: Request) => boolean;
+  /** May it see every session (this machine, or a computer with Full control here)? Absent: `isLocal`. */
+  seesAll?: (req: Request) => boolean;
   /** The caller's device id ('' when anonymous or refused), as `clientIdFromRequest` gives it. */
   clientId: (req: Request) => string;
   /** May this device set the list? The workspace writer's rule (`presence.canWriteWorkspace`). */
@@ -79,6 +81,7 @@ export function createRoomsService(deps: RoomsServiceDeps): RoomsService {
   const newOpId = deps.newOpId ?? randomUUID;
   const opBuckets = new Map<string, { windowStart: number; count: number }>();
 
+  const seesAll = deps.seesAll ?? deps.isLocal;
   const viewFor = (isLocal: boolean): Room[] => roomsViewFor(mirror.get().rooms, isLocal, deps.getSession);
 
   function payload(isLocal: boolean, revision: number): RoomsUpdatePayload {
@@ -107,7 +110,7 @@ export function createRoomsService(deps: RoomsServiceDeps): RoomsService {
   }
 
   router.get('/rooms', (req: Request, res: Response) => {
-    res.json({ ok: true, rooms: viewFor(deps.isLocal(req)), revision: mirror.get().revision });
+    res.json({ ok: true, rooms: viewFor(seesAll(req)), revision: mirror.get().revision });
   });
 
   router.put('/rooms', async (req: Request, res: Response) => {
@@ -129,6 +132,7 @@ export function createRoomsService(deps: RoomsServiceDeps): RoomsService {
 
   router.post('/rooms/ops', async (req: Request, res: Response) => {
     const isLocal = deps.isLocal(req);
+    const all = seesAll(req);
     const clientId = deps.clientId(req);
     // A remote device with no id of its own watches; it never changes shared state.
     if (!isLocal && !clientId) {
@@ -150,7 +154,7 @@ export function createRoomsService(deps: RoomsServiceDeps): RoomsService {
     let forwarded: RoomOp = op;
     if ((op.type === 'move' || op.type === 'create') && op.sessionId !== undefined) {
       const session = deps.getSession(op.sessionId);
-      if (!session || !canSeeSession(isLocal, session)) {
+      if (!session || !canSeeSession(all, session)) {
         respondNotFound(res, 'Session');
         return;
       }
@@ -159,7 +163,7 @@ export function createRoomsService(deps: RoomsServiceDeps): RoomsService {
 
     // A room the caller can't see is "not found" too: its copy of the list is the
     // only one it may act on. A reorder names rooms only, every one of them checked.
-    const visibleIds = new Set(viewFor(isLocal).map((r) => r.id));
+    const visibleIds = new Set(viewFor(all).map((r) => r.id));
     if (op.type === 'reorder' && !op.roomIds.every((id) => visibleIds.has(id))) {
       respondNotFound(res, 'Room');
       return;
@@ -188,7 +192,7 @@ export function createRoomsService(deps: RoomsServiceDeps): RoomsService {
       const reachesHidden = op.type === 'delete' || op.type === 'alert-level';
       // A level also reaches its sub-rooms that have none of their own (Dec 14 2026 review).
       const reach = room && op.type === 'alert-level' ? { ...room, sessionIds: [...sessionsReachedByRoomLevel(whole, room.id)] } : room;
-      if (reachesHidden && reach && hiddenSessionCount(reach, isLocal, deps.getSession) > 0) {
+      if (reachesHidden && reach && hiddenSessionCount(reach, all, deps.getSession) > 0) {
         res.status(409).json({ ok: false, error: 'room-has-hidden-sessions' });
         return;
       }

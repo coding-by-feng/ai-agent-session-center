@@ -12,6 +12,8 @@ import { isPrivateLanAddress, isTailnetAddress } from '../networkInfo.js';
 import { isEncryptedSocket } from '../lanTls.js';
 import { isLocalRequest } from '../requestLocality.js';
 import { canSeeSession } from '../sessionVisibility.js';
+import { loadFullComputers, notePeerClient } from './fullComputers.js';
+import { hasWindowKey } from '../computersRouter.js';
 import { createPeerActivityLog, createPeerLevelStore, peerControlDataDir } from './records.js';
 import { createPeerControlRouter, type PeerActDeps, type PeerAskDeps, type PeerChannel, type PeerControlRouterDeps, type PeerQueueDeps } from './router.js';
 import { WS_TYPES } from '../constants.js';
@@ -27,6 +29,8 @@ export interface PeerControlWiring {
   memberRule?: PeerControlRouterDeps['memberRule'];
   /** A team member's device: never listed among the paired computers the owner turns Peer Control on for. */
   isMember?: (computerId: string) => boolean;
+  /** This launch's window key: turning Full control on needs it. Null on a server without a window. */
+  windowKey?: string | null;
   /** Plan Part E: a member's `files` and `canStart` switches (router.ts `memberGrant`). */
   memberGrant?: PeerControlRouterDeps['memberGrant'];
 }
@@ -120,6 +124,7 @@ export function createPeerActDeps(): PeerActDeps {
         authToken: internalAuthToken,
       });
       clients.set(key, c);
+      if (as === 'person') notePeerClient(key, computerId);
     }
     return c;
   };
@@ -156,6 +161,9 @@ export function createPeerQueueDeps(): PeerQueueDeps {
 
 export function createPeerControlWiring(wiring: PeerControlWiring): Router {
   const dir = peerControlDataDir();
+  const levels = createPeerLevelStore(dir);
+  const memberRuleOf = (id: string) => wiring.memberRule?.(id) ?? null;
+  loadFullComputers(levels.list(), memberRuleOf);
   return createPeerControlRouter({
     isLocal: (req) => isLocalRequest(req),
     computerOf,
@@ -168,7 +176,13 @@ export function createPeerControlWiring(wiring: PeerControlWiring): Router {
         .listLive()
         .filter((d) => d.platform === 'desktop' && d.status === 'active' && !wiring.isMember?.(d.id))
         .map((d) => ({ id: d.id, label: d.label, lastSeenAt: d.lastSeenAt ?? null, origin: d.origin === 'account' ? 'account' as const : 'code' as const })),
-    levels: createPeerLevelStore(dir),
+    levels,
+    mayGrantFull: (req) => !wiring.windowKey || hasWindowKey(req, wiring.windowKey),
+    // What a live connection may see changed: it is closed, and comes back with the right list and nothing it held.
+    onLevelsChanged: () => {
+      const changed = loadFullComputers(levels.list(), memberRuleOf);
+      if (changed.length > 0) void import('../wsManager.js').then(({ disconnectDevice }) => changed.forEach((id) => disconnectDevice(id)));
+    },
     activity: createPeerActivityLog(dir),
     asks: createPeerAskDeps(),
     acts: createPeerActDeps(),

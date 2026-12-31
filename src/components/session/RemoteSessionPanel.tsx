@@ -31,6 +31,7 @@ import TerminalCommandMenu from '@/components/terminal/TerminalCommandMenu';
 import type { RemoteRelayAPI, RemoteRelaySession, RemoteRelayState } from '@/types/electron';
 import { RemoteConversation, RemoteDialogCard, RemoteQueue, RemoteTabBar, type RemoteTab } from './RemoteSessionTabs';
 import { useRemoteControl } from '@/hooks/useRemoteControl';
+import { levelAllows } from '@/lib/computersApi';
 import { runRemoteAct } from './runRemoteAct';
 import RemoteFilesTab from './RemoteFilesTab';
 import term from '@/styles/modules/Terminal.module.css';
@@ -336,7 +337,7 @@ function SessionPane({ view, relay, connection, active, onRetry, onClose }: {
             autoScrollEnabled={terminal.autoScrollEnabled}
             onToggleAutoScroll={terminal.toggleAutoScroll}
             onRefreshOutput={terminal.refreshOutput}
-            onRestart={control.level === 'manage' && control.row ? restart : undefined}
+            onRestart={levelAllows(control.level, 'manage') && control.row ? restart : undefined}
             restartPending={restarting}
             onToggleSearch={findSeq ? closeFind : openFind}
             searchOpen={!!findSeq}

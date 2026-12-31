@@ -43,7 +43,10 @@ export interface AlertsServiceDeps {
   /** The visibility rule (`canSeeSession`). */
   canSee: (isLocal: boolean, session: AlertSessionRef) => boolean;
   /** Send this machine's copy and remote devices' cut. */
-  publish: (local: AlertsUpdatePayload, remote: AlertsUpdatePayload) => Promise<void> | void;
+  /** Does this request see every session (this machine, or a computer with Full control here)? Absent: `isLocal`. */
+  seesAll?: (req: Request) => boolean;
+  /** `full`: the copy for a computer with Full control here: every session's alerts, no central's id. */
+  publish: (local: AlertsUpdatePayload, remote: AlertsUpdatePayload, full: AlertsUpdatePayload) => Promise<void> | void;
 }
 
 export interface AlertsService {
@@ -66,18 +69,19 @@ export function createAlertsService(deps: AlertsServiceDeps): AlertsService {
   const router = Router();
 
   /** The alerts as a device may see them, under the sessions' current ids. */
-  function viewFor(isLocal: boolean): RaisedAlert[] {
+  const seesAll = deps.seesAll ?? deps.isLocal;
+  function viewFor(isLocal: boolean, everything = isLocal): RaisedAlert[] {
     const out: RaisedAlert[] = [];
     for (const alert of deps.store.list()) {
       const session = deps.getSession(alert.sessionId);
-      if (!session || !deps.canSee(isLocal, session)) continue;
+      if (!session || !deps.canSee(everything, session)) continue;
       const card = alert.centralSessionId ? deps.getSession(alert.centralSessionId) : null;
       out.push({
         ...alert,
         sessionId: session.sessionId,
         // Centrals are this Mac's own (their list and feeds are local-only): another device never learns one's id.
         centralId: isLocal ? alert.centralId : '',
-        centralSessionId: card && deps.canSee(isLocal, card) ? card.sessionId : null,
+        centralSessionId: card && deps.canSee(everything, card) ? card.sessionId : null,
       });
     }
     return out;
@@ -85,7 +89,10 @@ export function createAlertsService(deps: AlertsServiceDeps): AlertsService {
 
   function publish(): void {
     void Promise.resolve(
-      deps.publish({ type: 'alerts_update', alerts: viewFor(true) }, { type: 'alerts_update', alerts: viewFor(false) }),
+      deps.publish(
+        { type: 'alerts_update', alerts: viewFor(true) }, { type: 'alerts_update', alerts: viewFor(false) },
+        { type: 'alerts_update', alerts: viewFor(false, true) },
+      ),
     ).catch(() => { /* a failed broadcast is retried by the next change; GET /alerts on reconnect fills the gap */ });
   }
 
@@ -94,7 +101,7 @@ export function createAlertsService(deps: AlertsServiceDeps): AlertsService {
   sweepTimer.unref?.();
 
   router.get('/alerts', (req: Request, res: Response) => {
-    res.json({ ok: true, alerts: viewFor(deps.isLocal(req)) });
+    res.json({ ok: true, alerts: viewFor(deps.isLocal(req), seesAll(req)) });
   });
 
   router.post('/alerts', (req: Request, res: Response) => {
@@ -143,7 +150,7 @@ export function createAlertsService(deps: AlertsServiceDeps): AlertsService {
     const id = typeof req.params.id === 'string' ? req.params.id : '';
     const alert = deps.store.get(id);
     const session = alert ? deps.getSession(alert.sessionId) : null;
-    if (!alert || (!deps.isLocal(req) && (!session || !deps.canSee(false, session)))) {
+    if (!alert || (!deps.isLocal(req) && (!session || !deps.canSee(seesAll(req), session)))) {
       res.status(404).json({ ok: false, error: 'Alert not found' });
       return;
     }

@@ -113,6 +113,15 @@ describe('aasc-server peer-control', () => {
     expect(levels.levelsOf('c1aa0000', 'code').people).toBe('act');
   });
 
+  // Dec 31 2026: Full control. A server with no window takes it from its owner's command.
+  it('allow-full and people … full give Full control, and say it is every session', async () => {
+    const { text } = await run(['allow-full', 'MacBook-Air']);
+    expect(text).toContain('every session on this server, shared or not');
+    expect((await run(['people', 'MacBook-Air', 'full'])).text).toContain('shared or not');
+    expect(levels.levelsOf('c1aa0000', 'code')).toEqual({ people: 'full', central: 'full' });
+    expect((await run([])).text).toContain('centrals have full control · people there have full control');
+  });
+
   it('shows what centrals did here', async () => {
     activity.add({ computerId: 'c1aa0000', label: 'MacBook-Air', central: 'global central Voice', action: 'list', sessionId: null, outcome: 'ok' }, NOW - 60_000);
     activity.add({ computerId: 'c1aa0000', label: 'MacBook-Air', central: 'global central Voice', action: 'get', sessionId: 'abcdef123', outcome: 'not-allowed' }, NOW - 30_000);

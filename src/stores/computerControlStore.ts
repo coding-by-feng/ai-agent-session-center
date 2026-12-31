@@ -13,6 +13,8 @@ export interface ComputerControl {
   at: number;
   /** A team computer: where its grant lets this member start sessions. */
   start?: ComputerStart;
+  /** Full control there: every session, shared or not. */
+  full?: boolean;
   /** Its rooms in list order; absent from an older computer. */
   rooms?: readonly ComputerRoom[];
 }
@@ -102,6 +104,7 @@ export function refreshComputer(computerId: string, clock: () => number = Date.n
         level: list.level,
         rows: withChanges(computerId, began, Object.fromEntries(list.sessions.map((row) => [row.id, row]))),
         at: clock(),
+        ...(list.full ? { full: true } : {}),
         ...(list.start ? { start: list.start } : {}),
         ...(list.rooms ? { rooms: list.rooms } : {}),
       });

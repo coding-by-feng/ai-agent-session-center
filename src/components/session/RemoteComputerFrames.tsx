@@ -70,7 +70,7 @@ export default function RemoteComputerFrames({ frames, vertical = false, divider
 
 /** The frame header's last words: what a person here may do there. */
 const ALLOWS: Record<ComputerLevel, string> = {
-  off: 'Watch only', read: 'Watch only', ask: 'Allows prompts', act: 'Allows changes', manage: 'Allows ending',
+  off: 'Watch only', read: 'Watch only', ask: 'Allows prompts', act: 'Allows changes', manage: 'Allows ending', full: 'Full control',
 };
 
 function ComputerFrame({ frame, now, vertical, alone, searching }: {
@@ -85,22 +85,22 @@ function ComputerFrame({ frame, now, vertical, alone, searching }: {
   const toggleFold = useUiStore((s) => s.toggleFrameGroupFold);
   // A search opens every frame, as in this computer's list.
   const collapsed = !frame.online || (folded && !searching);
-  const summary = frameSummary(frame);
   const control = useComputerControlStore((s) => s.byComputer[frame.id]);
+  const summary = frameSummary(frame, control?.full);
   const plainHttp = useComputerControlStore((s) => s.errors[frame.id]?.code === 'insecure');
   const toggleName = collapsed ? `Expand ${frame.name}` : `Collapse ${frame.name}`;
   const needsYou = (frame.needsYou ?? 0) > 0;
   const name = <span className={`${dp.sessionTabRoomGroupLabel} ${styles.name}`}>{frame.name}</span>;
   let allows: ReactNode = null;
   if (frame.online && control) {
-    allows = <span className={styles.allows} title={`What ${frame.name} lets you do here`}>{ALLOWS[control.level]}</span>;
+    allows = <span className={styles.allows} title={`What ${frame.name} lets you do here`}>{ALLOWS[control.full ? 'full' : control.level]}</span>;
   } else if (frame.online && plainHttp) {
     allows = <span className={styles.allows} title="Pin, proceed and kill go only over Tailscale or HTTPS">Watch only: needs Tailscale or HTTPS</span>;
   }
   return (
     <div
       className={`${dp.sessionTabRoomGroup} ${styles.frame}${frame.online ? '' : ` ${styles.offline}`}${collapsed ? ` ${dp.sessionTabRoomGroupCollapsed}` : ''}`}
-      title={frame.online ? `${frame.name}: its shared sessions` : `${frame.name}: ${frame.message ?? 'offline'}`}
+      title={frame.online ? `${frame.name}: its ${control?.full ? '' : 'shared '}sessions` : `${frame.name}: ${frame.message ?? 'offline'}`}
       data-testid={`remote-frame-${frame.id}`}
     >
       {!vertical && name}

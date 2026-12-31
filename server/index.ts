@@ -149,6 +149,7 @@ import { createPhoneFullGate, createPhoneFullMount } from './mobile/phoneFullGat
 import { phoneMayAttachTmux } from './mobile/phoneTmux.js';
 import { isCentralCard } from './mobile/phoneFullSettings.js';
 import { createSharedMemoryRouter } from './mobile/sharedMemory.js';
+import { hasFullComputer } from './peerControl/fullAccess.js';
 import { createPeerControlWiring } from './peerControl/wiring.js';
 import { createComputersWiring } from './computersRouter.js';
 import { peerAccess, setPeerAccess, type PeerAccess } from './peers/peerAccess.js';
@@ -742,13 +743,14 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     tracker: notificationTracker,
     isLocal: isLocalRequest,
     deviceOf: notificationDeviceOf,
-    remoteCanSee: (id) => {
+    remoteCanSee: (id, everything) => {
       const session = getSession(id);
-      if (session) return canSeeSession(false, session);
+      if (session) return canSeeSession(everything, session);
       // A gone session: only an archived row that was shared when archived (as archivedShared.ts reads it).
       return isSharedArchivedRow(id);
     },
-    publish: (local, remote) => broadcastByLocality(local, remote),
+    isFull: hasFullComputer,
+    publish: (local, remote, full) => broadcastByLocality(local, remote, full),
   });
   setNotificationsRepublisher(notificationsService.republish);
   onBroadcast((data) => {
@@ -1330,6 +1332,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   // Peer control (Dec 8 2026, docs/feature/server/peer-control.md): what a paired computer's centrals may read here.
   // Loopback for the owner's switches; a paired computer's Bearer session, at the level the owner set, for the rest.
   app.use('/api/peer-control', authMiddleware, createPeerControlWiring({
+    windowKey: options.computersWindowKey ?? null,
     sessions: () => Object.values(getAllSessions()),
     rooms: currentRooms,
     // Plan Part E: a team member's device sees and acts by its team's grants here, never by sharing.

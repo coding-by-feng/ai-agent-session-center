@@ -2,6 +2,7 @@
 // The paired computers are a fake PeerAccess and their answers a stubbed fetch: nothing reaches a network.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setPeerAccess, type PeerAccess, type PeerInfo } from '../../server/peers/peerAccess.js';
+import { allTools } from '../../server/mcp/registry.js';
 import { countOf, makeCentral, makeCtx, run, runRefused } from './toolHarness.js';
 
 const peers: PeerInfo[] = [
@@ -277,14 +278,87 @@ describe('computer_session_ask and computer_ask_wait', () => {
 });
 
 // Dec 15 2026: R3 computer_session_act.
+// Full control (Dec 31 2026): ending and starting there. The person here is asked first, about the session as it is there.
+describe('computer_session_end and computer_session_start', () => {
+  const AIR = 'http://100.70.0.1:3333/api/peer-control';
+  const tool = (name: string) => allTools().find((t) => t.name === name)!;
+  const theSession = () => json(200, { success: true, data: { session: { ...row('air-sess-1', { title: 'Exmouth' }), lastPrompt: null, lastAnswer: null, request: null } } });
+
+  it('both always ask, naming the computer and the session or folder', async () => {
+    answers = { [`${AIR}/sessions/air-sess-1`]: theSession };
+    for (const name of ['computer_session_end', 'computer_session_start']) expect(tool(name), name).toMatchObject({ risk: 'destructive', askEveryTime: true });
+    const end = await tool('computer_session_end').confirm!({ computer: 'macbook-air', id: 'air-sess-1', action: 'kill' }, makeCtx().ctx);
+    expect(end!.summary).toBe('end the session "Exmouth" (air-sess-1) on "MacBook-Air"');
+    const start = await tool('computer_session_start').confirm!({ computer: 'macbook-air', folder: '/Users/lulu/exmouth', agent: 'claude' }, makeCtx().ctx);
+    expect(start!.summary).toBe('start a claude session on "MacBook-Air" in "/Users/lulu/exmouth"');
+    // Another action, agent or folder is another question.
+    const restart = await tool('computer_session_end').confirm!({ computer: 'macbook-air', id: 'air-sess-1', action: 'restart' }, makeCtx().ctx);
+    expect(restart!.fingerprint).not.toBe(end!.fingerprint);
+  });
+
+  it('switching needs the agent to switch to', async () => {
+    const err = await runRefused('computer_session_end', { computer: 'macbook-air', id: 'air-sess-1', action: 'switch_agent' }, makeCtx().ctx);
+    expect(err.code).toBe('INVALID');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('posts the act, or the start, to that computer', async () => {
+    answers = {
+      [`${AIR}/sessions/air-sess-1/act`]: () => json(200, { success: true, data: { sessionId: 'air-sess-1', action: 'switch_agent', done: 'switching its agent' } }),
+      [`${AIR}/sessions/air-sess-1`]: theSession,
+      [`${AIR}/start`]: () => json(200, { success: true, data: { sessionId: 'term-9' } }),
+    };
+    const { ctx } = makeCtx({ allowedByPerson: () => true });
+    await run('computer_session_end', { computer: 'macbook-air', id: 'air-sess-1', action: 'switch_agent', agent: 'codex' }, ctx);
+    const started = await run('computer_session_start', { computer: 'macbook-air', folder: '~/exmouth' }, ctx);
+    expect((started.data as { sessionId: string }).sessionId).toBe('term-9');
+    const bodies = fetchMock.mock.calls.map((c) => c as unknown as [string, RequestInit]).filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(String(init.body)));
+    expect(bodies).toEqual([{ action: 'switch_agent', args: { to: 'codex' }, key: expect.stringMatching(/^act-[0-9a-f]{24}$/) }, { folder: '~/exmouth', agent: 'claude' }]);
+  });
+
+  it('names the setting that is missing there', async () => {
+    answers = { [`${AIR}/start`]: () => json(404, { success: false, error: 'not-found' }) };
+    const err = await runRefused('computer_session_start', { computer: 'macbook-air', folder: '/x' }, makeCtx({ allowedByPerson: () => true }).ctx);
+    expect(err.message).toMatch(/"Its centrals can" to "Full control"/);
+  });
+});
+
 describe('computer_session_act', () => {
   const AIR = 'http://100.70.0.1:3333/api/peer-control';
+
+  // Found in review: a call that gave up after 8 s was sent again, and "proceed" was typed twice.
+  it('names a retry of what would happen twice, and says an unanswered act may have been done', async () => {
+    answers = { [`${AIR}/sessions/air-sess-1/act`]: () => json(200, { success: true, data: { sessionId: 'air-sess-1', action: 'proceed', done: 'typed' } }) };
+    const ctx = makeCtx().ctx;
+    const sent = () => fetchMock.mock.calls.map((c) => c as unknown as [string, RequestInit]).filter(([, i]) => i?.method === 'POST').map(([, i]) => JSON.parse(String(i.body)) as { key?: string });
+    await run('computer_session_act', { computer: 'macbook-air', id: 'air-sess-1', action: 'proceed' }, ctx);
+    await run('computer_session_act', { computer: 'macbook-air', id: 'air-sess-1', action: 'proceed' }, ctx);
+    const [a, b] = sent();
+    expect(a.key).toMatch(/^act-/);
+    expect(b.key).toBe(a.key);
+    fetchMock.mockClear();
+    answers = { [`${AIR}/sessions/air-sess-1/act`]: () => json(200, { success: true, data: { sessionId: 'air-sess-1', action: 'pin', done: 'pinned' } }) };
+    await run('computer_session_act', { computer: 'macbook-air', id: 'air-sess-1', action: 'pin', args: { pinned: true } }, ctx);
+    expect(sent()[0].key).toBeUndefined();
+    answers = { [`${AIR}/sessions/air-sess-1/act`]: () => { throw new Error('timed out'); } };
+    const err = await runRefused('computer_session_act', { computer: 'macbook-air', id: 'air-sess-1', action: 'proceed' }, ctx);
+    expect(err.message).toMatch(/may or may not have been done/);
+  });
+
+  it('pins, prompts and answers, but never “always allow”', async () => {
+    answers = { [`${AIR}/sessions/air-sess-1/act`]: () => json(200, { success: true, data: { sessionId: 'air-sess-1', action: 'answer', done: 'answered' } }) };
+    await run('computer_session_act', { computer: 'macbook-air', id: 'air-sess-1', action: 'answer', args: { requestId: 'r1', choice: 'allow_once' } }, makeCtx().ctx);
+    fetchMock.mockClear();
+    const err = await runRefused('computer_session_act', { computer: 'macbook-air', id: 'air-sess-1', action: 'answer', args: { requestId: 'r1', choice: 'allow_always' } }, makeCtx().ctx);
+    expect(err.code).toBe('INVALID');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 
   it('posts the action and its arguments, and says what that computer did', async () => {
     answers = { [`${AIR}/sessions/air-sess-1/act`]: () => json(200, { success: true, data: { sessionId: 'air-sess-1', action: 'queue_add', done: 'added to its queue, paused' } }) };
     const result = await run('computer_session_act', { computer: 'macbook-air', id: 'air-sess-1', action: 'queue_add', args: { text: 'add dark mode' } }, makeCtx().ctx);
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(JSON.parse(String(init.body))).toEqual({ action: 'queue_add', args: { text: 'add dark mode' } });
+    expect(JSON.parse(String(init.body))).toEqual({ action: 'queue_add', args: { text: 'add dark mode' }, key: expect.stringMatching(/^act-/) });
     expect(result.summary).toMatch(/added to its queue, paused/);
   });
 
@@ -300,7 +374,7 @@ describe('computer_session_act', () => {
   });
 
   it('an answer it can’t read is UPSTREAM, never passed on', async () => {
-    answers = { [`${AIR}/sessions/air-sess-1/act`]: () => json(200, { success: true, data: { sessionId: '<x>', action: 'kill', done: 'x' } }) };
+    answers = { [`${AIR}/sessions/air-sess-1/act`]: () => json(200, { success: true, data: { sessionId: '<x>', action: 'format_disk', done: 'x' } }) };
     expect((await runRefused('computer_session_act', { computer: 'macbook-air', id: 'air-sess-1', action: 'interrupt' }, makeCtx().ctx)).code).toBe('UPSTREAM');
   });
 });

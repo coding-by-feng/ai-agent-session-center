@@ -31,7 +31,8 @@ import { noteTypedInput } from './inputBoxCapture.js';
 import { isLineageAlive } from './authManager.js';
 import * as presence from './presenceManager.js';
 import { isLoopbackAddress } from './presenceManager.js';
-import { canSeeSession, countHiddenSessions, filterVisibleSessions, withRemoteFamily } from './sessionVisibility.js';
+import { canSeeSession, remoteSeesSession, countHiddenSessions, filterVisibleSessions, withRemoteFamily } from './sessionVisibility.js';
+import { isFullComputer } from './peerControl/fullComputers.js';
 import type { Session, SessionOpenedBy } from '../src/types/session.js';
 import { WS_TYPES } from './constants.js';
 import log from './logger.js';
@@ -55,6 +56,8 @@ interface WsClient extends WebSocket {
   _graceBeats: number;
   /** This device takes a session update as a patch (`caps=patch`); every other device gets it whole. */
   _patch: boolean;
+  /** It saw every session when it connected (seesEverySession), so its cards come whole. A changed level reconnects it. */
+  _whole: boolean;
   /** How many sessions this device was last told it can't see (remote devices only). */
   _hiddenCount: number;
   /** This device takes terminal output as a binary frame (`caps=bin`, ptyOutput.ts) rather than base64 JSON. */
@@ -195,7 +198,8 @@ const wires = {
   local: { wire: createSessionWire(), patchClients: 0 },
   remote: { wire: createSessionWire(), patchClients: 0 },
 };
-const wireSide = (isLocal: boolean): (typeof wires)['local'] => (isLocal ? wires.local : wires.remote);
+// A computer with Full control here sees every parent too, so it takes this Mac's copy (`_whole`).
+const wireSide = (whole: boolean): (typeof wires)['local'] => (whole ? wires.local : wires.remote);
 /** A device gets a session whole on request at most this often. */
 const RESYNC_MIN_INTERVAL_MS = 1000;
 /** Sessions whose last resync time one socket remembers (the server holds at most 50 sessions). */
@@ -267,11 +271,12 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
   // in. Callers that only know an address (tests) fall back to the loopback
   // check; an unknown address still fails CLOSED (treated as remote).
   client._isLocal = identity?.isLocal ?? isLoopbackAddress(identity?.address ?? '');
-  if (client._patch) wireSide(client._isLocal).patchClients++; // after _isLocal: it names the side
   client._label = presence.sanitizeDeviceLabel(identity?.label ?? '');
   client._deviceId = identity?.deviceId ?? null;
   client._pairedId = identity?.pairedId ?? client._deviceId;
   client._encrypted = identity?.encrypted === true;
+  client._whole = seesEverySession(client);
+  if (client._patch) wireSide(client._whole).patchClients++; // after _whole: it names the side
   client._cli = identity?.cli === true;
   // A remote device must not borrow the desktop's id: that id passes the
   // control check and would demote the desktop to "remote" in presence
@@ -316,8 +321,8 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
   const allSessions = getAllSessions();
   // Deny by default for anything that is not this machine. The snapshot is the
   // first and largest leak: it carries every session's full state on connect.
-  const visible = filterVisibleSessions(client._isLocal, allSessions);
-  const sessions = client._isLocal
+  const visible = filterVisibleSessions(seesEverySession(client), allSessions);
+  const sessions = client._whole
     ? visible
     : Object.fromEntries(Object.entries(visible).map(([id, s]) => [id, withRemoteFamily(s, remoteParentVisible)]));
   const hiddenCount = Object.keys(allSessions).length - Object.keys(sessions).length;
@@ -328,7 +333,7 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
     + `${hiddenCount ? ` (${hiddenCount} hidden from remote)` : ''}`
     + `, ${Object.keys(teams).length} teams, seq=${seq}`);
   // A device that takes patches is told each session's revision: what it is sent next builds on these.
-  const revs = client._patch ? wireSide(client._isLocal).wire.refresh(Object.values(sessions)) : undefined;
+  const revs = client._patch ? wireSide(client._whole).wire.refresh(Object.values(sessions)) : undefined;
   // hiddenCount lets the client say "18 hidden" rather than looking broken.
   client.send(JSON.stringify({ type: WS_TYPES.SNAPSHOT, sessions, teams, seq, hiddenCount, ...(revs ? { revs } : {}) }));
 
@@ -480,7 +485,7 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
           if (typeof msg.sessionId === 'string' && typeof msg.count === 'number'
               && Number.isInteger(msg.count) && msg.count >= 0 && msg.count <= 10000) {
             // A remote device may only touch a session it can see (AASC-29).
-            if (!client._isLocal && !canSeeSession(false, getSession(msg.sessionId))) break;
+            if (!client._isLocal && !remoteSeesSession(seesEverySession(client), getSession(msg.sessionId))) break;
             const updated = updateQueueCount(msg.sessionId, msg.count);
             if (updated) {
               broadcast({ type: WS_TYPES.SESSION_UPDATE, session: updated });
@@ -528,7 +533,7 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
 function detachClient(client: WsClient): void {
   if (!clients.delete(client)) return; // already detached (close after error)
   if (client._patch) {
-    const side = wireSide(client._isLocal);
+    const side = wireSide(client._whole);
     side.patchClients = Math.max(0, side.patchClients - 1);
     if (side.patchClients === 0) side.wire.clear();
   }
@@ -596,6 +601,14 @@ function sessionIdForTerminal(terminalId: string): string | null {
 }
 
 /**
+ * This Mac, or a paired computer its owner gave Full control (Dec 31 2026), on an encrypted connection: sharing doesn't
+ * limit what it sees. Never a phone: it has its own switch and rules.
+ */
+function seesEverySession(client: WsClient): boolean {
+  return client._isLocal || (client._deviceId === null && client._encrypted && isFullComputer(client._pairedId));
+}
+
+/**
  * May this client receive output from the PTY behind `terminalId`?
  *
  * Localhost always may. A remote client may only if the owning session is
@@ -614,7 +627,7 @@ function canSubscribeToTerminal(client: WsClient, terminalId: string): boolean {
   if (client._deviceId && isOpsTerminal(terminalId) && !mayUsePhoneShell(client)) return false;
   const sessionId = sessionIdForTerminal(terminalId);
   if (!sessionId) return false;
-  return canSeeSession(false, getSession(sessionId));
+  return remoteSeesSession(seesEverySession(client), getSession(sessionId));
 }
 
 /**
@@ -686,14 +699,14 @@ function noticeAgentNotRunning(client: WsClient, terminalId: string): void {
  * The presence a client may see. Remote devices don't learn which hidden
  * sessions exist through the control-baton list (AASC-27).
  */
-export function presenceFor(isLocal: boolean): ReturnType<typeof presence.presenceSnapshot> {
+export function presenceFor(isLocal: boolean, seesAll = isLocal): ReturnType<typeof presence.presenceSnapshot> {
   const snapshot = presence.presenceSnapshot();
   if (isLocal) return snapshot;
   return {
     ...snapshot,
     // How another device signed in is this computer's to know (its User Center's list).
     devices: snapshot.devices.map(({ paired: _paired, ...device }) => device),
-    controllers: snapshot.controllers.filter((c) => canSeeSession(false, getSession(c.sessionId))),
+    controllers: snapshot.controllers.filter((c) => canSeeSession(seesAll, getSession(c.sessionId))),
   };
 }
 
@@ -767,17 +780,20 @@ export function isPairedPhoneClient(clientId: string): boolean {
 /**
  * Send this machine's sockets one payload and remote devices another, for a
  * message whose content depends on what a remote device may see (the room list,
- * AASC-20). A side given null gets nothing. Each payload is serialized once.
+ * AASC-20). A side given null gets nothing. `full` is for a computer with Full control here, where it differs from what
+ * the other devices get. Each payload is serialized once.
  */
 export function broadcastByLocality<L extends { type: string }, R extends { type: string }>(
   local: L | null,
   remote: R | null,
+  full: L | R | null = remote,
 ): void {
   const localMsg = local ? JSON.stringify(local) : null;
   const remoteMsg = remote ? JSON.stringify(remote) : null;
+  const fullMsg = full === remote ? remoteMsg : full ? JSON.stringify(full) : null;
   for (const client of clients) {
     if (client.readyState !== 1) continue;
-    const msg = client._isLocal ? localMsg : remoteMsg;
+    const msg = client._isLocal ? localMsg : seesEverySession(client) ? fullMsg : remoteMsg;
     if (!msg) continue;
     try { client.send(msg); } catch { /* client disconnected */ }
   }
@@ -801,7 +817,7 @@ export function broadcastPresence(): void {
   for (const client of clients) {
     if (client.readyState !== 1) continue;
     try {
-      client.send(JSON.stringify({ type: WS_TYPES.PRESENCE_UPDATE, ...presenceFor(client._isLocal) }));
+      client.send(JSON.stringify({ type: WS_TYPES.PRESENCE_UPDATE, ...presenceFor(client._isLocal, seesEverySession(client)) }));
     } catch { /* client disconnected */ }
   }
 }
@@ -814,7 +830,7 @@ export function broadcastPresence(): void {
 export function revokeRemoteSessionAccess(sessionId: string): number {
   let dropped = 0;
   for (const client of clients) {
-    if (client._isLocal) continue;
+    if (seesEverySession(client)) continue;
     for (const terminalId of [...client._terminalIds]) {
       if (sessionIdForTerminal(terminalId) !== sessionId) continue;
       removeWsClient(terminalId, client);
@@ -849,7 +865,7 @@ function noteHiddenCount(): void {
     hiddenCountTimer = null;
     const hiddenCount = countHiddenSessions(false, getAllSessions());
     for (const client of clients) {
-      if (client._isLocal || client.readyState !== 1 || client._hiddenCount === hiddenCount) continue;
+      if (seesEverySession(client) || client.readyState !== 1 || client._hiddenCount === hiddenCount) continue;
       client._hiddenCount = hiddenCount;
       try {
         client.send(JSON.stringify({ type: WS_TYPES.HIDDEN_COUNT, hiddenCount }));
@@ -966,13 +982,13 @@ function broadcastToClients(data: { type: string; [key: string]: unknown }, crit
     // A session update must not reach a device the session is hidden from —
     // otherwise the snapshot filter is pointless, since the very next status
     // change would re-introduce the card.
-    if (subject && !canSeeSession(client._isLocal, subject)) continue;
+    if (subject && !canSeeSession(seesEverySession(client), subject)) continue;
     // Backpressure: skip non-critical updates if buffer is too large
     if (!critical && client.bufferedAmount > MAX_BUFFERED_AMOUNT) {
       log.debug('ws', `Skipping ${data.type} for client (buffered=${client.bufferedAmount})`);
       continue;
     }
-    const out = client._isLocal ? (localOut ??= payloadsFor(true)) : (remoteOut ??= payloadsFor(false));
+    const out = client._whole ? (localOut ??= payloadsFor(true)) : (remoteOut ??= payloadsFor(false));
     client.send(out.patch !== null && client._patch ? out.patch : out.full);
   }
 }
@@ -1008,12 +1024,12 @@ function resyncSession(client: WsClient, sessionId: unknown): void {
   const now = Date.now();
   if (now - (client._resyncAt.get(sessionId) ?? 0) < RESYNC_MIN_INTERVAL_MS) return;
   const session = getSession(sessionId);
-  if (!session || !canSeeSession(client._isLocal, session)) return;
+  if (!session || !canSeeSession(seesEverySession(client), session)) return;
   if (client._resyncAt.size >= RESYNC_TRACKED_MAX) client._resyncAt.clear();
   client._resyncAt.set(sessionId, now);
-  const { wire } = wireSide(client._isLocal);
+  const { wire } = wireSide(client._whole);
   // A remote copy is always stated afresh: the parent may have been hidden since it was last sent.
-  if (!client._isLocal) wire.refresh([withRemoteFamily(session, remoteParentVisible)]);
+  if (!client._whole) wire.refresh([withRemoteFamily(session, remoteParentVisible)]);
   else if (wire.current(session.sessionId) === null) wire.refresh([session]);
   const whole = wire.current(session.sessionId);
   if (whole !== null && client.readyState === 1) client.send(whole);

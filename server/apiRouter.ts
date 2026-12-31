@@ -11,7 +11,8 @@ import { isLocalRequest } from './requestLocality.js';
 import { createRemoteFileGuard } from './fileRoots.js';
 import { createFileOpsRouter } from './fileOps.js';
 import { bindRemoteClientId } from './clientBinding.js';
-import { canSeeSession, filterVisibleSessions, countHiddenSessions } from './sessionVisibility.js';
+import { canSeeSession, remoteSeesSession, filterVisibleSessions, countHiddenSessions } from './sessionVisibility.js';
+import { hasFullComputer } from './peerControl/fullAccess.js';
 
 // Express 5 types req.params as string | string[] and req.query similarly.
 // Our routes always use single-value params. This helper safely extracts a string.
@@ -179,9 +180,30 @@ function sessionIdOfTerminal(terminalId: string): string | null {
 function requireVisibleTerminal(req: Request, res: Response, next: NextFunction): void {
   if (requestIsLocal(req)) { next(); return; }
   const sessionId = sessionIdOfTerminal(str(req.params.id));
-  if (sessionId && canSeeSession(false, getSession(sessionId))) { next(); return; }
+  const session = sessionId ? getSession(sessionId) : null;
+  if (session && remoteSeesSession(hasFullComputer(req), session)) { next(); return; }
   log.warn('api', `Blocked remote ${req.method} ${req.path} — terminal of a hidden session`);
   res.status(404).json({ error: 'Terminal not found' });
+}
+
+/** This Mac, or a paired computer with Full control here (peerControl/fullAccess.ts): sharing doesn't limit it. */
+function seesEverySession(req: Request): boolean {
+  return requestIsLocal(req) || hasFullComputer(req);
+}
+
+/** May this request see this session? This Mac: anything it names. Another device: a session that exists. */
+function requestSees(req: Request, session: Parameters<typeof canSeeSession>[1]): boolean {
+  return requestIsLocal(req) || remoteSeesSession(hasFullComputer(req), session);
+}
+
+/**
+ * Is a copy (fork, clone, AI popup) that another device asks for shared? With an ordinary device it is, as the session
+ * it came from is (AASC-28), or the device couldn't see what it just made. A computer with Full control sees it anyway,
+ * and may copy a session that isn't shared: the copy stays as private as that one, for every other device.
+ */
+function sharedCopy(req: Request, origin: Session | null | undefined): { remoteVisible?: true } {
+  if (requestIsLocal(req)) return {};
+  return hasFullComputer(req) && origin?.remoteVisible !== true ? {} : { remoteVisible: true };
 }
 
 /** Desktop-only routes: invisible (404) to every remote device. */
@@ -209,7 +231,7 @@ function remoteCanSeeSessionId(sessionId: unknown): boolean {
  * session anywhere under /sessions/:id.
  */
 function requireVisibleFloatingOrigin(req: Request, res: Response, next: NextFunction): void {
-  if (requestIsLocal(req)) { next(); return; }
+  if (seesEverySession(req)) { next(); return; }
   const body = (req.body ?? {}) as { originSessionId?: unknown; spawnTerminalId?: unknown };
   const hostOk = body.spawnTerminalId === undefined
     || (typeof body.spawnTerminalId === 'string' && remoteCanSeeSessionId(sessionIdOfTerminal(body.spawnTerminalId)));
@@ -238,7 +260,8 @@ const FIXED_SESSION_ROUTES: Readonly<Record<string, { method: string; gate: (req
 };
 
 function fixedSessionRoute(req: Request): ((req: Request, res: Response, next: NextFunction) => void) | null {
-  const id = str(req.params.id);
+  // Express matches the route's name in any letter case, so this must too.
+  const id = str(req.params.id).toLowerCase();
   const fixed = Object.hasOwn(FIXED_SESSION_ROUTES, id) ? FIXED_SESSION_ROUTES[id] : undefined;
   if (!fixed || req.method !== fixed.method) return null;
   // `req.path` is what is left below `/sessions/<id>` in a router.use mount.
@@ -252,7 +275,7 @@ export function requireVisibleSession(req: Request, res: Response, next: NextFun
   const fixedGate = fixedSessionRoute(req);
   if (fixedGate) { fixedGate(req, res, next); return; }
   const id = str(req.params.id);
-  if (canSeeSession(false, getSession(id))) { next(); return; }
+  if (remoteSeesSession(hasFullComputer(req), getSession(id))) { next(); return; }
   // Full control stops a central that isn't shared (mobile/phoneFullSettings.ts), and does nothing else to it.
   if (hasFullControl(req) && req.method === 'POST' && req.path === '/kill' && isCentralCard(getSession(id))) { next(); return; }
   // Dec 19 2026 (plan D12): Resume of an archived session that was shared when archived. Its card is gone from
@@ -907,21 +930,21 @@ const agendaUpdateSchema = z.object({
 /** The rooms this request's device may see: every room on this Mac, else what GET /rooms shows it (roomsViewFor). */
 function agendaRoomIdsFor(req: Request): (roomId: string) => boolean {
   if (requestIsLocal(req)) return () => true;
-  const ids = new Set(roomsViewFor(currentRooms(), false, getSession).map((r) => r.id));
+  const ids = new Set(roomsViewFor(currentRooms(), hasFullComputer(req), getSession).map((r) => r.id));
   return (roomId) => ids.has(roomId);
 }
 
 /** A note's writer that a remote device may see: a shared session, or one that was shared when it was archived. */
-function mayReadNoteOf(sessionId: string): boolean {
+function mayReadNoteOf(req: Request, sessionId: string): boolean {
   const session = getSession(sessionId);
-  return session ? canSeeSession(false, session) : db.isSharedArchivedRow(sessionId);
+  return session ? requestSees(req, session) : db.isSharedArchivedRow(sessionId);
 }
 
 const heldNotes = createHeldNotes();
 
 /** The tasks as this request's device may read them: links and rooms it may see only (agendaForClient). */
 function agendaView(tasks: AgendaTask[], req: Request): AgendaTask[] {
-  return agendaForClient(tasks, requestIsLocal(req), (sid) => canSeeSession(false, getSession(sid)), agendaRoomIdsFor(req), mayReadNoteOf);
+  return agendaForClient(tasks, requestIsLocal(req), (sid) => requestSees(req, getSession(sid)), agendaRoomIdsFor(req), (sid) => mayReadNoteOf(req, sid));
 }
 
 /** The room snapshot a `roomId` names now, null for Ungrouped, or 'unknown' for an id this Mac has no room for. */
@@ -2051,7 +2074,7 @@ router.post('/sessions/:id/fork', async (req: Request, res: Response) => {
         isFork: true,
         originSessionId: sessionId,
         // A fork a remote device asks for is shared with it (AASC-28).
-        ...(requestIsLocal(req) ? {} : { remoteVisible: true }),
+        ...sharedCopy(req, session),
       });
 
       const isRemote = cfg.host && cfg.host !== 'localhost' && cfg.host !== '127.0.0.1';
@@ -2081,7 +2104,7 @@ router.post('/sessions/:id/fork', async (req: Request, res: Response) => {
         isFork: true,
         originSessionId: sessionId,
         // A fork a remote device asks for is shared with it (AASC-28).
-        ...(requestIsLocal(req) ? {} : { remoteVisible: true }),
+        ...sharedCopy(req, session),
       });
 
       writeWhenReady(newTerminalId, `${forkCmd}\r`);
@@ -2139,7 +2162,7 @@ router.post('/sessions/:id/clone', async (req: Request, res: Response) => {
         isFork: true,
         originSessionId: sessionId,
         // A fork a remote device asks for is shared with it (AASC-28).
-        ...(requestIsLocal(req) ? {} : { remoteVisible: true }),
+        ...sharedCopy(req, session),
       });
       const isRemote = cfg.host && cfg.host !== 'localhost' && cfg.host !== '127.0.0.1';
       let prefix = '';
@@ -2165,7 +2188,7 @@ router.post('/sessions/:id/clone', async (req: Request, res: Response) => {
         isFork: true,
         originSessionId: sessionId,
         // A fork a remote device asks for is shared with it (AASC-28).
-        ...(requestIsLocal(req) ? {} : { remoteVisible: true }),
+        ...sharedCopy(req, session),
       });
       writeWhenReady(newTerminalId, `${cloneCmd}\r`);
       maybeInjectUltracode(newTerminalId, session.effortLevel, cloneCmd);
@@ -2232,7 +2255,7 @@ router.post('/sessions/spawn-floating', async (req: Request, res: Response) => {
     // An AI popup a remote device asks for is shared with it, like a fork
     // (AASC-28): the phone watches it in a sheet (AASC-20). The gate above
     // already checked that the device can see the session it comes from.
-    const result = await spawnFloatingSession(body, { remoteVisible: !requestIsLocal(req) });
+    const result = await spawnFloatingSession(body, { remoteVisible: sharedCopy(req, getSession(body.originSessionId)).remoteVisible === true });
     res.json({ ok: true, ...result });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -2316,7 +2339,7 @@ router.post('/sessions/:id/kill', async (req: Request, res: Response) => {
   }
   if (refuseWhileRestarting(sessionId, res)) return;
   // Full control stops a central that isn't shared; filing it under Archived is more than that.
-  if (body.archive && !requestIsLocal(req) && !canSeeSession(false, mem)) { res.status(404).json({ success: false, error: 'Session not found' }); return; }
+  if (body.archive && !requestSees(req, mem)) { res.status(404).json({ success: false, error: 'Session not found' }); return; }
   const cached = typeof mem.cachedPid === 'number' && mem.cachedPid > 0 ? mem.cachedPid : null;
   // A central's kill never signals a pid (Ruling P5-33): the pgrep fallback killed eight live sessions on Oct 8, and a
   // hook-reported pid can be stale, reused or planted. It ends the session only by closing the card's own managed
@@ -2969,7 +2992,7 @@ router.put('/sessions/:id/pinned', (req: Request, res: Response) => {
 router.put('/pinned-order', (req: Request, res: Response) => {
   const body = validateBody(pinnedOrderSchema, req.body, res);
   if (!body) return;
-  const local = requestIsLocal(req);
+  const local = seesEverySession(req);
   if (!local && body.sessionIds.some((id) => !canSeeSession(false, getSession(id)))) {
     res.status(404).json({ ok: false, error: 'Session not found' });
     return;
@@ -3166,11 +3189,12 @@ router.post('/terminals', async (req: Request, res: Response) => {
   // Plan 18 F-1 (Dec 19 2026): a remote sign-in (password, paired computer, a paired phone after its own rule)
   // starts a session on this Mac only in a known or shared project folder, or a non-hidden, non-private folder
   // under home, never home itself; and in the real folder that was checked. This Mac itself is not narrowed.
-  if (!requestIsLocal(req) && body.resumeSessionId && !remoteMayResume(body.resumeSessionId)) {
+  // A computer with Full control here isn't narrowed either.
+  if (!seesEverySession(req) && body.resumeSessionId && !remoteMayResume(body.resumeSessionId)) {
     res.status(404).json({ ok: false, error: 'Session not found' });
     return;
   }
-  if (!requestIsLocal(req) && isThisMachineHost(body.host || '') && res.locals.phoneLaunchChecked !== true) {
+  if (!seesEverySession(req) && isThisMachineHost(body.host || '') && res.locals.phoneLaunchChecked !== true) {
     const shared = Object.values(getAllSessions())
       .filter((s) => canSeeSession(false, s))
       .map((s) => s.projectPath)
@@ -3283,7 +3307,7 @@ router.post('/terminals', async (req: Request, res: Response) => {
     // A remote device is never handed a hidden session as "the one already running
     // here": its id is not the device's to learn (AASC-28). It gets a new one.
     const isLocalCaller = requestIsLocal(req);
-    const reusable = (s: Parameters<typeof canSeeSession>[1]): boolean => isLocalCaller || canSeeSession(false, s);
+    const reusable = (s: Parameters<typeof canSeeSession>[1]): boolean => requestSees(req, s);
     // A built-in seat that runs already is that session: a restore racing its Start must not open a second agent.
     if (centralAsk?.kind === 'relaunch') {
       const seats = serverBuiltinSeats();
@@ -3429,7 +3453,7 @@ router.post('/terminals', async (req: Request, res: Response) => {
     // (AASC-28). Only the new card: a device still can't unhide another one.
     // A remote device's launch is shared with it. The Mac's restore passes the saved choice; with
     // none, the "share new sessions" default applies (sessionStore → shareDefault.ts).
-    const remoteVisible = !isLocalCaller ? true : body.remoteVisible;
+    const remoteVisible = seesEverySession(req) ? body.remoteVisible : true;
     await createTerminalSession(terminalId, remoteVisible === undefined ? config : { ...config, remoteVisible }, opsTerminalId);
     unclaimedCentralTerminal = null;
 
@@ -3507,11 +3531,13 @@ router.post('/terminals', async (req: Request, res: Response) => {
 router.get('/terminals', (req: Request, res: Response) => {
   const all = getTerminals();
   // A remote device lists only the terminals of sessions shared with it (AASC-25).
+  const full = hasFullComputer(req);
   const terminals = requestIsLocal(req)
     ? all
     : all.filter((t) => {
       const sessionId = sessionIdOfTerminal(t.terminalId);
-      return Boolean(sessionId) && canSeeSession(false, getSession(sessionId!));
+      const session = sessionId ? getSession(sessionId) : null;
+      return remoteSeesSession(full, session);
     });
   res.json({ terminals });
 });
@@ -3795,7 +3821,7 @@ router.post('/terminals/:id/take-input', requireVisibleTerminal, async (req: Req
  * config names every member, so a hidden team answers exactly like a missing one.
  */
 function remoteMaySeeTeam(req: Request, team: { parentSessionId: string }): boolean {
-  return requestIsLocal(req) || canSeeSession(false, getSession(team.parentSessionId));
+  return requestSees(req, getSession(team.parentSessionId));
 }
 
 router.get('/teams/:teamId/config', (req: Request, res: Response) => {
@@ -3844,7 +3870,7 @@ router.post('/teams/:teamId/members/:sessionId/terminal', async (req: Request, r
 
   // Get the member's session to find tmuxPaneId
   const session = getSession(sessionId);
-  if (!session || (!requestIsLocal(req) && !canSeeSession(false, session))) {
+  if (!session || !requestSees(req, session)) {
     res.status(404).json({ error: 'Session not found' });
     return;
   }
@@ -3910,7 +3936,7 @@ function requireSharedHistory(sessionOf: (req: Request) => string): (req: Reques
   return (req, res, next) => {
     if (requestIsLocal(req)) { next(); return; }
     const id = sessionOf(req);
-    if (id && canSeeSession(false, getSession(id))) { next(); return; }
+    if (id && remoteSeesSession(hasFullComputer(req), getSession(id))) { next(); return; }
     refuseHistory(req, res);
   };
 }
@@ -3945,14 +3971,14 @@ function requireNoteOfSharedSession(req: Request, res: Response, next: NextFunct
   if (requestIsLocal(req)) { next(); return; }
   const id = Number(str(req.params.id));
   const owner = Number.isInteger(id) ? db.getNoteSessionId(id) : null;
-  if (owner && canSeeSession(false, getSession(owner))) { next(); return; }
+  if (owner && remoteSeesSession(hasFullComputer(req), getSession(owner))) { next(); return; }
   res.status(404).json({ error: 'Note not found' });
 }
 
 function requireMediaOfSharedSession(req: Request, res: Response, next: NextFunction): void {
   if (requestIsLocal(req)) { next(); return; }
   const owner = db.getNoteMedia(str(req.params.id))?.session_id;
-  if (owner && canSeeSession(false, getSession(owner))) { next(); return; }
+  if (owner && remoteSeesSession(hasFullComputer(req), getSession(owner))) { next(); return; }
   res.status(404).json({ error: 'Not found' });
 }
 
@@ -5049,7 +5075,7 @@ router.get('/config', (_req: Request, res: Response) => {
  * covering you.
  */
 router.get('/queues', (req: Request, res: Response) => {
-  const isLocal = requestIsLocal(req);
+  const isLocal = seesEverySession(req);
   const all = db.getAllSessionQueues();
   const visible = isLocal
     ? all
@@ -5059,7 +5085,7 @@ router.get('/queues', (req: Request, res: Response) => {
 
 router.get('/sessions', (req: Request, res: Response) => {
   const all = getAllSessions();
-  const isLocal = requestIsLocal(req);
+  const isLocal = seesEverySession(req);
   // Express serializes the record directly, so filtering here is the only
   // thing standing between a remote device and every session's full state.
   res.json(filterVisibleSessions(isLocal, all));
@@ -5195,13 +5221,14 @@ async function roomOwner(): Promise<string | null> {
 const roomsService = createRoomsService({
   seed: savedSnapshotRooms,
   isLocal: requestIsLocal,
+  seesAll: seesEverySession,
   clientId: clientIdFromRequest,
   canWriteRooms: (clientId) => presence.canWriteWorkspace(clientId),
   roomOwner,
   getSession,
   publish: async (local, remote) => {
     const ws = await import('./wsManager.js');
-    ws.broadcastByLocality(local, remote);
+    ws.broadcastByLocality(local, remote, local);
   },
   sendToClient: async (clientId, msg) => {
     const ws = await import('./wsManager.js');
@@ -5218,9 +5245,10 @@ const alertsService = createAlertsService({
   clientId: clientIdFromRequest,
   getSession,
   canSee: canSeeSession,
-  publish: async (local, remote) => {
+  seesAll: seesEverySession,
+  publish: async (local, remote, full) => {
     const ws = await import('./wsManager.js');
-    ws.broadcastByLocality(local, remote);
+    ws.broadcastByLocality(local, remote, full);
   },
 });
 
@@ -5279,7 +5307,7 @@ router.get('/presence', (req: Request, res: Response) => {
   // Remote devices don't learn hidden sessions' ids from the baton list (AASC-27).
   const data = requestIsLocal(req)
     ? snapshot
-    : { ...snapshot, controllers: snapshot.controllers.filter((c) => canSeeSession(false, getSession(c.sessionId))) };
+    : { ...snapshot, controllers: snapshot.controllers.filter((c) => remoteSeesSession(hasFullComputer(req), getSession(c.sessionId))) };
   res.json({ ok: true, data });
 });
 
@@ -5289,7 +5317,7 @@ router.get('/presence', (req: Request, res: Response) => {
  * out of typing there (AASC-27). 404, like every other hidden-session route.
  */
 function mayControlSession(req: Request, res: Response, sessionId: string): boolean {
-  if (requestIsLocal(req) || canSeeSession(false, getSession(sessionId))) return true;
+  if (requestSees(req, getSession(sessionId))) return true;
   res.status(404).json({ ok: false, error: 'Session not found' });
   return false;
 }
@@ -5489,7 +5517,7 @@ router.put('/agenda/:id', (req: Request, res: Response) => {
       return;
     }
     // A remote device reads only the links it may see, and changes only those (Dec 19 2026: was a 403 for every one).
-    const linkProblem = isLocal ? null : remoteLinkProblem(body, (sid) => canSeeSession(false, getSession(sid)), existing.sessions);
+    const linkProblem = isLocal ? null : remoteLinkProblem(body, (sid) => requestSees(req, getSession(sid)), existing.sessions);
     if (linkProblem) {
       res.status(linkProblem.status).json({ success: false, error: linkProblem.error });
       return;

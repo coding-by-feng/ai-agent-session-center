@@ -16,7 +16,8 @@ import { homedir } from 'os';
 import { Router, type Request, type Response } from 'express';
 import log from './logger.js';
 import { isLocalRequest } from './requestLocality.js';
-import { canSeeSession } from './sessionVisibility.js';
+import { remoteSeesSession } from './sessionVisibility.js';
+import { hasFullComputer } from './peerControl/fullAccess.js';
 
 export const DISK_CACHE_MS = 30_000;
 
@@ -69,7 +70,7 @@ export function createDiskUsageRouter(deps: DiskUsageDeps): Router {
     const id = typeof req.params.id === 'string' ? req.params.id : '';
     const session = deps.getSession(id);
     // One answer for "hidden" and "no such session" off this Mac, or the route lists which ids exist.
-    if (!local && !canSeeSession(false, session)) { res.status(404).json({ ok: false, error: 'Not found' }); return; }
+    if (!local && !remoteSeesSession(hasFullComputer(req), session)) { res.status(404).json({ ok: false, error: 'Not found' }); return; }
     if (!session) { res.status(404).json({ ok: false, error: 'Session not found' }); return; }
     if (!deps.isLocalHost(session.sshHost ?? undefined)) {
       res.status(404).json({ ok: false, error: 'The session runs on another host', reason: 'remote-host' });

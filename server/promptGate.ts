@@ -48,7 +48,7 @@ export interface PromptGateDeps {
    * control, Dec 19 2026): the call comes over loopback, so it is "this Mac" here, but the peer may type only into a
    * session that stays shared for the whole send. Absent: not checked.
    */
-  stillShared?(sessionId: string): boolean;
+  stillShared?(sessionId: string, clientId: string): boolean;
   /** The device the request speaks for (bound to its sign-in), or '' for none. */
   clientIdOf(req: Request): string;
   getSession(sessionId: string): PromptGateSession | null;
@@ -193,7 +193,8 @@ export function createPromptGate(deps: PromptGateDeps): PromptGate {
       };
     }
     if (clientId.startsWith(MCP_CLIENT_PREFIX)) return centralRails();
-    if (clientId.startsWith('peer:')) return { ...(deps.stillShared ? { mayDrive: deps.stillShared } : {}), behind: 'seen', stoppedBy };
+    const { stillShared } = deps;
+    if (clientId.startsWith('peer:')) return { ...(stillShared ? { mayDrive: (id: string) => stillShared(id, clientId) } : {}), behind: 'seen', stoppedBy };
     return { behind: 'likely', stoppedBy };
   }
 

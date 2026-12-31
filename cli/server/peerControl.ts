@@ -3,8 +3,10 @@
  * `peer-control off <computer>`, `peer-control activity` (Dec 8 2026; `allow-ask` R2, Dec 10 2026,
  * docs/feature/server/peer-control.md): peer control on a server with no screen.
  * Dec 19 2026 (plan Part A): `peer-control allow-manage <computer>` (its centrals may also end, archive, restart or
- * switch a shared session's agent) and `peer-control people <computer> <off|read|ask|act|manage>` (a person at that
+ * switch a shared session's agent) and `peer-control people <computer> <off|read|ask|act|manage|full>` (a person at that
  * computer's window).
+ * Dec 31 2026: `peer-control allow-full <computer>`: Full control, on every session here, shared or not, with new sessions
+ * and project files.
  *
  * A paired computer's centrals may read the sessions this server shares only after its owner allows that computer.
  * On a desktop that's a box on the computer's row in the devices panel; a headless server's owner answers here, over
@@ -14,12 +16,13 @@
 import { ago } from './devices.js';
 import { EXIT, errorOf, safeText, type AdminClient } from './http.js';
 
-type Level = 'off' | 'read' | 'ask' | 'act' | 'manage';
-const LEVELS: readonly Level[] = ['off', 'read', 'ask', 'act', 'manage'];
+type Level = 'off' | 'read' | 'ask' | 'act' | 'manage' | 'full';
+const LEVELS: readonly Level[] = ['off', 'read', 'ask', 'act', 'manage', 'full'];
 
 /** What a level lets that computer do here, in a few words. */
 function mayWords(level: Level): string {
   switch (level) {
+    case 'full': return 'have full control';
     case 'manage': return 'may read, ask, act and end or restart';
     case 'act': return 'may read, ask and act';
     case 'ask': return 'may read and ask';
@@ -57,7 +60,7 @@ export interface PeerControlDeps {
   now: () => number;
 }
 
-const USAGE = 'Usage: aasc-server peer-control [allow <computer> | allow-ask <computer> | allow-act <computer> | allow-manage <computer> | off <computer> | people <computer> <off|read|ask|act|manage> | activity] [--json]';
+const USAGE = 'Usage: aasc-server peer-control [allow <computer> | allow-ask <computer> | allow-act <computer> | allow-manage <computer> | allow-full <computer> | off <computer> | people <computer> <off|read|ask|act|manage|full> | activity] [--json]';
 const BASE = '/api/peer-control';
 const OLDER = 'This server has no peer control (it is older than Dec 8 2026).';
 
@@ -102,7 +105,7 @@ async function list(deps: PeerControlDeps): Promise<number> {
     const people = r.people !== undefined ? ` · people there ${mayWords(r.people)}` : '';
     deps.out(`  ${r.computerId.slice(0, 8)}  ${safeText(r.label)}  centrals ${mayWords(r.level)}${people}${used}`);
   }
-  deps.out('  Change with `aasc-server peer-control allow <computer>`, `allow-ask`, `allow-act`, `allow-manage`, `off <computer>`, or `people <computer> <level>`.');
+  deps.out('  Change with `aasc-server peer-control allow <computer>`, `allow-ask`, `allow-act`, `allow-manage`, `allow-full`, `off <computer>`, or `people <computer> <level>`.');
   return EXIT.OK;
 }
 
@@ -137,16 +140,18 @@ export async function runPeerControl(deps: PeerControlDeps): Promise<number> {
   if (action === undefined || action === 'list') return extra.length > 0 || target ? usage(deps) : list(deps);
   if (action === 'activity') return extra.length > 0 || target ? usage(deps) : activity(deps);
   if (action === 'people') return setPeople(deps, target, extra);
-  if (extra.length > 0 || (action !== 'allow' && action !== 'allow-ask' && action !== 'allow-act' && action !== 'allow-manage' && action !== 'off')) return usage(deps);
+  if (extra.length > 0 || (action !== 'allow' && action !== 'allow-ask' && action !== 'allow-act' && action !== 'allow-manage' && action !== 'allow-full' && action !== 'off')) return usage(deps);
 
   const rows = await read<ComputerRow>(deps.client, '/computers', 'computers', 'the paired computers');
   if (typeof rows === 'string') return fail(deps, rows);
   const one = pickComputer(rows, target);
   if (typeof one === 'string') return fail(deps, one);
-  const level = action === 'allow-manage' ? 'manage' : action === 'allow-act' ? 'act' : action === 'allow-ask' ? 'ask' : action === 'allow' ? 'read' : 'off';
+  const level: Level = action === 'allow-full' ? 'full' : action === 'allow-manage' ? 'manage' : action === 'allow-act' ? 'act' : action === 'allow-ask' ? 'ask' : action === 'allow' ? 'read' : 'off';
   const res = await deps.client.request('PUT', `${BASE}/computers/${encodeURIComponent(one.computerId)}`, { level });
   if (res.status !== 200) return fail(deps, errorOf(res, 'Could not change that computer'));
-  deps.out(level === 'manage'
+  deps.out(level === 'full'
+    ? `${safeText(one.label)}'s centrals now have full control: every session on this server, shared or not, and they may start sessions and change project files.`
+    : level === 'manage'
     ? `${safeText(one.label)}'s centrals may now read, ask, act on, and end, archive, restart or switch the agent of the sessions this server shares (never the others).`
     : level === 'act'
     ? `${safeText(one.label)}'s centrals may now read, ask and act on the sessions this server shares (queue, Esc, title, remark, alert level, room; never their dialogs or the others).`
@@ -170,7 +175,9 @@ async function setPeople(deps: PeerControlDeps, target: string, extra: string[])
   if (one.people === undefined) return fail(deps, 'This server is older than Dec 19 2026: it has no level for people.');
   const res = await deps.client.request('PUT', `${BASE}/computers/${encodeURIComponent(one.computerId)}`, { people: level });
   if (res.status !== 200) return fail(deps, errorOf(res, 'Could not change that computer'));
-  deps.out(`People at ${safeText(one.label)} now ${mayWords(level)} on the sessions this server shares (never the others).`);
+  deps.out(level === 'full'
+    ? `People at ${safeText(one.label)} now have full control: every session on this server, shared or not, and they may start sessions and change project files.`
+    : `People at ${safeText(one.label)} now ${mayWords(level)} on the sessions this server shares (never the others).`);
   return EXIT.OK;
 }
 

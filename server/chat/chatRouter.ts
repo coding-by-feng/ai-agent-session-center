@@ -54,7 +54,8 @@ import { basename } from 'node:path';
 import type { Session, SessionUsageDetails } from '../../src/types/session.js';
 import type { ChatPage, ChangedFile, SessionChanges } from '../../src/types/chat.js';
 import { isLocalRequest } from '../requestLocality.js';
-import { canSeeSession } from '../sessionVisibility.js';
+import { remoteSeesSession } from '../sessionVisibility.js';
+import { hasFullComputer } from '../peerControl/fullAccess.js';
 import log from '../logger.js';
 import { readFullAssistantEntry } from './fullEntry.js';
 import { readClaudeChatPage } from './claudeTranscript.js';
@@ -112,7 +113,7 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
   /** The session, attached to `res.locals.session`, or 404 for an unknown one or one this device may not see. */
   function visibleSession(req: Request, res: Response, next: NextFunction): void {
     const session = deps.getSession(String(req.params.id));
-    if (!session || !(isLocal(req) || canSeeSession(false, session))) {
+    if (!session || !(isLocal(req) || remoteSeesSession(hasFullComputer(req), session))) {
       if (session) log.warn('api', `Blocked remote ${req.method} ${req.path} — session hidden`);
       res.status(404).json(NOT_FOUND);
       return;
