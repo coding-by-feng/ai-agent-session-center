@@ -1,7 +1,9 @@
 // voiceCallStore.multi.test.ts — several calls on the desktop (Dec 24 2026, voice-ui-spec Part 3). One is live; the
 // rest are paused with their audio socket open and nothing sent. The microphone, sockets and server are fakes.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { useVoiceCallStore, setVoiceCallEnv, resetVoiceCallsForTests, callOfSession, DESKTOP_PROGRESS_POLL_MS } from './voiceCallStore';
+import { useSessionStore } from './sessionStore';
+import type { Session } from '@/types';
+import { AASC_CALL_TARGET, useVoiceCallStore, setVoiceCallEnv, resetVoiceCallsForTests, callOfSession, DESKTOP_PROGRESS_POLL_MS } from './voiceCallStore';
 import type { AudioEnv, MediaStreamLike } from '../../mobile/shell/src/voiceAudio';
 import type { HttpRequest } from '../../mobile/shell/src/http';
 
@@ -434,6 +436,36 @@ describe('several calls', () => {
     expect(callOfSession(calls, 's-b')).toBeUndefined();
     expect(currentKey).toBe(keyOf('s-a'));
     expect(callOfSession(calls, 's-a')).toMatchObject({ phase: 'live', paused: true });
+  });
+});
+
+// Jan 2 2027: the Calls list still said "Global 2" after that session was renamed "Magic Village".
+describe('a called session that is renamed', () => {
+  const named = (sessionId: string, title: string) => ({ sessionId, title, status: 'idle' }) as unknown as Session;
+  afterEach(() => useSessionStore.setState({ sessions: new Map() }));
+
+  it('shows its new name on its open and ended calls, and leaves the other calls and their state alone', async () => {
+    use();
+    useSessionStore.setState({ sessions: new Map([['s-a', named('s-a', A.title)], ['s-b', named('s-b', B.title)]]) });
+    await useVoiceCallStore.getState().start(A);
+    await useVoiceCallStore.getState().start(B);
+    const before = callOfSession(useVoiceCallStore.getState().calls, 's-a');
+    useSessionStore.setState({ sessions: new Map([['s-a', named('s-a', A.title)], ['s-b', named('s-b', 'Magic Village')]]) });
+    const { calls, target } = useVoiceCallStore.getState();
+    expect(target).toEqual({ sessionId: 's-b', title: 'Magic Village' });
+    expect(callOfSession(calls, 's-b')).toMatchObject({ phase: 'live', callId: 'call_2', paused: false });
+    expect(callOfSession(calls, 's-a')).toBe(before);
+    useVoiceCallStore.getState().end();
+    useSessionStore.setState({ sessions: new Map([['s-b', named('s-b', 'Village site')]]) });
+    expect(callOfSession(useVoiceCallStore.getState().calls, 's-b')).toMatchObject({ phase: 'ended', target: { title: 'Village site' } });
+  });
+
+  it('keeps the last name once its session left the list, and a Call AASC call keeps its own', async () => {
+    use();
+    await useVoiceCallStore.getState().start(A);
+    await useVoiceCallStore.getState().start(AASC_CALL_TARGET);
+    useSessionStore.setState({ sessions: new Map([['other', named('other', 'Other')]]) });
+    expect(Object.values(useVoiceCallStore.getState().calls).map((c) => c.target.title)).toEqual([A.title, 'AASC']);
   });
 });
 

@@ -26,6 +26,8 @@ import { CALL_ADD_MAX, CALL_FILE_MAX_BYTES, uploadFileToCall, type CallAddResult
 import { requestActiveCalls, requestPause, type CallWaiting, type PauseResult, type VoiceCallSummary } from '@/lib/voice/callControl';
 import { reconcileAdded, stampLines, type CallAddedChip, type DesktopCallLine } from '@/lib/voice/callLines';
 import { useAgentVoiceStore } from '@/stores/agentVoiceStore';
+import { useSessionStore } from '@/stores/sessionStore';
+import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 
 export { reconcileAdded, stampLines, type CallAddedChip, type DesktopCallLine };
 
@@ -178,6 +180,8 @@ interface VoiceCallState extends MirrorFields {
   clearCall(key?: string): void;
   /** A called session got a new id (`replacesId`: Codex's first prompt, /clear, a resume): its calls go with it. */
   migrateSession(oldId: string, newId: string): void;
+  /** A called session was renamed (Jan 2 2027): its calls, open and ended, show its name now, not the one they began with. */
+  followTitles(titleOf: (sessionId: string) => string | undefined): void;
   setTranscriptShown(shown: boolean): void;
   setMinimized(minimized: boolean): void;
 }
@@ -716,6 +720,15 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
         [key, c.target.sessionId === oldId ? { ...c, target: { ...c.target, sessionId: newId }, changedAt: env.now() } : c])));
     },
 
+    followTitles(titleOf) {
+      const { calls } = get();
+      const renamed = Object.values(calls).flatMap((c) => {
+        const title = c.target.sessionId ? titleOf(c.target.sessionId) : undefined;
+        return title && title !== c.target.title ? [[c.key, { ...c, target: { ...c.target, title } }] as const] : [];
+      });
+      if (renamed.length > 0) commit({ ...calls, ...Object.fromEntries(renamed) });
+    },
+
     setMinimized(minimized) {
       if (get().minimized !== minimized) set({ minimized });
     },
@@ -724,6 +737,15 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
       if (get().transcriptShown !== shown) set({ transcriptShown: shown });
     },
   };
+});
+
+// Every way a session gets a new name (here, another device, its first prompt) lands in the session list.
+useSessionStore.subscribe(({ sessions }, before) => {
+  if (sessions === before.sessions) return;
+  useVoiceCallStore.getState().followTitles((id) => {
+    const session = sessions.get(id);
+    return session && sessionDisplayTitle(session);
+  });
 });
 
 /** Tests only: ends and forgets every call, with no request. */
