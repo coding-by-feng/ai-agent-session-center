@@ -21,7 +21,8 @@
 
 .bar {
   display: grid;
-  grid-template-columns: minmax(var(--ph-target), 1fr) minmax(0, auto) minmax(var(--ph-target), 1fr);
+  /* Each side is at least its buttons, so a long centred title is cut and never lies under them. */
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
   align-items: center;
   gap: var(--ph-space-1);
   /* 44px, the iOS bar: a title and subtitle (22 + 16) still fit (was 48 until Oct 20 2026). */
@@ -40,12 +41,26 @@
   text-align: left;
 }
 
+/* After a Back chevron (a session, Jan 2 2027) the chevron's own 44px is the space before the title. */
+.bar[data-title-start] .center:has(.titleButton) { padding-left: 0; }
+.bar[data-title-start] .titleButton {
+  align-items: flex-start;
+  width: 100%;
+  padding-left: var(--ph-space-1);
+  text-align: left;
+}
+
 .leading,
 .trailing {
   display: flex;
   align-items: center;
   min-width: 0;
 }
+
+/* A button keeps its 44px beside a long title (Jan 2 2027: 📞 and ⋯ were squeezed to 21px each); the title gives way. */
+.leading > *,
+.trailing > * { flex-shrink: 0; }
+.bar:not([data-title-start]) :is(.leading, .trailing) { min-width: var(--ph-target); }
 
 .trailing {
   justify-content: flex-end;

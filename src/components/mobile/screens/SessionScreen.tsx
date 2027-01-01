@@ -308,6 +308,7 @@ function SessionFrame({ session, segment }: { session: Session; segment: Session
       // A plain shell has no Prompts tab and no prompts: no hold.
       onTitleLongPress={hasPrompts ? () => setRecentOpen(true) : undefined}
       titleLongPressHint={hasPrompts ? 'Hold for recent prompts' : undefined}
+      titleAtStart
       scroll={false}
       chrome={!full}
       testId={terminalScreen ? 'phone-session-terminal' : 'phone-session'}
