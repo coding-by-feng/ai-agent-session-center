@@ -373,6 +373,22 @@ export interface TerminalQuestion {
   raisedAt: number;
 }
 
+/**
+ * A note above the agent's input box that one digit answers (Jan 2 2027): Claude's "Heads up" and "You should know".
+ * Optional: the agent works on, and the card's status never changes for it. Read off the screen (server/screenNote.ts).
+ */
+export interface TerminalNote {
+  /** Names this very note; an answer to another one is refused. */
+  id: string;
+  /** "Heads up" */
+  label: string;
+  text: string;
+  /** What "Learn more" added. */
+  more?: string;
+  /** Its answers as drawn, with the digit each one takes. `0` dismisses it. */
+  options: { key: string; label: string }[];
+}
+
 // ---------------------------------------------------------------------------
 // Plan usage (the CLI's subscription limits — what `/usage` and `/status` show)
 // ---------------------------------------------------------------------------
@@ -597,6 +613,8 @@ export interface Session {
   pendingRequest?: PendingRequest | null;
   /** What its terminal asks, when no hook said so. Live-only. */
   terminalQuestion?: TerminalQuestion | null;
+  /** The note above its input box. Live-only. */
+  terminalNote?: TerminalNote | null;
 
   /**
    * The CLI's plan limits (5-hour / weekly usage and when they reset), as last

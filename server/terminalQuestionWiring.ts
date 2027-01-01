@@ -5,6 +5,7 @@
 
 import type { Request, Router } from 'express';
 import { agentPlace } from './agentPlace.js';
+import { answerNote } from './answerNote.js';
 import { answerOnScreen } from './answerOnScreen.js';
 import { clientIdFromRequest, requireVisibleSession } from './apiRouter.js';
 import { onEveryHook } from './hookSignals.js';
@@ -17,12 +18,16 @@ import { createRunModeRouter } from './runModeRouter.js';
 import { createAgentModelRouter } from './agentModelRouter.js';
 import { getAgyModels } from './agyModelCatalog.js';
 import { askOpencode } from './opencodeControl.js';
-import { getSession, noteAgentModel, noteRunMode, questionCardOn, resumableIdOf, setTerminalQuestion } from './sessionStore.js';
+import {
+  getSession, noteAgentModel, noteCardOn, noteRunMode, questionCardOn, resumableIdOf, setTerminalNote, setTerminalQuestion,
+} from './sessionStore.js';
 import {
   getForegroundProcess, getTerminals, onTerminalExit, readTerminalScreenCells, registerTerminalChunkCallback, writeToTerminal,
   isLocalSshHost,
 } from './sshManager.js';
 import type { ScreenQuestion } from './screenQuestion.js';
+import { createTerminalNoteAnswerRouter } from './terminalNoteAnswer.js';
+import { createNoteWatch, type NoteWatch } from './terminalNoteWatch.js';
 import { createTerminalQuestionAnswerRouter } from './terminalQuestionAnswer.js';
 import { registerQuestionNudge } from './terminalQuestionNudge.js';
 import { createQuestionWatch, type QuestionWatch } from './terminalQuestionWatch.js';
@@ -54,7 +59,20 @@ function alertLater(terminalId: string, question: ScreenQuestion): void {
   }, AT_TERMINAL_MS).unref();
 }
 
-function startWatch(): QuestionWatch {
+/** Notes above Claude's input box: no hook tells of them, and they come while it works. */
+function startNoteWatch(): NoteWatch {
+  return createNoteWatch({
+    card: (terminalId) => {
+      const card = noteCardOn(terminalId);
+      if (!card || (card.cli ?? 'claude').toLowerCase() !== 'claude') return null;
+      return { shown: card.shown, look: card.look && agentPlace(getForegroundProcess(terminalId)) !== 'none' };
+    },
+    read: readTerminalScreenCells,
+    show: setTerminalNote,
+  });
+}
+
+function startWatch(notes: NoteWatch): QuestionWatch {
   const watch = createQuestionWatch({
     card: (terminalId) => {
       const card = questionCardOn(terminalId);
@@ -74,6 +92,7 @@ function startWatch(): QuestionWatch {
     },
   });
   registerTerminalChunkCallback((terminalId, data) => {
+    notes.noteOutput(terminalId, data);
     // A question on the card may be gone after any output; a new one draws a mark.
     if (DIALOG_MARK_RE.test(data) || questionCardOn(terminalId)?.shown) watch.noteOutput(terminalId);
   });
@@ -82,7 +101,10 @@ function startWatch(): QuestionWatch {
   onEveryHook((signal) => {
     if (questionCardOn(signal.terminalId)?.look) watch.noteOutput(signal.terminalId);
   });
-  onTerminalExit((terminalId) => watch.forget(terminalId));
+  onTerminalExit((terminalId) => {
+    watch.forget(terminalId);
+    notes.forget(terminalId);
+  });
   return watch;
 }
 
@@ -107,16 +129,37 @@ const keys = {
   wait: (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms)),
 };
 
-export function createServerTerminalQuestions(onAnswered: (sessionId: string, req: Request) => void): Router {
-  const watch = startWatch();
-  return createTerminalQuestionAnswerRouter({
+export function createServerTerminalQuestions(
+  onAnswered: (sessionId: string, req: Request) => void,
+  /** An answer's last key reached this terminal: end its wait once the agent works again (wsManager's dialog watch). */
+  onAnswerTyped: (terminalId: string) => void = () => {},
+): Router {
+  const notes = startNoteWatch();
+  const watch = startWatch(notes);
+  const router = createTerminalQuestionAnswerRouter({
     ...gate,
     requireVisibleSession,
     getSession,
-    answer: (terminalId, questionId, choice) => answerOnScreen(terminalId, questionId, choice, keys),
+    answer: async (terminalId, questionId, choice) => {
+      const result = await answerOnScreen(terminalId, questionId, choice, keys);
+      // A plan or a guess the hooks reported keeps the card waiting until the next hook: the agent's screen knows sooner.
+      if (result === 'answered') onAnswerTyped(terminalId);
+      return result;
+    },
     lookNow: (terminalId) => watch.lookNow(terminalId),
     onAnswered,
   });
+  router.use(createTerminalNoteAnswerRouter({
+    ...gate,
+    requireVisibleSession,
+    getSession,
+    answer: (terminalId, noteId, key) => answerNote(terminalId, noteId, key, {
+      ...keys,
+      mayPress: (id) => noteCardOn(id)?.look === true,
+    }),
+    lookNow: (terminalId) => notes.lookNow(terminalId),
+  }));
+  return router;
 }
 
 export function createServerRunMode(): Router {

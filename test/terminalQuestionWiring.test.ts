@@ -53,15 +53,21 @@ function movedDown(cells: ScreenCell[][]): ScreenCell[][] {
 function press(key: string): void {
   if (key === '\x1b[B') pty.screen = movedDown(pty.screen as ScreenCell[][]);
   if (key === '\r') pty.screen = EMPTY;
+  if (key === '1' && pty.screen === NOTE) pty.screen = NOTE_MORE;
+  else if (key === '0') pty.screen = EMPTY;
 }
+/** Claude's note above the box, and the same one once "Learn more" answered. */
+const NOTE = agentScreen('claude-note');
+const NOTE_MORE = agentScreen('claude-note-more');
 
 let server: Server;
 let base = '';
 const answered = vi.fn();
+const answerTyped = vi.fn();
 beforeAll(async () => {
   const app = express();
   app.use(express.json());
-  app.use('/api', createServerTerminalQuestions(answered));
+  app.use('/api', createServerTerminalQuestions(answered, answerTyped));
   server = createServer(app);
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
@@ -89,6 +95,7 @@ describe('a terminal question, end to end', () => {
     expect(pty.keys).toEqual(['\x1b[B', '\r']);
     expect(getSession('wired')).toMatchObject({ status: 'idle', terminalQuestion: null });
     expect(answered).toHaveBeenCalledTimes(1);
+    expect(answerTyped).toHaveBeenCalledWith('term-w');
     expect(untaken.look).toHaveBeenLastCalledWith('wired');
   });
 
@@ -125,6 +132,40 @@ describe('a terminal question, end to end', () => {
     check();
     clock.mockRestore();
     expect(getSession('wired')?.status).toBe('input');
+  });
+
+  it('a note above the box reaches the card without touching its status, and takes its answers', async () => {
+    pty.screen = EMPTY;
+    pty.chunk?.('term-w', '> ');
+    await vi.waitFor(() => expect(getSession('wired')?.terminalQuestion).toBeNull(), { timeout: 4000 });
+    handleEvent({ session_id: 'wired', hook_event_name: 'UserPromptSubmit', cwd: '/tmp/wired', tty_path: '/dev/ttys799', prompt: 'go' } as never);
+    const status = getSession('wired')!.status;
+    answered.mockClear();
+    pty.keys.length = 0;
+    pty.screen = NOTE;
+    pty.chunk?.('term-w', 'Heads up · ');
+    await vi.waitFor(() => expect(getSession('wired')?.terminalNote?.label).toBe('Heads up'), { timeout: 4000 });
+    const first = getSession('wired')!.terminalNote!;
+    expect(first).not.toHaveProperty('ready');
+    expect(getSession('wired')).toMatchObject({ status, terminalQuestion: null });
+
+    const answerWith = async (id: string, key: string) => {
+      const res = await fetch(`${base}/sessions/wired/terminal-note/answer`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, key }),
+      });
+      return { status: res.status, body: await res.json() as { code?: string } };
+    };
+    expect((await answerWith(first.id, '1')).status).toBe(200);
+    const more = getSession('wired')!.terminalNote!;
+    expect(more.more).toContain('Order prices can be a day old');
+    // The first one's buttons are still on another device: its digit would answer the new one.
+    expect(await answerWith(first.id, '2')).toMatchObject({ status: 409, body: { code: 'stale' } });
+    expect(await answerWith(more.id, '7')).toMatchObject({ status: 422, body: { code: 'unknown_prompt' } });
+    expect(await answerWith(more.id, 'y')).toMatchObject({ status: 400 });
+    expect((await answerWith(more.id, '0')).status).toBe(200);
+    expect(getSession('wired')).toMatchObject({ status, terminalNote: null });
+    expect(pty.keys).toEqual(['1', '0']);
+    expect(answered).not.toHaveBeenCalled();
   });
 
   it('does not read a shell', async () => {

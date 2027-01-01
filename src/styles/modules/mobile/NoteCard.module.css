@@ -1,0 +1,152 @@
+/* NoteCard — a note above the composer that asks for nothing (Jan 2 2027): neutral, no status colour. Tokens: phoneTokens.css. */
+
+.card {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: var(--ph-space-2);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--ph-space-1) var(--ph-space-3) var(--ph-space-3);
+  border: 1px solid var(--ph-separator);
+  border-radius: var(--ph-radius-card);
+  background: var(--ph-surface);
+  color: var(--ph-text);
+  font-family: var(--ph-font);
+}
+
+.header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--ph-space-2);
+}
+
+.icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--ph-accent);
+}
+
+.title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--ph-size-secondary);
+  font-weight: 600;
+  line-height: var(--ph-line-secondary);
+}
+
+.close {
+  appearance: none;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--ph-target);
+  height: var(--ph-target);
+  margin-right: calc(-1 * var(--ph-space-2));
+  padding: 0;
+  border: 0;
+  border-radius: var(--ph-radius);
+  background: transparent;
+  color: var(--ph-text-secondary);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) {
+  .close:hover:not(:disabled) { background: var(--ph-fill); }
+}
+.close:active:not(:disabled) { background: var(--ph-fill-strong); }
+.close:focus-visible { outline: 2px solid var(--ph-focus); outline-offset: -2px; }
+.close:disabled { opacity: 0.45; cursor: default; }
+
+.scroll {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: var(--ph-space-2);
+  /* Three lines show at least; below that the whole card scrolls. */
+  min-height: 60px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.scroll:focus-visible { outline: 2px solid var(--ph-focus); outline-offset: 2px; border-radius: var(--ph-radius-sm); }
+
+.text,
+.lead,
+.bullet {
+  margin: 0;
+  font-size: var(--ph-size-body);
+  line-height: var(--ph-line-body);
+  overflow-wrap: break-word;
+}
+
+.lead { font-weight: 600; }
+
+.bullet {
+  position: relative;
+  padding-left: var(--ph-space-4);
+}
+.bullet::before {
+  content: '•';
+  position: absolute;
+  left: var(--ph-space-1);
+  color: var(--ph-text-secondary);
+}
+
+.code {
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--ph-fill);
+  color: inherit;
+  font-family: var(--ph-font-mono);
+  font-size: 0.92em;
+}
+
+.failed {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--ph-space-2);
+}
+
+.error {
+  flex: 1 1 180px;
+  margin: 0;
+  color: var(--ph-danger);
+  font-size: var(--ph-size-secondary);
+  line-height: var(--ph-line-secondary);
+}
+
+.link {
+  appearance: none;
+  min-height: var(--ph-target);
+  padding: 0 var(--ph-space-1);
+  border: 0;
+  border-radius: var(--ph-radius);
+  background: transparent;
+  color: var(--ph-accent);
+  font: inherit;
+  font-size: var(--ph-size-secondary);
+  font-weight: 600;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .link:hover { background: var(--ph-fill); }
+}
+.link:active { background: var(--ph-fill-strong); }
+.link:focus-visible { outline: 2px solid var(--ph-focus); outline-offset: -2px; }
+
+/* Side by side when they fit, else one under the other. */
+.choices {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--ph-space-2);
+}
+.choices > * { flex: 1 1 auto; }

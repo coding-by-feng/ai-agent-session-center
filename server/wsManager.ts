@@ -47,6 +47,11 @@ const dialogCloseWatch = createDialogCloseWatch({
   release: (terminalId) => releaseAnsweredDialog(terminalId),
 });
 
+/** A dialog in this terminal was answered from a card, not typed here (requestAnswer.ts, terminalQuestionWiring.ts). */
+export function noteDialogAnswered(terminalId: string): void {
+  dialogCloseWatch.noteInput(terminalId);
+}
+
 interface WsClient extends WebSocket {
   _terminalIds: Set<string>;
   _isAlive: boolean;

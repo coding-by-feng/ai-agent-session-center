@@ -39,6 +39,7 @@ export type AnswerErrorCode =
   | 'input_truncated'
   | 'control_held'
   | 'no_terminal'
+  | 'box_in_use'
   | 'agent_not_running'
   | 'not_found'
   | 'rate_limited'
@@ -73,6 +74,9 @@ function driverOf(value: unknown): PromptDriver | null {
 function failureFor(status: number, reply: Reply | null): AnswerResult {
   const code = typeof reply?.code === 'string' ? reply.code : '';
   if (status === 409 && code === 'stale') return { ok: false, code: 'stale', message: 'Already answered on your Mac' };
+  if (status === 409 && code === 'box_in_use') {
+    return { ok: false, code: 'box_in_use', message: 'There is text in the terminal’s input box. Send or clear it first.' };
+  }
   if (status === 409 && code === 'no_terminal') {
     return { ok: false, code: 'no_terminal', message: 'This session has no live terminal to answer in.' };
   }
@@ -127,6 +131,18 @@ export async function answerTerminalQuestion(sessionId: string, questionId: stri
   return post(`/api/sessions/${encodeURIComponent(sessionId)}/terminal-question/answer`, {
     id: questionId, choice: answer.choice === 'close' ? 'close' : answer.optionIndex,
   });
+}
+
+/**
+ * Answer the note above the agent's input box (`session.terminalNote`, server/terminalNoteAnswer.ts) with one of its own
+ * digits. Never throws.
+ */
+export async function answerTerminalNote(sessionId: string, noteId: string, key: string): Promise<AnswerResult> {
+  const result = await post(`/api/sessions/${encodeURIComponent(sessionId)}/terminal-note/answer`, { id: noteId, key });
+  if (result.ok) return result;
+  if (result.code === 'stale') return { ...result, message: 'This note changed or is gone.' };
+  if (result.code === 'unknown_prompt') return { ...result, message: 'The note didn’t take the answer.' };
+  return result;
 }
 
 /** Answer request `requestId` of session `sessionId`. Never throws. */

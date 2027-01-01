@@ -57,6 +57,7 @@ const { isLocalRequest } = await import('../server/requestLocality.js');
 const { default: log } = await import('../server/logger.js');
 
 const broadcastSession = vi.fn();
+const onAnswerTyped = vi.fn();
 let clock = 1_000_000;
 
 /** The deps server/index.ts passes, minus the ones a case swaps out. */
@@ -74,6 +75,7 @@ function wiring(): Parameters<typeof createRequestAnswerRouter>[0] {
     writeToTerminal: pty.write,
     clearPendingRequest: store.clearPendingRequest,
     broadcastSession,
+    onAnswerTyped,
     env: {},
     now: () => clock,
   };
@@ -116,6 +118,7 @@ beforeEach(() => {
   pty.write.mockClear();
   pty.tails.clear();
   broadcastSession.mockClear();
+  onAnswerTyped.mockClear();
   clock += 61_000; // a fresh answer budget for every case
 });
 
@@ -168,6 +171,15 @@ describe('answering a waiting request', () => {
     expect(broadcastSession).toHaveBeenCalledWith(expect.objectContaining({ sessionId: id, pendingRequest: null }));
   });
 
+  it('tells the dialog watch of the key it typed, so the wait ends when Claude works again (Jan 2 2027)', async () => {
+    const { id, requestId } = await waitingSession();
+    await answer(id, requestId, { choice: 'allow_once' });
+    expect(onAnswerTyped).toHaveBeenCalledTimes(1);
+    expect(onAnswerTyped).toHaveBeenCalledWith(id);
+    await answer(id, requestId, { choice: 'allow_once' });
+    expect(onAnswerTyped).toHaveBeenCalledTimes(1);
+  });
+
   it('always allow types 2, deny types Esc', async () => {
     const a = await waitingSession();
     expect((await answer(a.id, a.requestId, { choice: 'allow_always' })).status).toBe(202);
@@ -204,8 +216,11 @@ describe('answering a waiting request', () => {
       expect(pty.write.mock.calls).toEqual([[id, '2']]);
       vi.advanceTimersByTime(ANSWER_KEY_GAP_MS);
       expect(pty.write.mock.calls).toEqual([[id, '2'], [id, '1']]);
+      expect(onAnswerTyped).not.toHaveBeenCalled();
       vi.advanceTimersByTime(ANSWER_KEY_GAP_MS);
       expect(pty.write.mock.calls).toEqual([[id, '2'], [id, '1'], [id, '1']]);
+      // Only after the last step: the dialog is open until then.
+      expect(onAnswerTyped.mock.calls).toEqual([[id]]);
       expect(store.getSession(id)?.pendingRequest).toBeNull();
     } finally {
       vi.useRealTimers();

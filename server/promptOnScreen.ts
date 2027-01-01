@@ -92,6 +92,8 @@ interface InputBox {
   full: boolean;
   /** The keys go to the list of agents under it, not to the box (Claude, after ↓). */
   aside: boolean;
+  /** The screen row of its top edge; -1 when that is off the screen. */
+  top: number;
 }
 
 /** The live input box at the bottom of the screen, or null when something else is there. */
@@ -110,9 +112,9 @@ export function inputBoxOnScreen(rows: readonly ScreenCell[][]): InputBox | null
   if (ruled && top === close - 1) return null;
   const whole = ruled && GLYPH_RE.test(shown[top + 1]);
   const body = rows.slice(ruled ? top + 1 : lowest, close);
-  if (whole && body.length === 1 && isHintUnderCursor(body[0].slice(glyphLength(shown[top + 1])))) return { text: '', rows: 1, whole, full: false, aside: footer.picked };
+  if (whole && body.length === 1 && isHintUnderCursor(body[0].slice(glyphLength(shown[top + 1])))) return { text: '', rows: 1, whole, full: false, aside: footer.picked, top };
   const text = body.map((cells, i) => typedOf(whole && i === 0 ? cells.slice(glyphLength(shown[top + 1])) : cells).trim()).join(' ').trim();
-  return { text, rows: body.length, whole, full: ruled && top <= FULL_BOX_TOP && body.length > 1, aside: footer.picked };
+  return { text, rows: body.length, whole, full: ruled && top <= FULL_BOX_TOP && body.length > 1, aside: footer.picked, top: ruled ? top : -1 };
 }
 
 /** What two texts are compared by: their letters and digits, or every character when there are none (an emoji). */

@@ -50,6 +50,12 @@ export interface RequestAnswerDeps {
   /** The PTY write path POST /terminals/:id/write uses. */
   writeToTerminal(terminalId: string, data: string): void;
   clearPendingRequest(sessionId: string, requestId: string): Session | null;
+  /**
+   * An answer's last key reached this terminal (Jan 2 2027): watch for the agent to be at work again and end the wait,
+   * as for an answer typed there (dialogCloseWatch.ts). Without it the card fell back to "can't see exactly what the
+   * agent is asking" until the allowed command finished, a minute later.
+   */
+  onAnswerTyped?(terminalId: string): void;
   /** The notifications center (Dec 21 2026): this device answered the session's dialog. */
   onAnswered?(sessionId: string, req: Request): void;
   broadcastSession(session: Session): void;
@@ -235,15 +241,23 @@ export function createRequestAnswerRouter(deps: RequestAnswerDeps): Router {
     if (Array.isArray(keys)) {
       // One step at a time; a later step's write failing (the terminal closed) is only logged.
       keys.forEach((step, i) => {
-        if (i === 0) { deps.writeToTerminal(terminalId, step); return; }
+        if (i === 0) {
+          deps.writeToTerminal(terminalId, step);
+          if (keys.length === 1) deps.onAnswerTyped?.(terminalId);
+          return;
+        }
         setTimeout(() => {
-          try { deps.writeToTerminal(terminalId, step); } catch (err) {
+          try {
+            deps.writeToTerminal(terminalId, step);
+            if (i === keys.length - 1) deps.onAnswerTyped?.(terminalId);
+          } catch (err) {
             log.warn('answer', `step ${i + 1}/${keys.length} not typed: ${err instanceof Error ? err.message : String(err)}`);
           }
         }, i * ANSWER_KEY_GAP_MS).unref?.();
       });
     } else {
       deps.writeToTerminal(terminalId, keys);
+      deps.onAnswerTyped?.(terminalId);
     }
     deps.onAnswered?.(sessionId, req);
     const updated = deps.clearPendingRequest(sessionId, requestId);

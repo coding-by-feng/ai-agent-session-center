@@ -66,6 +66,7 @@ import { toArchivedSession, pushPrompt, trimCurrentPrompt, toolInputDetail, drop
 import { nextPendingRequest, guessPendingRequest, requestCliOf } from './pendingRequests.js';
 import type { ScreenQuestion } from './screenQuestion.js';
 import type { ScreenMode } from './runMode.js';
+import type { ScreenNote } from './screenNote.js';
 import { endsTerminalQuestion, mayAskOnScreen, questionPatch, raisedByScreen, withoutQuestion } from './terminalQuestionState.js';
 import { nextCompacting } from './compactingState.js';
 import { nextStopHooksSince, stopHooksSettled } from './stopHooksState.js';
@@ -192,10 +193,11 @@ export function saveSnapshot(mqOffset?: number): void {
       // input (a command, a diff) has no business on disk. So is Claude's suggested
       // next prompt: it describes the input box on screen now, not after a restart.
       const atRest = raisedByScreen(session) ? { ...session, ...withoutQuestion(session) } : session;
-      const { pendingRequest: _liveOnly, promptSuggestion: _onScreenOnly, terminalQuestion: _onScreenToo, ...persisted } = atRest;
+      const { pendingRequest: _liveOnly, promptSuggestion: _onScreenOnly, terminalQuestion: _onScreenToo, terminalNote: _noteToo, ...persisted } = atRest;
       void _liveOnly;
       void _onScreenOnly;
       void _onScreenToo;
+      void _noteToo;
       sessionsObj[key] = persisted;
     }
     const countersObj: Record<string, number> = {};
@@ -1690,6 +1692,25 @@ export function setTerminalQuestion(terminalId: string, question: ScreenQuestion
   void broadcastSessionUpdate(session);
 }
 
+/** What the note watch needs of a terminal's card (terminalNoteWatch.ts). A dialog covers the note, so it isn't read then. */
+export function noteCardOn(terminalId: string): { sessionId: string; look: boolean; shown: string | null; cli: string | null } | null {
+  const s = sessionOnTerminal(terminalId);
+  if (!s || s.status === SESSION_STATUS.ENDED) return null;
+  const covered = s.status === SESSION_STATUS.APPROVAL || s.status === SESSION_STATUS.INPUT || !!s.pendingRequest || !!s.terminalQuestion;
+  return { sessionId: s.sessionId, look: !covered && !s.asleepAt, shown: s.terminalNote?.id ?? null, cli: s.cliSource ?? null };
+}
+
+/** The note above this terminal's input box now, or none. Never touches the status: a note asks for nothing. */
+export function setTerminalNote(terminalId: string, note: ScreenNote | null): void {
+  const session = sessionOnTerminal(terminalId);
+  if (!session || session.status === SESSION_STATUS.ENDED || (!note && !session.terminalNote)) return;
+  session.terminalNote = note && {
+    id: note.id, label: note.label, text: note.text, ...(note.more ? { more: note.more } : {}), options: note.options,
+  };
+  invalidateSessionsCache();
+  void broadcastSessionUpdate(session);
+}
+
 /** The run mode a device just switched this session to (runMode.ts): the next hook would say so, but only once it works. */
 export function noteRunMode(sessionId: string, mode: ScreenMode): void {
   const resolved = resolveSessionId(sessionId);
@@ -2299,6 +2320,7 @@ export function killSession(sessionId: string): Session | null {
   session.archived = 1;
   session.pendingRequest = null;
   session.terminalQuestion = null;
+  session.terminalNote = null;
   session.lastActivityAt = Date.now();
   session.endedAt = Date.now();
   // No hook will ever close its subagents now.
@@ -2522,6 +2544,7 @@ export function setSessionAsleep(sessionId: string, at: number): Session | null 
   session.endedAt = at;
   session.pendingRequest = null;
   session.terminalQuestion = null;
+  session.terminalNote = null;
   invalidateSessionsCache();
   void broadcastSessionUpdate(session);
   return session;
@@ -3155,6 +3178,7 @@ registerTerminalExitCallback((terminalId: string) => {
     // Nothing is asking any more; a reconnect gets a fresh shell that must not take an answer.
     target.session.pendingRequest = null;
     dropTerminalQuestion(target.session);
+    target.session.terminalNote = null;
     log.info('session', `Terminal ${terminalId} exited — unlinked from session ${target.id.slice(0, 8)}`);
   }
   invalidateSessionsCache();
@@ -3605,6 +3629,7 @@ export function beginSessionRestart(
   session.waitingDetail = null;
   session.pendingRequest = null;
   session.terminalQuestion = null;
+  session.terminalNote = null;
   session.interruption = null;
   session.startupError = null;
   session.userCancelledAt = null;
@@ -3647,6 +3672,7 @@ export function failSessionRestart(sessionId: string, oldTerminalId: string): Se
   session.terminalId = null;
   session.pendingRequest = null;
   session.terminalQuestion = null;
+  session.terminalNote = null;
   if (session.source === 'ssh') session.isHistorical = true;
   session.events.push({
     type: 'RestartFailed',

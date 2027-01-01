@@ -67,6 +67,7 @@ export function startMonitoring(
         session.subagents = endAllRuns(session.subagents ?? [], Date.now());
         session.pendingRequest = null;
         session.terminalQuestion = null;
+        session.terminalNote = null;
 
         session.events.push({
           type: 'SessionEnd',

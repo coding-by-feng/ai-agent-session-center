@@ -203,6 +203,8 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   route('POST', '/sessions/:id/requests/[^/]+/answer', 'answer'),
   // A question only the terminal shows (terminalQuestionAnswer.ts): the option's number, never keys.
   route('POST', '/sessions/:id/terminal-question/answer', 'answer'),
+  // A note above the input box (terminalNoteAnswer.ts): one of its own digits, only while the box is empty.
+  route('POST', '/sessions/:id/terminal-note/answer', 'answer'),
   // Another run mode in a running Claude (runModeRouter.ts). Bypass is not among them: it needs a restart.
   route('POST', '/sessions/:id/run-mode', 'answer'),
   // OpenCode's and Antigravity's models, and OpenCode's switch (agentModelRouter.ts, Dec 25 2026).

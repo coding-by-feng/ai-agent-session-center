@@ -28,6 +28,7 @@ export type {
   PendingRequest,
   PendingRequestOption,
   PendingRequestQuestion,
+  TerminalNote,
   TerminalQuestion,
   PromptSuggestion,
   Session,

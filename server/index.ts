@@ -16,7 +16,7 @@ import { dirname, join } from 'path';
 import { mkdir, realpath, stat } from 'fs/promises';
 import { execFile } from 'child_process';
 import hookRouter from './hookRouter.js';
-import { handleConnection, stopHeartbeat, broadcast, broadcastByLocality, disconnectDevice, onBroadcast, isPhoneDeviceOnline, isPairedComputerOnline, sendToClientId, isPairedPhoneClient } from './wsManager.js';
+import { handleConnection, stopHeartbeat, broadcast, broadcastByLocality, disconnectDevice, onBroadcast, isPhoneDeviceOnline, isPairedComputerOnline, sendToClientId, isPairedPhoneClient, noteDialogAnswered } from './wsManager.js';
 import { createPushNotifier } from './push/pushNotifier.js';
 import { alertLevelOf, alertOutputsOf, getAlertConfig } from './alertConfig.js';
 import { alertStore } from './alerts/alertStore.js';
@@ -1185,6 +1185,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     terminalOutputTail: (terminalId) => getTerminalOutputTail(terminalId),
     writeToTerminal,
     clearPendingRequest,
+    onAnswerTyped: noteDialogAnswered,
     onAnswered: (sessionId, req) => notificationTracker.noteAnswer(sessionId, notificationDeviceOf(req)),
     broadcastSession: (session) => {
       // A hook update still waiting out its throttle must not put the answered request back.
@@ -1195,6 +1196,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   // A question no hook reported, read off the terminal's screen, and its answers (Dec 24 2026).
   const terminalQuestions = createServerTerminalQuestions(
     (sessionId, req) => notificationTracker.noteAnswer(sessionId, notificationDeviceOf(req)),
+    noteDialogAnswered,
   );
   // The phone chat's paged transcript (AASC-41) and what a session edited (AASC-44). Ahead of
   // apiRouter, with its own per-route visibility gate, so it never depends on apiRouter's.
