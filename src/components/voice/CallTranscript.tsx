@@ -14,13 +14,16 @@
  *
  * Your lines carry ✎ Fix misheard words (FixWords, Dec 8 2026): a correction later calls and dictation expect.
  * While live, ＋ Add (CallAddStrip, Dec 8 2026) sits under the header, and the whole tab takes a pasted screenshot or
- * dropped files (useCallAddTarget) for the next question; click in the tab first so ⌘V reaches it.
+ * dropped files (useCallAddTarget) for the next question.
  *
  * Dec 9 2026: while the session works on what was asked (callThinking), the status dot pulses and a "… is working"
  * bubble with three bouncing dots is the newest row; it goes the moment the state changes, or on mute, pause or end.
  *
  * Dec 27 2026: while the line to Google is down the status says Reconnecting and one notice under the header says what
- * happens to what you say; both go when it is back. Words the busy session has not got show as "Not sent yet: …".
+ * happens to what you say; both go when it is back.
+ *
+ * Jan 2 2027: what the busy session has not got is a list of rows under the header (CallRows): edit, reorder, delete,
+ * Queue all, Send now. A pasted picture is taken anywhere on the page while this tab shows (useCallAddTarget `page`).
  *
  * Dec 8 2026: the transcript stays after the call ends (the corner panel's ✕ hides only that panel); **Close** here,
  * once the call is over, drops it and the tab (`clearCall`). A new call replaces it.
@@ -39,6 +42,7 @@ import { callLineTime, callStatusText, callThinking } from '@/lib/voice/callStat
 import { LINE_DOWN_NOTICE } from '../../../mobile/shell/src/voiceCall';
 import NoteMarkdown from '@/components/session/NoteMarkdown';
 import FixWords from '@/components/voice/FixWords';
+import CallRows from '@/components/voice/CallRows';
 import CallAddStrip from '@/components/voice/CallAddStrip';
 import { useCallAddTarget } from '@/hooks/useCallAddTarget';
 import Button from '@/components/ui/Button';
@@ -56,9 +60,9 @@ interface CallTranscriptProps {
 }
 
 export default function CallTranscript({ projectPath, sessionId }: CallTranscriptProps) {
-  const { key, phase, target, lines, muted, paused, lineDown, unsent, startedAt, sessionState, isCurrent } = useSessionCallView(sessionId);
+  const { key, phase, target, lines, muted, paused, lineDown, unsent, rows, rowsNotice, rowsSending, startedAt, sessionState, isCurrent } = useSessionCallView(sessionId);
   const now = useCallClock(phase === 'live');
-  const addTarget = useCallAddTarget();
+  const addTarget = useCallAddTarget({ page: isCurrent });
   const listRef = useRef<HTMLOListElement>(null);
   const stuck = useRef(true);
   // Scrolled up, and lines came since: offer the jump. Both are set from the scroll handler, never an effect.
@@ -118,8 +122,6 @@ export default function CallTranscript({ projectPath, sessionId }: CallTranscrip
       aria-label={`Call transcript with ${target.title}`}
       data-phase={phase}
       data-dragging={addTarget.dragging || undefined}
-      // Focusable by click (not Tab), so ⌘V reaches the tab's paste handler.
-      tabIndex={-1}
       {...(isCurrent ? addTarget.handlers : {})}
     >
       <header className={styles.head}>
@@ -132,8 +134,12 @@ export default function CallTranscript({ projectPath, sessionId }: CallTranscrip
         )}
       </header>
       {reconnecting && <p className={styles.lineDown} role="status">{LINE_DOWN_NOTICE}</p>}
-      {phase === 'live' && unsent && <p className={styles.unsent} role="status">Not sent yet: {unsent}</p>}
-      {addTarget.live && isCurrent && <CallAddStrip />}
+      {/* A server from before the rows says them as one line. */}
+      {phase === 'live' && unsent && rows.length === 0 && <p className={styles.unsent} role="status">Not sent yet: {unsent}</p>}
+      {phase === 'live' && (rows.length > 0 || rowsNotice) && (
+        <CallRows key={key} rows={rows} notice={rowsNotice} sending={rowsSending} callKey={key} canAdd={isCurrent} />
+      )}
+      {addTarget.live && isCurrent && <CallAddStrip bare={rows.length > 0 || rowsNotice !== null} />}
       {lines.length === 0 && !thinking ? (
         <p className={styles.empty}>
           {phase === 'live' || phase === 'starting'

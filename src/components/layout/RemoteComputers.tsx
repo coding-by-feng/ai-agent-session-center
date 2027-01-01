@@ -22,7 +22,8 @@
  * `[data-menu-popover]`, and this module's CSS lifts it above the panel.
  */
 import { useId, useRef, useState, type ReactNode, type RefObject } from 'react';
-import XClaudeDevices from './XClaudeDevices';
+import { XClaudeServers, XClaudeSignIn } from './XClaudeDevices';
+import { useXClaude } from './useXClaude';
 import Button from '@/components/ui/Button';
 import Field from '@/components/ui/Field';
 import TextArea from '@/components/ui/TextArea';
@@ -60,13 +61,20 @@ function RemoteComputersSection({ api, client }: { api: RemoteComputersAPI; clie
     onShown: client?.onShown,
   });
   const addButtonRef = useRef<HTMLButtonElement>(null);
+  const xclaude = useXClaude(api.xclaude);
 
   const list = computers ?? [];
 
   return (
     <section className={client ? `${styles.section} ${styles.clientSection}` : styles.section} aria-label="Remote computers">
-      {api.xclaude && <XClaudeDevices request={api.xclaude} />}
-      <AddComputer api={api} buttonRef={addButtonRef} onAdded={added} client={client} />
+      <AddComputer
+        api={api}
+        buttonRef={addButtonRef}
+        onAdded={added}
+        client={client}
+        more={api.xclaude && <XClaudeSignIn xclaude={xclaude} />}
+      />
+      <XClaudeServers xclaude={xclaude} />
 
       {waiting.map((w) => (
         <WaitingCard key={w.id} waiting={w} check={checks[w.id]} onDismiss={() => dismissWaiting(w.id)} />
@@ -128,12 +136,14 @@ interface AddComputerProps {
   client?: RemoteComputersClient;
   /** The devices switcher: no title of its own, and the button says what kind of adding this is. */
   bare?: boolean;
+  /** Another way to add one, under the link form while it is open (XClaude's sign-in). */
+  more?: ReactNode;
   /** With `bare`: something to draw beside the button, in the same row (the switcher's "Manage devices…"). */
   aside?: ReactNode;
 }
 
 /** The section's head: its title, "Add a computer", and the pairing-link form it opens. */
-export function AddComputer({ api, buttonRef, onAdded, client, bare = false, aside }: AddComputerProps) {
+export function AddComputer({ api, buttonRef, onAdded, client, bare = false, aside, more }: AddComputerProps) {
   const [open, setOpen] = useState(client?.startAdding ?? false);
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState(false);
@@ -219,6 +229,7 @@ export function AddComputer({ api, buttonRef, onAdded, client, bare = false, asi
           </span>
         </form>
       )}
+      {open && more}
     </>
   );
 }

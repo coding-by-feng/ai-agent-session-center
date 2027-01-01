@@ -502,6 +502,22 @@ select.input { appearance: auto; }
 .call-unsent { overflow-wrap: break-word; }
 /* The compact bar stays compact; the whole text is one Expand away. */
 .call-mini .call-unsent { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* The "Not sent yet" rows (Jan 2 2027): the words on their own lines, their buttons under them, all 44px. */
+.call-said { margin: 16px 0 0; display: flex; flex-direction: column; gap: 8px; }
+.call-said-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.call-said-row { padding: 8px 4px 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.call-said-row[data-sending] { padding-bottom: 8px; border-style: dashed; }
+.call-said-text { margin: 0; padding-right: 8px; color: var(--text); overflow-wrap: anywhere; }
+.call-said-number { margin-right: 4px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.call-said-files { list-style: none; margin: 4px 0 0; padding: 0 8px 0 0; font-size: 0.9375rem; color: var(--text-muted); overflow-wrap: anywhere; }
+.call-said-going { margin: 4px 0 0; font-size: 0.9375rem; color: var(--text-muted); }
+.call-said-actions { display: flex; justify-content: flex-end; }
+.call-said-btn { flex: none; width: 44px; min-height: 44px; padding: 0; color: var(--text-muted); }
+.call-said-btn:hover:not(:disabled) { color: var(--text); }
+.call-said-send { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.call-said-send .btn { width: 100%; }
+.call-row-box { width: 100%; min-height: 120px; padding: 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; resize: vertical; box-sizing: border-box; }
+.call-row-box:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .call-line.call-central { background: var(--info-bg); border-color: var(--info-border); }
 /* A Central reply's on-screen part (Nov 23 2026, miniMarkdown.ts): tables and code scroll inside their own box, never
    the screen; cells keep whole words (the line's overflow-wrap: anywhere would squeeze a column to one letter). */

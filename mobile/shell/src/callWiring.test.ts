@@ -138,12 +138,14 @@ function setup(over: {
     nativeAudio: over.native ?? null,
     setCookie: vi.fn(async () => undefined),
     openAddSheet: vi.fn((handlers: CallAddHandlers) => { sheets.push(handlers); return { close: () => sheetClosed.push(handlers) }; }),
+    openRowSheet: vi.fn((_text: string, handlers: { save(text: string): void; onClosed(): void }) => { rowSheets.push(handlers); return { close: () => handlers.onClosed() }; }),
     readFile: vi.fn(async (f: Blob) => `b64:${(f as File).name}`),
   };
+  const rowSheets: Array<{ save(text: string): void; onClosed(): void }> = [];
   const sheets: CallAddHandlers[] = [];
   const sheetClosed: CallAddHandlers[] = [];
   const wiring = createCallWiring(host);
-  return { wiring, host, peer, requests, track, sheets, sheetClosed, screen: () => screen as Extract<Screen, { name: 'call' }> };
+  return { rowSheets, wiring, host, peer, requests, track, sheets, sheetClosed, screen: () => screen as Extract<Screen, { name: 'call' }> };
 }
 
 describe('createCallWiring', () => {
@@ -782,5 +784,80 @@ describe('＋ Add on a live call (Nov 24 2026)', () => {
     t.wiring.actions.openCallAdd();
     t.wiring.actions.endCall();
     expect(t.sheetClosed).toHaveLength(1);
+  });
+});
+
+describe('the "Not sent yet" rows (Jan 2 2027)', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const progressOf = (rows: () => unknown[]) => () => ({ status: 200, data: { success: true, data: { central: null, tasks: [], replies: [], rows: rows() } } });
+  const held = (id: string, text = id) => ({ id, text, sending: false, files: [] });
+  const ids = (t: ReturnType<typeof setup>) => (t.screen().rows ?? []).map((r) => r.id);
+
+  it('edits, moves and deletes at once, and asks the Mac', async () => {
+    const t = setup({ progress: progressOf(() => [held('row1'), held('row2')]) });
+    await t.wiring.start(mac, '/');
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(ids(t)).toEqual(['row1', 'row2']);
+    t.wiring.actions.editCallRow('row1');
+    expect(t.host.openRowSheet).toHaveBeenCalledWith('row1', expect.anything());
+    t.rowSheets[0].save('in blue');
+    t.rowSheets[0].onClosed();
+    expect(t.screen().rows?.[0].text).toBe('in blue');
+    t.wiring.actions.moveCallRow('row1', 1);
+    expect(ids(t)).toEqual(['row2', 'row1']);
+    t.wiring.actions.removeCallRow('row2');
+    expect(ids(t)).toEqual(['row1']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.requests.filter((r) => r.url.includes('/rows')).map((r) => [r.method, r.url.split('/rows')[1], r.body])).toEqual([
+      ['PUT', '/row1', { text: 'in blue' }], ['PUT', '', { ids: ['row2', 'row1'] }], ['DELETE', '/row2', undefined],
+    ]);
+  });
+
+  it('a read asked for before a change does not undo it', async () => {
+    let answer: (rows: unknown[]) => void = () => undefined;
+    let first = true;
+    const t = setup({
+      progress: () => {
+        if (first) { first = false; return progressOf(() => [held('row1'), held('row2')])(); }
+        return new Promise((r) => { answer = (rows) => r(progressOf(() => rows)()); });
+      },
+    });
+    await t.wiring.start(mac, '/');
+    await vi.advanceTimersByTimeAsync(4_000); // the second read is out
+    t.wiring.actions.removeCallRow('row1');
+    await vi.advanceTimersByTimeAsync(0);
+    answer([held('row1'), held('row2')]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ids(t)).toEqual(['row2']);
+  });
+
+  it('Queue all sends them once, and they leave the screen at once; a refusal keeps them and says why', async () => {
+    let rows: unknown[] = [held('row1')];
+    let refuse = true;
+    const t = setup({
+      progress: progressOf(() => rows),
+      respond: (req) => {
+        if (!req.url.endsWith('/rows/send')) return undefined;
+        if (refuse) return { status: 409, data: { success: false, error: 'The queue is full.' } };
+        rows = [];
+        return { status: 200, data: { success: true, data: { said: 'ok' } } };
+      },
+    });
+    await t.wiring.start(mac, '/');
+    await vi.advanceTimersByTimeAsync(2_000);
+    t.wiring.actions.sendCallRows('queue');
+    t.wiring.actions.sendCallRows('queue');
+    expect(t.screen().rowsSending).toBe('queue');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.requests.filter((r) => r.url.endsWith('/rows/send'))).toHaveLength(1);
+    expect(t.screen()).toMatchObject({ rowsSending: null, rowsNotice: 'The queue is full.' });
+    expect(ids(t)).toEqual(['row1']);
+    refuse = false;
+    t.wiring.actions.sendCallRows('session');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.requests.at(-2)).toMatchObject({ method: 'POST', body: { to: 'session' } });
+    expect(ids(t)).toEqual([]);
   });
 });

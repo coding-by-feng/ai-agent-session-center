@@ -116,6 +116,7 @@ export default function DesktopCallPanel() {
   const paused = useVoiceCallStore((s) => s.paused);
   const lineDown = useVoiceCallStore((s) => s.lineDown);
   const unsent = useVoiceCallStore((s) => s.unsent);
+  const rowCount = useVoiceCallStore((s) => s.rows.length);
   const panelClosed = useVoiceCallStore((s) => s.panelClosed);
   const startedAt = useVoiceCallStore((s) => s.startedAt);
   const lines = useVoiceCallStore((s) => s.lines);
@@ -200,7 +201,13 @@ export default function DesktopCallPanel() {
       )}
       {/* The CALL tab says it too, so only one of them does. */}
       {reconnecting && !transcriptShown && <p className={styles.hint} role="status">{LINE_DOWN_NOTICE}</p>}
-      {live && unsent && !transcriptShown && <p className={styles.line} role="status"><span className={styles.text}>Not sent yet: {unsent}</span></p>}
+      {/* The rows, and what to do with them, are in the CALL tab. */}
+      {live && rowCount > 0 && !transcriptShown && (canOpenTranscript ? (
+        <button type="button" className={styles.openLink} onClick={() => { if (sessionId) openCallSession(sessionId, 'call'); }}>Not sent yet · {rowCount} ›</button>
+      ) : (
+        <p className={styles.hint} role="status">Not sent yet · {rowCount}</p>
+      ))}
+      {live && unsent && rowCount === 0 && !transcriptShown && <p className={styles.line} role="status"><span className={styles.text}>Not sent yet: {unsent}</span></p>}
       {live && lines.length === 0 && !transcriptShown && !reconnecting && <p className={styles.hint}>Talk now. What you ask goes to this session, as if you typed it.</p>}
       {latest && (
         <p className={styles.line} data-role={latest.role} aria-label="Latest line">

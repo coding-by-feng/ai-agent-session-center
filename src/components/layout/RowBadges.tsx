@@ -3,19 +3,26 @@
  * the one reason they can't say. The row's sentence ("Online · Tailscale · 4 shared · 1 needs you") stays in the
  * markup for screen readers, and the pills are hidden from them, so nothing is read twice. A lone pill (or reason) that says
  * the whole sentence is the text itself.
+ *
+ * `detail` (Jan 2 2027) is why the state is what it is ("No address answered"): one status shows, and the pill is a
+ * button that gives the rest on hover, and under the row when pressed.
  */
+import { useId, useState } from 'react';
+import Tooltip from '@/components/ui/Tooltip';
 import type { RowBadge } from '@/lib/remoteComputerBadges';
 import styles from '@/styles/modules/RowBadges.module.css';
 
 export interface RowBadgesProps {
   badges: readonly RowBadge[];
   reason?: string | null;
+  detail?: string | null;
   /** What the line says, read by screen readers in place of the pills. */
   sentence: string;
 }
 
-export default function RowBadges({ badges, reason = null, sentence }: RowBadgesProps) {
+export default function RowBadges({ badges, reason = null, detail = null, sentence }: RowBadgesProps) {
   if (badges.length === 0 && !reason) return null;
+  if (detail && badges.length === 1) return <StateWithDetail badge={badges[0]} detail={detail} />;
   // One piece that says the whole sentence ("Offline", "2 sessions", or only the words) is the text itself: no
   // hidden copy beside it.
   const pieces = [...badges.map((b) => b.label), ...(reason ? [reason] : [])];
@@ -29,6 +36,29 @@ export default function RowBadges({ badges, reason = null, sentence }: RowBadges
         ))}
         {reason && <span className={styles.reason}>{reason}</span>}
       </span>
+    </span>
+  );
+}
+
+function StateWithDetail({ badge, detail }: { badge: RowBadge; detail: string }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <span className={styles.line} data-testid="row-badges">
+      <Tooltip label={badge.label} description={detail} disabled={open}>
+        <button
+          type="button"
+          className={`${styles.pill} ${styles.pillButton} ${styles[badge.tone] ?? ''}`}
+          data-tone={badge.tone}
+          aria-expanded={open}
+          aria-controls={open ? id : undefined}
+          aria-label={`${badge.label}: why`}
+          onClick={() => setOpen((o) => !o)}
+        >
+          {badge.label}
+        </button>
+      </Tooltip>
+      {open && <span id={id} className={`${styles.reason} ${styles.detail}`}>{detail}</span>}
     </span>
   );
 }

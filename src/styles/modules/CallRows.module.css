@@ -1,0 +1,166 @@
+/* CallRows — the "Not sent yet" rows of a desktop voice call (Jan 2 2027). Theme variables only, so every theme keeps
+   its contrast. The list scrolls by itself: the transcript below always keeps some room. */
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary, #e0e0ff);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 40vh;
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 4px 4px 0;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  border-radius: 8px;
+  background: var(--bg-card, rgba(255, 255, 255, 0.04));
+  font-size: 13px;
+  line-height: 24px;
+  color: var(--text-primary, #e0e0ff);
+}
+
+.list[data-carry] .row { transition: translate 180ms ease-out; }
+
+/* The carried row follows the pointer (useQueueDragReorder); its scale must equal the hook's LIFT_SCALE. */
+.list[data-carry] .row[data-dragging] {
+  position: relative;
+  z-index: 1;
+  translate: 0 var(--queue-drag-dy, 0px);
+  scale: 1.02;
+  background: var(--bg-panel, var(--bg-primary, #12122a));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-cyan, #00e5ff) 55%, transparent), 0 6px 16px rgba(0, 0, 0, 0.18);
+  transition: none;
+}
+
+.row[data-sending] { border-style: dashed; }
+
+.handle {
+  flex: none;
+  width: 28px;
+  border-radius: 4px;
+  color: var(--text-secondary, #a0a0c0);
+  font-size: 16px;
+  text-align: center;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.row[data-sending] .handle { cursor: default; }
+.handle[role='button']:hover { color: var(--text-primary, #e0e0ff); background: var(--bg-subtle, rgba(255, 255, 255, 0.05)); }
+.handle[role='button']:active { cursor: grabbing; }
+.handle:focus-visible { outline: 2px solid var(--accent-cyan, #00e5ff); outline-offset: -2px; }
+
+.number {
+  flex: none;
+  min-width: 12px;
+  color: var(--text-secondary, #a0a0c0);
+  font-variant-numeric: tabular-nums;
+}
+
+.body {
+  flex: 1;
+  min-width: 0;
+}
+
+.text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0;
+  padding: 0 0 4px;
+  list-style: none;
+}
+
+.file {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--text-secondary, #a0a0c0);
+}
+
+.file > :first-child { flex: none; }
+
+.fileName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.going {
+  flex: none;
+  padding-right: 4px;
+  font-size: 12px;
+  color: var(--text-secondary, #a0a0c0);
+}
+
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 4px;
+}
+
+.editorButtons,
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.add { margin-left: auto; }
+
+.notice {
+  margin: 0;
+  font-size: 12px;
+  color: var(--accent-red, #ff5577);
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .handle { width: 44px; min-height: 44px; line-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .list[data-carry] .row { transition: none; }
+  .list[data-carry] .row[data-dragging] { scale: none; }
+}

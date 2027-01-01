@@ -520,6 +520,7 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
     listCalls: (caller) => listCalls(caller),
     // The call screen's ＋ Add (Nov 24 2026): only the device that may control the call adds to it.
     callAttachments: (callId, caller) => calls.callFor(callId, caller)?.call ?? null,
+    callRows: (callId, caller) => calls.callFor(callId, caller)?.call ?? null,
     callProgress: (callId, caller) => {
       const found = calls.callFor(callId, caller);
       if (!found) return null;

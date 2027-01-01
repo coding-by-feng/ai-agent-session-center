@@ -21,6 +21,9 @@ import {
 } from '../../mobile/shell/src/voiceCall';
 import type { HttpRequester } from '../../mobile/shell/src/http';
 import { removeFromCall } from '../../mobile/shell/src/callAdd';
+import {
+  heldRows, inOrder, requestEditRow, requestRemoveRow, requestRowOrder, requestSendRows, type RowResult, type RowsTo, type SaidRow,
+} from '../../mobile/shell/src/saidRows';
 import { pageLine, pageRequester } from '@/lib/voice/desktopCall';
 import { CALL_ADD_MAX, CALL_FILE_MAX_BYTES, uploadFileToCall, type CallAddResult } from '@/lib/voice/callAdd';
 import { requestActiveCalls, requestPause, type CallWaiting, type PauseResult, type VoiceCallSummary } from '@/lib/voice/callControl';
@@ -85,6 +88,12 @@ export interface DesktopCall {
   lineDown?: boolean;
   /** What was said that the called session has not got yet (Dec 27 2026). */
   unsent?: string;
+  /** The same as rows, one for each thing said (Jan 2 2027, saidRows.ts); empty from a server from before them. */
+  rows?: readonly SaidRow[];
+  /** Why the last change to the rows, or sending them, didn't happen. */
+  rowsNotice?: string | null;
+  /** Queue all or Send now was pressed and the server has not answered yet. */
+  rowsSending?: RowsTo | null;
   /** When it was paused, on this page's clock; null while live. */
   pausedAt: number | null;
   startedAt: number | null;
@@ -136,6 +145,9 @@ interface MirrorFields {
   paused: boolean;
   lineDown: boolean;
   unsent: string;
+  rows: readonly SaidRow[];
+  rowsNotice: string | null;
+  rowsSending: RowsTo | null;
   panelClosed: boolean;
   startedAt: number | null;
   lines: readonly DesktopCallLine[];
@@ -144,14 +156,19 @@ interface MirrorFields {
 }
 
 const EMPTY_MIRROR: MirrorFields = {
-  phase: 'idle', target: null, callId: null, message: null, muted: false, paused: false, lineDown: false, unsent: '', panelClosed: false,
+  phase: 'idle', target: null, callId: null, message: null, muted: false, paused: false, lineDown: false, unsent: '', rows: [], rowsNotice: null, rowsSending: null, panelClosed: false,
   startedAt: null, lines: [], sessionState: null, added: [],
 };
 
 function mirrorOf(call: DesktopCall | undefined): MirrorFields {
   if (!call) return EMPTY_MIRROR;
-  const { phase, target, callId, message, muted, paused, lineDown = false, unsent = '', panelClosed, startedAt, lines, sessionState, added } = call;
-  return { phase, target, callId, message, muted, paused, lineDown, unsent, panelClosed, startedAt, lines, sessionState, added };
+  const {
+    phase, target, callId, message, muted, paused, lineDown = false, unsent = '', rows = EMPTY_MIRROR.rows, rowsNotice = null, rowsSending = null,
+    panelClosed, startedAt, lines, sessionState, added,
+  } = call;
+  return {
+    phase, target, callId, message, muted, paused, lineDown, unsent, rows, rowsNotice, rowsSending, panelClosed, startedAt, lines, sessionState, added,
+  };
 }
 
 interface VoiceCallState extends MirrorFields {
@@ -167,6 +184,12 @@ interface VoiceCallState extends MirrorFields {
   addFiles(files: readonly File[]): Promise<void>;
   /** ✕ on a chip of the current call: a ready one is taken back from the server too. */
   removeAdded(key: string): void;
+  /** The "Not sent yet" rows of a call (the current one when no key is given): shown at once, then asked of the server. */
+  editRow(id: string, text: string, key?: string | null): void;
+  removeRow(id: string, key?: string | null): void;
+  reorderRows(ids: readonly string[], key?: string | null): void;
+  /** Queue all / Send now: every row, to the session's Queue panel or to the session itself. */
+  sendRows(to: RowsTo, key?: string | null): Promise<void>;
   /** Ends a call (the current one when no key is given). */
   end(key?: string): void;
   toggleMute(key?: string): void;
@@ -242,6 +265,8 @@ interface CallRuntime {
    * (COMMAND_PAUSE_GRACE_MS, 5.5 s). Until then the live-call list still says live, so it is not read for this call.
    */
   holdUntil: number;
+  /** Bumped when a change to the rows starts and when it answers: a progress read asked for before that can't undo it. */
+  rowEdits: number;
 }
 
 const runtimes = new Map<string, CallRuntime>();
@@ -304,7 +329,7 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
     const added = clearAddedOf(key);
     if (tellServer && c.callId) void requestEnd(env.http, line(), c.callId);
     const isCurrent = get().currentKey === key;
-    patch(key, { phase, message, callId: null, paused: false, pausedAt: null, panelClosed: false, endedAt: env.now(), added },
+    patch(key, { phase, message, callId: null, paused: false, pausedAt: null, panelClosed: false, endedAt: env.now(), added, rows: [], rowsNotice: null, rowsSending: null },
       undefined, isCurrent ? { minimized: false } : {});
     if (openCalls(get().calls).length === 0) stopPoll();
   };
@@ -394,10 +419,11 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
       requestActiveCalls(env.http, line()),
       Promise.all(openCalls(get().calls).filter((c) => c.phase === 'live' && c.callId).map(async (c) => {
         const my = runtimes.get(c.key)?.gen ?? -1;
-        return { key: c.key, my, progress: await requestProgress(env.http, line(), c.callId as string) };
+        const rowEdits = runtimes.get(c.key)?.rowEdits;
+        return { key: c.key, my, rowEdits, progress: await requestProgress(env.http, line(), c.callId as string) };
       })),
     ]);
-    for (const { key, my, progress } of progresses) {
+    for (const { key, my, rowEdits, progress } of progresses) {
       const c = callAt(key);
       const rt = runtimes.get(key);
       if (!progress || !c || !rt || !alive(key, my)) continue;
@@ -410,6 +436,7 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
         lines: stampLines(c.lines, added.lines, env.now()),
         sessionState: progress.central?.state ?? null,
         unsent: progress.unsent,
+        ...(rowEdits === rt.rowEdits ? { rows: progress.rows, ...(progress.rows.length === 0 ? { rowsNotice: null } : {}) } : {}),
         ...(changed ? { added: synced.added } : {}),
       });
       // A spoken "pause the call" (Dec 15 2026): pause here at once; the Mac pauses its side itself a moment later,
@@ -520,6 +547,21 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
     schedulePoll();
   };
 
+  /** Shows a change to a call's rows at once and asks the server for it; a refusal says why, and the next read puts the rows right. */
+  const changeRows = async (given: string | null | undefined, next: (rows: readonly SaidRow[]) => readonly SaidRow[], ask: (callId: string) => Promise<RowResult>, sending: RowsTo | null = null): Promise<void> => {
+    const key = pick(given);
+    const c = key ? callAt(key) : undefined;
+    const rt = key ? runtimes.get(key) : undefined;
+    if (!key || !c?.callId || !rt || c.phase !== 'live') return;
+    const my = rt.gen;
+    rt.rowEdits += 1;
+    patch(key, { rows: next(c.rows ?? []), rowsNotice: null, ...(sending ? { rowsSending: sending } : {}) });
+    const result = await ask(c.callId);
+    if (!alive(key, my)) return;
+    rt.rowEdits += 1;
+    patch(key, { ...(sending ? { rowsSending: null } : {}), ...(result.ok ? {} : { rowsNotice: result.message }) });
+  };
+
   const chipsOf = (key: string) => ({
     get: () => callAt(key)?.added ?? [],
     put: (added: readonly CallAddedChip[]) => patch(key, { added }),
@@ -555,7 +597,7 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
       const mySwitch = switchSeq;
       const call = newCall(target, {});
       const key = call.key;
-      const rt: CallRuntime = { rtc: null, gen: 0, seen: [], uploads: new Map(), removedIds: new Set(), pausing: 0, holdUntil: 0 };
+      const rt: CallRuntime = { rtc: null, gen: 0, seen: [], uploads: new Map(), removedIds: new Set(), pausing: 0, holdUntil: 0, rowEdits: 0 };
       runtimes.set(key, rt);
       const my = rt.gen;
       commit({ ...withoutOverFor(get().calls, target), [key]: call }, key, { minimized: false });
@@ -652,6 +694,27 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
         rt?.removedIds.add(chip.id);
         void removeFromCall(env.http, line(), c.callId, chip.id);
       }
+    },
+
+    editRow(id, text, key) {
+      void changeRows(key, (rows) => rows.map((r) => (r.id === id ? { ...r, text } : r)), (callId) => requestEditRow(env.http, line(), callId, id, text));
+    },
+
+    removeRow(id, key) {
+      void changeRows(key, (rows) => rows.filter((r) => r.id !== id), (callId) => requestRemoveRow(env.http, line(), callId, id));
+    },
+
+    reorderRows(ids, key) {
+      void changeRows(key, (rows) => inOrder(rows, ids), (callId) => requestRowOrder(env.http, line(), callId, ids));
+    },
+
+    async sendRows(to, given) {
+      const key = pick(given);
+      const c = key ? callAt(key) : undefined;
+      if (!c || c.rowsSending || heldRows(c.rows ?? []).length === 0) return;
+      // They stay on screen until the server has taken them.
+      await changeRows(key, (rows) => rows, (callId) => requestSendRows(env.http, line(), callId, to), to);
+      if (callAt(c.key)?.phase === 'live') await tick();
     },
 
     toggleMute(given) {

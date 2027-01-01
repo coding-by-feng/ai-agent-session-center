@@ -16,7 +16,9 @@ import { internalAuthToken } from '../mcp/internalAuth.js';
 import { pendingFilings } from '../mcp/pendingFiling.js';
 import type { PromptRequest, PromptResult } from '../promptSubmit.js';
 import { matchSessions, runIdea, type FileOutcome, type IdeaActionDeps, type IdeaSession } from './ideaActions.js';
+import type { CallRow } from './callRows.js';
 import type { IdeaRoute } from './ideaRoute.js';
+import { queueEntries } from './queueRows.js';
 import type { IdeaAnswer } from './sessionBrain.js';
 import { ancestorsOf } from '../../src/lib/roomTree.js';
 
@@ -106,6 +108,10 @@ export function createIdeaDeps(
   return {
     visibleSessions: (isLocal) => Object.values(getAllSessions()).filter((s) => canSeeSession(isLocal, s)).map(toIdea),
     queue,
+    queueRows: async (sessionId, rows) => {
+      const { queueFromCall } = await import('../apiRouter.js');
+      return queueFromCall(sessionId, queueEntries(rows), isLocal);
+    },
     note: async (sessionId, text) => (await api().post(`/db/sessions/${seg(sessionId)}/notes`, { text })).ok,
     agenda: async (title, description) => (await api().post('/agenda', { title, ...(description ? { description } : {}) })).ok,
     type: async (session, text) => {
@@ -179,14 +185,14 @@ export function sessionNamed(name: string, isLocal: boolean): boolean {
 
 /** The session call's `idea` (sessionBrain.ts): the called session as it is now, then the route. */
 export function ideaHandler(submit: (req: PromptRequest) => Promise<PromptResult>, session: (id: string) => Session | null) {
-  return async (route: Exclude<IdeaRoute, { kind: 'after' | 'interrupt' }>, text: string, sessionId: string, isLocal: boolean): Promise<IdeaAnswer> => {
+  return async (route: Exclude<IdeaRoute, { kind: 'send' | 'interrupt' }>, rows: readonly CallRow[], sessionId: string, isLocal: boolean): Promise<IdeaAnswer> => {
     const s = session(sessionId);
     if (!s) return { said: 'That session is gone, so nothing was sent.', done: false };
     const all = await rooms().catch(() => []);
     const labels = new Map(all.map((r) => [r.id, [...ancestorsOf(all, r).reverse(), r].map((x) => x.name).join(' / ')] as const));
     let done = true;
     const deps = { ...createIdeaDeps(submit, labels, isLocal), notTaken: () => { done = false; } };
-    const said = await runIdea(route, text, await ideaSessionOf(s), isLocal, deps);
+    const said = await runIdea(route, rows, await ideaSessionOf(s), isLocal, deps);
     return { said, done };
   };
 }

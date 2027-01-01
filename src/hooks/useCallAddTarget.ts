@@ -1,8 +1,9 @@
 // useCallAddTarget.ts — makes a voice-call surface take a pasted screenshot or dropped files (Dec 8 2026, ＋ Add): the
 // CALL tab (CallTranscript) and the corner call panel (DesktopCallPanel). Only while the call is live, and only on
-// those surfaces: a page-wide paste listener would take screenshots meant for the terminal or the queue editor.
-// A paste into a text field (✎ Fix misheard words) stays a text paste.
-import { useCallback, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
+// those surfaces. A paste into a text field stays there: the terminal (its input is a textarea), the queue editor, ✎.
+// `page` (Jan 2 2027): the CALL tab takes a pasted picture wherever the focus is, as nobody clicks in a tab to paste;
+// not over a dialog, which may take it itself.
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import { useVoiceCallStore } from '@/stores/voiceCallStore';
 import { pastedFileName } from '@/lib/voice/callAdd';
 
@@ -20,7 +21,7 @@ const carriesFiles = (e: DragEvent): boolean => Array.from(e.dataTransfer?.types
 const inTextField = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, [contenteditable]:not([contenteditable="false"])') !== null);
 
-export function useCallAddTarget() {
+export function useCallAddTarget({ page = false }: { page?: boolean } = {}) {
   const live = useVoiceCallStore((s) => s.phase === 'live');
   const [dragging, setDragging] = useState(false);
   // dragenter/dragleave pairs, counted: Safari (and some Chromium paths) give dragleave no relatedTarget, so
@@ -32,8 +33,8 @@ export function useCallAddTarget() {
   }, []);
 
   const onPaste = useCallback(
-    (e: ClipboardEvent) => {
-      if (!live || inTextField(e.target)) return;
+    (e: ClipboardEvent | globalThis.ClipboardEvent) => {
+      if (!live || e.defaultPrevented || inTextField(e.target)) return;
       const files = Array.from(e.clipboardData?.files ?? []);
       if (files.length === 0) return;
       e.preventDefault();
@@ -41,6 +42,15 @@ export function useCallAddTarget() {
     },
     [live, add],
   );
+
+  useEffect(() => {
+    if (!page) return undefined;
+    const onPagePaste = (e: globalThis.ClipboardEvent): void => {
+      if (!document.querySelector('[aria-modal="true"]')) onPaste(e);
+    };
+    document.addEventListener('paste', onPagePaste);
+    return () => document.removeEventListener('paste', onPagePaste);
+  }, [page, onPaste]);
 
   const onDragOver = useCallback(
     (e: DragEvent) => {

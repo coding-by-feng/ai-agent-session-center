@@ -106,11 +106,10 @@ export function rowDetail(c: RemoteComputer, check: RemoteComputerCheck | undefi
 }
 
 /**
- * The second line of an account computer that has a record. `checkFailed`: the check itself was refused, and its
- * reason shows as the alert under the row instead of here. Removed on that computer reads as it does for a computer
+ * The second line of an account computer that has a record. Removed on that computer reads as it does for a computer
  * paired by link; the row then offers Connect (`needsConnect`).
  */
-export function accountRowDetail(c: RemoteComputer, check: RemoteComputerCheck | undefined, checkFailed: boolean): string {
+export function accountRowDetail(c: RemoteComputer, check: RemoteComputerCheck | undefined): string {
   const state = rowState(c, check);
   if (state === 'online') return onlineWords(check);
   if (state === 'pending') {
@@ -121,7 +120,7 @@ export function accountRowDetail(c: RemoteComputer, check: RemoteComputerCheck |
   if (state === 'checking') return 'Checking…';
   if (state === 'revoked') return 'Removed on that computer';
   if (check?.pairAgain) return PAIR_AGAIN_LINE;
-  return check?.message && !checkFailed ? `${offlineWord(check)}: ${check.message}` : offlineWord(check);
+  return check?.message ? `${offlineWord(check)}: ${check.message}` : offlineWord(check);
 }
 
 /**

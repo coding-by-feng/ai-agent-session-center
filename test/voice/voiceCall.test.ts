@@ -337,8 +337,9 @@ describe('startVoiceCall', () => {
       expect(ask.mock.calls.map((c) => c[1].request)).toEqual(['one', 'two']);
     });
 
-    it('takes what was added on the call screen only when the words are typed', async () => {
-      ask.mockImplementationOnce(async () => 'Which session?').mockImplementationOnce(async (compose) => compose('t'));
+    it('leaves what was added on the call screen to the brain, which takes it with the words', async () => {
+      ask.mockImplementationOnce(async () => 'Which session?')
+        .mockImplementationOnce(async (_compose, opts) => opts.composeFor(opts.request, 't', opts.takeFiles()));
       const seen: unknown[] = [];
       const call = direct({ compose: (i: { request: string; added?: readonly unknown[] }) => { seen.push(i.added?.length); return i.request; } });
       call.attach({ kind: 'photo', name: 'x.jpg', path: '/tmp/none-x.jpg' });
@@ -366,6 +367,24 @@ describe('startVoiceCall', () => {
       expect(sb.ofType('session.commentary.append').at(-1)).toMatchObject({ delegation_id: 'd2' });
       expect(call.busySince()).not.toBeNull();
       expect(call.unsent()).toBe('and move the ringtone');
+    });
+
+    it('the buttons: Queue all tells the voice, Send now says the answer when it comes (Jan 2 2027)', async () => {
+      const row = { id: 'row1', text: 'make it blue', files: [], sending: false };
+      let kept = [row];
+      const sendRows = vi.fn(async (to: string) => { kept = []; return to === 'queue' ? 'It is in the Queue panel.' : 'It is blue now.'; });
+      const brain = { ask, rows: () => kept, refusal: () => null as string | null, sendRows };
+      const call = direct({ brain: brain as never });
+      expect(await call.sendRows('queue')).toEqual({ ok: true, said: 'It is in the Queue panel.' });
+      expect(JSON.stringify(sb.ofType('session.thinking.append').at(-1))).toContain('pressed Queue all');
+      kept = [row];
+      expect(await call.sendRows('session')).toEqual({ ok: true, said: '' });
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(call.replies().at(-1)?.text).toBe('It is blue now.');
+      expect(sb.ofType('session.commentary.append').at(-1)).toMatchObject({ delegation_id: null, content: 'It is blue now.' });
+      brain.refusal = () => 'KTS is waiting on a question on the screen.';
+      expect(await call.sendRows('session')).toEqual({ ok: false, said: 'KTS is waiting on a question on the screen.' });
+      expect(ask).not.toHaveBeenCalled();
     });
 
     it('"end the call" is not held back', async () => {

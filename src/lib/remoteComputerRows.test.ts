@@ -127,12 +127,7 @@ describe('accountRowDetail', () => {
     ['not checked yet', record({}), undefined, 'Checking…'],
     ['reachable only without encryption', record({}), check({ state: 'offline', via: null, sharedSessions: null, message: 'Pair again to connect securely.', pairAgain: true }), 'Pair again to connect securely'],
   ])('%s', (_label, c, latest, words) => {
-    expect(accountRowDetail(c, latest, false)).toBe(words);
-  });
-
-  it('leaves the reason to the alert under the row when the check itself failed', () => {
-    const failed = check({ state: 'offline', via: null, sharedSessions: null, message: 'Too many tries. Wait a minute.' });
-    expect(accountRowDetail(record({}), failed, true)).toBe('Offline');
+    expect(accountRowDetail(c, latest)).toBe(words);
   });
 });
 
@@ -206,24 +201,24 @@ describe('“needs you” on an online row (the check’s needsYou)', () => {
   // No-break spaces inside the phrase: in the narrow panel the line wraps at a " · " seam, never inside "3 need you".
   it('ends the second line with the count, worded for one and for many', () => {
     expect(rowDetail(record({ origin: 'link' }), check({ needsYou: 3 }))).toBe('Online · Tailscale · 4 shared · 3\u00a0need\u00a0you');
-    expect(accountRowDetail(record({}), check({ needsYou: 1 }), false)).toBe('Online · Tailscale · 4 shared · 1\u00a0needs\u00a0you');
-    expect(accountRowDetail(record({}), check({ via: 'lan', sharedSessions: 12, needsYou: 12 }), false))
+    expect(accountRowDetail(record({}), check({ needsYou: 1 }))).toBe('Online · Tailscale · 4 shared · 1\u00a0needs\u00a0you');
+    expect(accountRowDetail(record({}), check({ via: 'lan', sharedSessions: 12, needsYou: 12 })))
       .toBe('Online · Home network · 12 shared · 12\u00a0need\u00a0you');
   });
 
   it('adds nothing for 0, for null and for a check from an app that sends no count', () => {
     for (const needsYou of [0, null, undefined]) {
       expect(rowDetail(record({ origin: 'link' }), check({ needsYou }))).toBe('Online · Tailscale · 4 shared');
-      expect(accountRowDetail(record({}), check({ needsYou }), false)).toBe('Online · Tailscale · 4 shared');
+      expect(accountRowDetail(record({}), check({ needsYou }))).toBe('Online · Tailscale · 4 shared');
     }
   });
 
   it('is said of an online row only', () => {
     const stale = { needsYou: 2 } as const;
     expect(rowDetail(record({ origin: 'link' }), check({ state: 'offline', via: null, sharedSessions: null, ...stale }))).toBe('Offline');
-    expect(accountRowDetail(record({}), check({ state: 'offline', via: null, sharedSessions: null, ...stale }), false)).toBe('Offline');
-    expect(accountRowDetail(record({ status: 'revoked' }), check(stale), false)).toBe('Removed on that computer');
-    expect(accountRowDetail(record({ status: 'pending' }), check({ state: 'pending', ...stale }), false)).toBe('Waiting for Allow on Mac mini');
+    expect(accountRowDetail(record({}), check({ state: 'offline', via: null, sharedSessions: null, ...stale }))).toBe('Offline');
+    expect(accountRowDetail(record({ status: 'revoked' }), check(stale))).toBe('Removed on that computer');
+    expect(accountRowDetail(record({ status: 'pending' }), check({ state: 'pending', ...stale }))).toBe('Waiting for Allow on Mac mini');
   });
 });
 

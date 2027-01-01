@@ -42,7 +42,6 @@ import { focusSiblingAfterRemoval } from '@/lib/focusAfterRemoval';
 import {
   accountRowDetail, accountRows, countOnline, linkRecords, matchesName, needsConnect, searchShown, type AccountRow,
 } from '@/lib/remoteComputerRows';
-import { keyComboToGlyphs } from '@/lib/shortcutKeys';
 import { digitScope, numberedComputerIds } from '@/lib/computerScope';
 import { useComputerFilterStore } from '@/stores/remoteChecksStore';
 import { useShortcutStore } from '@/stores/shortcutStore';
@@ -297,7 +296,6 @@ export default function DevicesSwitcher({
                 );
               }
               const check = remotes.checks[c.id];
-              const checkError = remotes.checkErrors[c.id] ?? null;
               const again = row.machineId !== null && needsConnect(c, check);
               return (
                 <RemoteComputerRow
@@ -312,12 +310,12 @@ export default function DevicesSwitcher({
                   arrowKeys
                   card
                   digit={digits.get(c.id)}
-                  badges={rowBadges(c, check, { account: true, connecting: isRunning, checkFailed: checkError !== null })}
+                  badges={rowBadges(c, check, { account: true, connecting: isRunning })}
                   account={{
                     rowKey: row.key,
-                    detail: isRunning ? 'Connecting…' : accountRowDetail(c, check, checkError !== null),
+                    detail: isRunning ? 'Connecting…' : accountRowDetail(c, check),
                     connect: again ? { running: isRunning, run: () => void connect(row) } : null,
-                    alert: connectError ?? checkError,
+                    alert: connectError,
                   }}
                 />
               );
@@ -366,22 +364,6 @@ export default function DevicesSwitcher({
       {footer}
 
       {remotes.loadError && <p className={rows.error} role="alert">{remotes.loadError}</p>}
-
-      <SwitchKeyHint />
     </div>
-  );
-}
-
-/**
- * The part's keys, last (Nov 27 2026), so the `switchDevice` key is found where it is used: its combo as bound now,
- * so a rebound key shows as rebound. Nothing where the key has no binding.
- */
-function SwitchKeyHint() {
-  const combo = useShortcutStore((s) => s.bindings.find((b) => b.actionId === 'switchDevice')?.combo ?? null);
-  if (combo === null) return null;
-  return (
-    <p className={styles.keys} aria-hidden="true">
-      <kbd>↑</kbd><kbd>↓</kbd> move · <kbd>Enter</kbd> opens · {!IS_LITE && <><kbd>1</kbd>–<kbd>9</kbd> show here · </>}<kbd>{keyComboToGlyphs(combo)}</kbd> closes
-    </p>
   );
 }

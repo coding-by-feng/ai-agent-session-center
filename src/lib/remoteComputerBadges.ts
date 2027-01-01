@@ -1,7 +1,7 @@
 /**
  * remoteComputerBadges — the devices switcher's row badges (Nov 27 2026): a computer's state, how it was reached and
  * its session counts as pills on the row's second line, where one long "Online · Tailscale · 4 shared · 1 needs you"
- * line used to sit. A reason no pill can say (why it is offline, the Allow code) follows as words.
+ * line used to sit. The Allow code follows as words; why a computer is offline is behind its pill.
  *
  * Pure, and drawn from the same 30 s check as the sentence (`rowDetail` / `accountRowDetail`), which stays the row's
  * accessible text: the pills are a look, not new data.
@@ -24,6 +24,8 @@ export interface RowBadges {
   badges: RowBadge[];
   /** Words after the pills; null when the pills say it all. */
   reason: string | null;
+  /** Why it is offline or refused: read on hover or press, never beside the state (Jan 2 2027). */
+  detail?: string | null;
 }
 
 export interface RowBadgeOptions {
@@ -31,8 +33,6 @@ export interface RowBadgeOptions {
   account?: boolean;
   /** Connect is running for it. */
   connecting?: boolean;
-  /** The check itself was refused: its reason shows as the row's alert, not here. */
-  checkFailed?: boolean;
 }
 
 const VIA: Record<NonNullable<RemoteComputerCheck['via']>, { label: string; tone: BadgeTone }> = {
@@ -76,8 +76,8 @@ export function rowBadges(c: RemoteComputer, check: RemoteComputerCheck | undefi
     return { badges: [{ id: 'state', tone: 'warn', label: PAIR_AGAIN_LINE }], reason: null };
   }
   if (state === 'offline') {
-    const reason = check?.message && !opts.checkFailed ? sentenceCase(check.message) : null;
-    return { badges: [{ id: 'state', tone: 'offline', label: offlineWord(check) }], reason };
+    const detail = check?.message ? sentenceCase(check.message) : null;
+    return { badges: [{ id: 'state', tone: 'offline', label: offlineWord(check) }], reason: null, detail };
   }
   return { badges: [{ id: 'state', tone: 'checking', label: 'Checking…' }], reason: null };
 }

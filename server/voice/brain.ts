@@ -14,6 +14,7 @@ import { EVENT_TYPES, SESSION_STATUS } from '../constants.js';
 import type { HookSignal } from '../hookSignals.js';
 import type { PromptMode, PromptRequest, PromptResult } from '../promptSubmit.js';
 import { voiceHeader } from './voiceText.js';
+import type { CallAttachment } from './callAttach.js';
 
 /** How long one Voice-central turn may run before the call is told it timed out. */
 export const TURN_TIMEOUT_MS = 10 * 60_000;
@@ -154,18 +155,22 @@ export interface AskOptions {
   isLocal: boolean;
   /** Aborted when the call ends: a question still waiting is dropped, one in progress stops being waited on. */
   signal?: AbortSignal;
-  /** What the person said, as transcribed (a session call reads "interrupt" or "after" in it). */
+  /** What the person said, as transcribed (a session call reads "queue it" or "interrupt" in it). */
   request?: string;
   /** The typed line for other words than `request` (a session call joins what it kept with what was said since). */
-  composeFor?: (request: string, tag: string) => string;
+  composeFor?: (request: string, tag: string, files: readonly CallAttachment[]) => string;
+  /** A session call: what was added on the call screen, taken to go with the words said now (callRows.ts). */
+  takeFiles?: () => readonly CallAttachment[];
+  /** Files taken for words that went where no file can (a note, the agenda): they wait for the next words. */
+  putBackFiles?: (files: readonly CallAttachment[]) => void;
   /** Told what became of the words before their answer comes ("I will send it when it finishes"). */
   onAccepted?: (said: string) => void;
   /** The CLI has the prompt: `queued` behind the turn that was running, then `started` once its own turn runs. */
   onTaken?: (state: 'queued' | 'started') => void;
   /** It was not taken, told even when nobody waits for the answer any more; `typed`: the text is in the input box. */
   onNotTaken?: (typed: boolean) => void;
-  /** What was typed is taken back, to go with other words or later: what went with it is wanted again. */
-  onTakenBack?: () => void;
+  /** May this caller still type into it? Asked before every keystroke, as the prompt route does. */
+  mayDrive?: (sessionId: string) => boolean;
   /** How the prompt is sent: `now` (the default; a busy CLI holds it until its turn ends) or `interrupt`. */
   mode?: PromptMode;
   /**
@@ -254,7 +259,7 @@ export function createBrain(deps: BrainDeps, opts: BrainOptions = {}): Brain {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let orphaned = false;
     try {
-      const result = await deps.submit({ sessionId: session.sessionId, terminalId, text: compose(tag), mode: ask.mode ?? 'now' });
+      const result = await deps.submit({ sessionId: session.sessionId, terminalId, text: compose(tag), mode: ask.mode ?? 'now', ...(ask.mayDrive ? { mayDrive: ask.mayDrive } : {}) });
       if (result.outcome !== 'submitted') ask.onNotTaken?.(result.typed);
       if (result.outcome !== 'submitted') throw fail('not_taken', result.outcome, result.typed);
       submitted = true;
@@ -267,9 +272,9 @@ export function createBrain(deps: BrainDeps, opts: BrainOptions = {}): Brain {
           throw fail(how);
         }
         if (how === 'ended') throw fail('not_running');
-        if (!behindATurn) return await readAnswer(session, voiceHeader(tag));
+        const own = !behindATurn;
         behindATurn = false;
-        ask.onTaken?.('started');
+        if (!own) ask.onTaken?.('started');
         turnOver = nextEnd();
         if (ask.signal?.aborted) finish('cancelled');
         let over = false;
@@ -277,9 +282,10 @@ export function createBrain(deps: BrainDeps, opts: BrainOptions = {}): Brain {
         try {
           const answer = await readAnswer(session, voiceHeader(tag));
           // Read while its own turn still runs, it is only the opening remark.
-          if (!inTurn()) return answer;
+          if (own || !inTurn()) return answer;
         } catch (err) {
-          // No answer yet: its own turn runs now, or has ended while this was read. Else there is none to wait for.
+          // No answer yet: its own turn runs now, or has ended while this was read, or that was the turn of another
+          // question queued before it. Else there is none to wait for.
           if (!over && !inTurn()) throw err;
         }
       }

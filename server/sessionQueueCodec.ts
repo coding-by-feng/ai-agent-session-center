@@ -109,12 +109,13 @@ export function isStaleQueueWrite(stored: number | null | undefined, base: numbe
  * The id follows the client's scheme (a millisecond counter) and is unique in
  * this queue; `position` puts it last.
  */
-export function appendPausedItem(
+export function appendItem(
   items: readonly unknown[],
   sessionId: string,
   text: string,
   now: number,
-  images: ReadonlyArray<{ name: string; dataUrl: string }> = [],
+  images: ReadonlyArray<{ name: string; dataUrl: string }>,
+  paused: boolean,
 ): unknown[] {
   let maxId = 0;
   let maxPosition = -1;
@@ -130,9 +131,18 @@ export function appendPausedItem(
     text,
     position: Math.max(maxPosition + 1, items.length),
     createdAt: now,
-    disabled: true,
+    ...(paused ? { disabled: true } : {}),
     // The queue's own attachment shape (QueueImageAttachment), uploaded when the item is sent.
     ...(images.length > 0 ? { images: images.map(({ name, dataUrl }) => ({ name, dataUrl })) } : {}),
   };
   return [...items, added];
 }
+
+/** Shared from another app: paused, so it never runs on its own. */
+export const appendPausedItem = (
+  items: readonly unknown[],
+  sessionId: string,
+  text: string,
+  now: number,
+  images: ReadonlyArray<{ name: string; dataUrl: string }> = [],
+): unknown[] => appendItem(items, sessionId, text, now, images, true);

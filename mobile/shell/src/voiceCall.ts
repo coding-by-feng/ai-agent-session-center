@@ -11,6 +11,7 @@ import { parseReauthRequest } from './reauth.js';
 import type { CallBubble } from './native.js';
 import { parsePending, type AddedItem } from './callAdd.js';
 import { audioSocketUrl } from './voiceAudio.js';
+import { parseSaidRows, type SaidRow } from './saidRows.js';
 
 export const CALL_MESSAGES = {
   offline: 'Can’t reach the Mac right now.',
@@ -217,6 +218,8 @@ export interface CallProgress {
   pending: AddedItem[];
   /** What the person said that the called session has not got yet (Dec 27 2026); '' when nothing waits. */
   unsent: string;
+  /** The same, one row for each thing said (Jan 2 2027, saidRows.ts); empty from a Mac from before them. */
+  rows: SaidRow[];
   /** The person said "pause the call" (Dec 15 2026): pause as the Pause button does. Given once by the Mac. */
   pause?: true;
 }
@@ -248,7 +251,7 @@ export function parseProgress(data: unknown): CallProgress | null {
     ? data.replies.filter((r): r is { at: number; text: string; screen?: unknown } => isObj(r) && isFiniteNum(r.at) && typeof r.text === 'string')
       .map((r) => ({ at: r.at, text: r.text, ...(typeof r.screen === 'string' && r.screen.trim() !== '' ? { screen: r.screen } : {}) }))
     : [];
-  return { central, tasks, replies, pending: parsePending(data.pending), unsent: typeof data.unsent === 'string' ? data.unsent : '', ...(data.control === 'pause' ? { pause: true as const } : {}) };
+  return { central, tasks, replies, pending: parsePending(data.pending), unsent: typeof data.unsent === 'string' ? data.unsent : '', rows: parseSaidRows(data.rows), ...(data.control === 'pause' ? { pause: true as const } : {}) };
 }
 
 /** What the Voice central is doing for this call, or null (an older Mac, a refusal, no network). Never throws. */

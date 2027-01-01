@@ -26,6 +26,8 @@ export interface PhoneCall {
   cli: CentralCli;
   /** Bumped by each add or removal here, so a progress read that started before it can't undo it. */
   edits: number;
+  /** The same for the "Not sent yet" rows: bumped when a change starts and when the Mac answers it. */
+  rowEdits: number;
   waiting: CallWaiting | null;
   /** When it was paused, on this phone's clock. */
   pausedAt: number | null;
@@ -47,7 +49,7 @@ let seq = 0;
 export function newCall(mac: SavedMac, back: string, session: CallSession | undefined, now: number): PhoneCall {
   seq += 1;
   return {
-    key: `call-${seq}`, mac, line: null, callId: null, audio: null, seen: [], cli: 'claude', edits: 0,
+    key: `call-${seq}`, mac, line: null, callId: null, audio: null, seen: [], cli: 'claude', edits: 0, rowEdits: 0,
     waiting: null, pausedAt: null, listed: false, changedAt: now, switching: 0, holdUntil: 0,
     view: {
       name: 'call', macId: mac.id, back, session, phase: 'starting', message: null, muted: false, paused: false, minimized: false,

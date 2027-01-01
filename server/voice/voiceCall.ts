@@ -19,7 +19,7 @@
 //
 // A call to one session (`direct`, Dec 27 2026) hands its words over differently: whole, once the person has stopped
 // (directSpeech.ts), and without waiting for the question before: sessionBrain.ts answers at once that the session is
-// busy, and unsent() is what has not reached it.
+// busy, and rows() is what has not reached it (unsent() is the same as one line, for apps from before the rows).
 //
 // On other calls delegations run one after another (the brain answers one question at a time). Interrupting the voice does not
 // cancel anything: work already handed to the Voice central keeps running. Ending the call drops the questions
@@ -28,10 +28,11 @@
 import { rmSync } from 'fs';
 import log from '../logger.js';
 import { buildDigest, othersLine, statusChanges, type DigestSession, type SpokenRule } from './digest.js';
-import type { AskOptions } from './brain.js';
+import type { AskOptions, Brain } from './brain.js';
 import type { LiveEvent, Sideband } from './liveApi.js';
 import type { CallReply } from './callProgress.js';
 import { createPendingList, type CallAttachment } from './callAttach.js';
+import type { SessionBrain, RowsTo } from './sessionBrain.js';
 import { createDirectSpeech } from './directSpeech.js';
 import { createTranscriptLog, type TranscriptLine } from './transcriptLog.js';
 import { catchUpNote, createTurnGate, holdWhilePaused, PAUSED_NOTES_KEPT, QUIET_MS, type TurnUpdate } from './turnGate.js';
@@ -77,11 +78,13 @@ const SEEN_EVENTS_MAX = 500;
 /** After `session.close`, the socket is dropped this long later if OpenAI has not closed it. */
 export const CLOSE_GRACE_MS = 3_000;
 
+type RowMethods = 'rows' | 'edit' | 'remove' | 'reorder' | 'refusal' | 'sendRows' | 'said' | 'addTo';
+
 export interface VoiceCallDeps {
   sideband: Sideband;
   /** A new sideband on the same OpenAI session, for when the first one drops. */
   reattach?: () => Sideband;
-  brain: { ask(compose: (tag: string) => string, opts: AskOptions): Promise<string>; waiting?(): string };
+  brain: Pick<Brain, 'ask'> & Partial<Pick<SessionBrain, 'waiting' | RowMethods>>;
   /** A call to one session: see the head of this file. */
   direct?: boolean;
   /** A call from this Mac; a remote call may only ask a shared central (re-checked per question). */
@@ -142,11 +145,22 @@ export interface VoiceCall {
   busySince(): number | null;
   /** What the person said that has not reached the session yet (a session call); '' when nothing waits. */
   unsent(): string;
+  /** The same as rows the call screen can change (callRows.ts); empty on a call to the Voice central. */
+  rows(): ReturnType<SessionBrain['rows']>;
+  editRow(id: string, text: string): boolean;
+  /** Deletes a row and its files; false when it is gone. */
+  removeRow(id: string): boolean;
+  reorderRows(ids: readonly string[]): void;
+  /** Queue all / Send now: `said` is what became of them; not ok: they are still here. */
+  sendRows(to: RowsTo): Promise<{ ok: boolean; said: string }>;
   /**
    * Holds a photo, video, file or skill the person added on the call screen until their next question takes it
-   * to the Voice central (Nov 24 2026); null once the call ended or the list is full (callAttach.ts).
+   * to the Voice central (Nov 24 2026); null once the call ended or the list is full (callAttach.ts). `since`: what
+   * `saidSoFar` was when its upload began; words kept since then get it, so a slow upload stays with its own words.
    */
-  attach(item: Omit<CallAttachment, 'id'>): CallAttachment | null;
+  attach(item: Omit<CallAttachment, 'id'>, since?: number): CallAttachment | null;
+  /** How many things were said to the called session so far; 0 on a call to the Voice central. */
+  saidSoFar?(): number;
   /** Takes one back before it was asked about; false when it is not held. */
   detach(id: string): boolean;
   /** What the next question will carry. */
@@ -370,8 +384,22 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
     removeFiles(active ? added.putBack(taken) : taken);
   }
 
-  /** Hands `request` to the brain and says what comes back. */
-  async function askBrain(delegationId: string, request: string, context: string): Promise<void> {
+  /** What a session call gives its brain with every question; the rows carry their files themselves. */
+  const directOptions = (context: string, request: string): AskOptions => {
+    const compose = deps.compose ?? brainPrompt;
+    return {
+      isLocal: deps.isLocal,
+      signal: aborter.signal,
+      request,
+      composeFor: (words, tag, files) => compose({ request: words, context, tag, briefing: briefingFor(words), added: files }),
+      takeFiles: () => added.take(),
+      putBackFiles: giveBack,
+      onAccepted: (said) => { if (active) say({ kind: 'note', content: said }); },
+    };
+  };
+
+  /** Hands `request` to the brain and says what comes back; no delegation: the person pressed Send now. */
+  async function askBrain(delegationId: string | null, request: string, context: string, askIt?: (opts: AskOptions) => Promise<string>): Promise<void> {
     let content: string;
     let withIt: readonly CallAttachment[] = [];
     try {
@@ -380,24 +408,15 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
       } else {
         const compose = deps.compose ?? brainPrompt;
         const brief = deps.direct ? '' : briefingFor(request);
-        // What was added on the call screen goes with this question, once (Nov 24 2026). On a session call it goes with
-        // the words, when they are typed: until then they may be kept, joined or sent elsewhere.
+        // What was added on the call screen goes with this question, once (Nov 24 2026); a session call's brain takes
+        // it with the words themselves (directOptions).
         if (!deps.direct) withIt = added.take();
         asking += 1;
         busySince ??= now();
         try {
-          const composeFor = (words: string, tag: string): string => {
-            if (deps.direct) withIt = added.take();
-            return compose({ request: words, context, tag, briefing: deps.direct ? briefingFor(words) : brief, added: withIt });
-          };
-          const answer = await deps.brain.ask((tag) => composeFor(request, tag), {
-            isLocal: deps.isLocal, signal: aborter.signal, request,
-            ...(deps.direct ? {
-              composeFor,
-              onAccepted: (said: string) => { if (active) say({ kind: 'note', content: said }); },
-              onTakenBack: () => { giveBack(withIt); withIt = []; },
-            } : {}),
-          });
+          const composed = (tag: string): string => compose({ request, context, tag, briefing: brief, added: withIt });
+          const opts = deps.direct ? directOptions(context, request) : { isLocal: deps.isLocal, signal: aborter.signal, request };
+          const answer = await (askIt ? askIt(opts) : deps.brain.ask(composed, opts));
           answeredAt = now();
           // Only the spoken part is said; the on-screen part (a table, code) goes to the call screen (Nov 23 2026).
           const { speech, screen } = splitScreen(answer);
@@ -411,7 +430,7 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
     } catch (err) {
       // Given up for a newer request ("interrupt"): that one's answer is what the person waits for.
       if (active && deps.direct && (err as { code?: unknown } | null)?.code === 'cancelled') {
-        answerSilently(delegationId, 'Stopped for a newer request.');
+        if (delegationId !== null) answerSilently(delegationId, 'Stopped for a newer request.');
         return;
       }
       log.warn('voice', `A delegation failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -419,7 +438,7 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
       // The central never answered: what was added waits for the next question instead of being lost.
       giveBack(withIt);
     }
-    if (active) say({ kind: 'answer', delegationId, content });
+    if (active) say(delegationId === null ? { kind: 'note', content } : { kind: 'answer', delegationId, content });
   }
 
   /** Closes a delegation with nothing to say (geminiLive.ts sends it as SILENT). */
@@ -584,7 +603,7 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
   function finish(reason: string): void {
     if (!active) return;
     active = false;
-    removeFiles(added.take());
+    removeFiles([...added.take(), ...(deps.brain.rows?.() ?? []).flatMap((r) => (r.sending ? [] : r.files))]);
     aborter.abort();
     clearTimeout(changeTimer);
     clearTimeout(idleTimer);
@@ -710,9 +729,48 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
       const words = (deps.brain.waiting?.() ?? '').replace(/\s+/g, ' ').trim();
       return words.length > UNSENT_MAX ? `${words.slice(0, UNSENT_MAX - 1)}…` : words;
     },
-    attach(item) {
+    rows: () => deps.brain.rows?.() ?? [],
+    editRow(id, text) {
+      if (!active) return false;
+      armIdle();
+      return deps.brain.edit?.(id, text) ?? false;
+    },
+    removeRow(id) {
+      if (active) armIdle();
+      const row = active ? deps.brain.remove?.(id) ?? null : null;
+      if (row) removeFiles(row.files);
+      return row !== null;
+    },
+    reorderRows(ids) {
+      if (!active) return;
+      armIdle();
+      deps.brain.reorder?.(ids);
+    },
+    async sendRows(to) {
+      const { refusal, sendRows } = deps.brain;
+      const why = !active || !refusal || !sendRows ? 'This call has nothing to send.' : refusal(to, deps.isLocal);
+      if (why !== null || !sendRows) return { ok: false, said: why ?? '' };
+      const context = log_.recent(BRAIN_CONTEXT_MAX);
+      if (to === 'session') {
+        if (!takeAsk()) return { ok: false, said: 'That is a lot of requests in one minute. Wait a moment and try again.' };
+        // The session's answer is said on the call when it comes; the button only needs to know they went.
+        void askBrain(null, '', context, (opts) => sendRows(to, opts));
+        return { ok: true, said: '' };
+      }
+      const ids = new Set((deps.brain.rows?.() ?? []).filter((r) => !r.sending).map((r) => r.id));
+      const said = await sendRows(to, directOptions(context, ''));
+      const ok = !(deps.brain.rows?.() ?? []).some((r) => ids.has(r.id));
+      if (ok) send({ type: 'session.thinking.append', delegation_id: null, notice: true, content: `The user pressed Queue all on the call screen. ${said}` });
+      return { ok, said };
+    },
+    saidSoFar: () => deps.brain.said?.() ?? 0,
+    attach(item, since) {
       if (!active) return null;
       const held = added.add(item);
+      if (held && since !== undefined && deps.brain.addTo?.(since, held)) {
+        added.remove(held.id);
+        return held;
+      }
       // The voice can't see it; it should hand it to AASC with the next request rather than say it can't.
       if (held) {
         const what = held.kind === 'skill' ? `the command ${held.name}` : `a ${held.kind} (${held.name})`;

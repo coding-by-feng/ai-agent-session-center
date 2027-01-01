@@ -22,13 +22,13 @@ import RowBadges from './RowBadges';
 // Lite has no RESOURCES tab, where the ☁ account lives: its two lines say where to sign in, and carry no action.
 const SIGNED_OUT = IS_LITE
   ? 'Sign in to AASC Cloud in the full AASC app to list your computers.'
-  : 'Sign in to AASC Cloud to list your computers.';
+  : 'Sign in to see your computers.';
 const NEEDS_SIGN_IN = IS_LITE
   ? 'This computer signed in before its computers could be listed. Sign out of AASC Cloud and sign in again in the full AASC app.'
-  : 'This computer signed in before its computers could be listed. Sign out of AASC Cloud and sign in again.';
-const UNREACHABLE = 'Can’t reach AASC Cloud. Computers you already connected still work.';
+  : 'Sign out of AASC Cloud and in again to see your computers.';
+const UNREACHABLE = 'AASC Cloud is offline.';
 /** The cloud answered, but its backend has no machines service: only a backend update changes it, so no Retry. */
-const UNSUPPORTED = 'AASC Cloud can’t list your account’s computers yet. Computers you already connected still work.';
+const UNSUPPORTED = 'AASC Cloud can’t list your computers yet.';
 
 /**
  * This computer: its name and "here", and under them its sessions and how many of them need the person, when it has
@@ -160,7 +160,7 @@ export function DirectoryNotice({ view, retrying, onRetry, onLeave }: DirectoryN
     return (
       <div className={styles.notice}>
         <span className={styles.noticeText}>{view.state === 'signed-out' ? SIGNED_OUT : NEEDS_SIGN_IN}</span>
-        {!IS_LITE && <OpenCloudButton onLeave={onLeave} />}
+        {!IS_LITE && <OpenCloudButton label={view.state === 'signed-out' ? 'Sign in to AASC Cloud' : 'Open AASC Cloud'} onLeave={onLeave} />}
       </div>
     );
   }
@@ -184,7 +184,7 @@ export function DirectoryNotice({ view, retrying, onRetry, onLeave }: DirectoryN
 }
 
 /** Its own component so the router is asked only where the button shows. */
-function OpenCloudButton({ onLeave }: { onLeave?: () => void }) {
+function OpenCloudButton({ label, onLeave }: { label: string; onLeave?: () => void }) {
   const openUserCenter = useUiStore((s) => s.openUserCenter);
   return (
     <Button
@@ -194,7 +194,7 @@ function OpenCloudButton({ onLeave }: { onLeave?: () => void }) {
         openUserCenter();
       }}
     >
-      Open AASC Cloud
+      {label}
     </Button>
   );
 }

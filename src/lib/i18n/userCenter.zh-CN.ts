@@ -311,6 +311,7 @@ export const userCenterZhCN = {
   'uc.add.account': '登录了你账户的设备无需代码即可连接。',
   'uc.add.computer': '要从这里打开的电脑',
   'uc.add.computer.hint': '在那台电脑上选择“添加设备”，点“显示代码”，再点“复制链接”，然后粘贴到这里。',
+  'uc.add.xclaude': 'XClaude 服务器',
   'uc.add.link': '配对链接',
   'uc.add.linkAdd': '添加',
   'uc.add.linkAdding': '正在添加…',

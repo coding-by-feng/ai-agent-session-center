@@ -137,7 +137,14 @@ describe('DevicesSwitcher — an account computer’s row', () => {
     world.stored = [record({})];
     world.answers = { 'r-mini': offline('No answer from Mac mini at any of its addresses.') };
     renderSwitcher();
-    expect(await screen.findByText('Offline: No answer from Mac mini at any of its addresses.')).toBeTruthy();
+    // One status; why is behind it (Jan 2 2027).
+    const why = await screen.findByRole('button', { name: 'Offline: why' });
+    expect(screen.queryByText('No answer from Mac mini at any of its addresses.')).toBeNull();
+    fireEvent.click(why);
+    expect(screen.getByText('No answer from Mac mini at any of its addresses.')).toBeTruthy();
+    expect(world.api.open).not.toHaveBeenCalled();
+    fireEvent.click(why);
+    expect(screen.queryByText('No answer from Mac mini at any of its addresses.')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Connect Mac mini' })).toBeNull();
     fireEvent.click(button('Open Mac mini'));
     await waitFor(() => expect(world.api.open).toHaveBeenCalledWith('r-mini'));
@@ -156,7 +163,7 @@ describe('DevicesSwitcher — an account computer’s row', () => {
       return ok(again);
     });
     renderSwitcher();
-    expect(await screen.findByText('Not connected: What answered at Mac mini’s address doesn’t recognise this computer.')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Not connected: why' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Open Mac mini' })).toBeNull();
     expect(button('More for Mac mini')).toBeTruthy();
     expect(world.api.open).not.toHaveBeenCalled();
@@ -176,7 +183,7 @@ describe('DevicesSwitcher — an account computer’s row', () => {
     world.answers = { 'r-nuc': unproved('Old NUC') };
     renderSwitcher();
     const byLink = await screen.findByRole('region', { name: 'Paired by link' });
-    expect(await within(byLink).findByText('Not connected: What answered at Old NUC’s address doesn’t recognise this computer.')).toBeTruthy();
+    expect(await within(byLink).findByRole('button', { name: 'Not connected: why' })).toBeTruthy();
     expect(within(byLink).getByText('Removed on that computer')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Connect / })).toBeNull();
     expect(button('Open Old NUC').disabled).toBe(false);
@@ -202,16 +209,15 @@ describe('DevicesSwitcher — an account computer’s row', () => {
     expect(world.api.accountConnect).toHaveBeenCalledWith('d-mini');
   });
 
-  it('shows a refused check as given under the row, and clears it when a check answers', async () => {
+  it('shows a refused check as one status with its reason as given behind it, and clears it when a check answers', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     world.directory = directoryOf(HERE, machine({}));
     world.stored = [record({})];
     world.api.check.mockImplementation(() => refused('Too many tries from this computer. Wait a minute.'));
     renderSwitcher();
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toBe('Too many tries from this computer. Wait a minute.');
-    // The reason is said once: the status words stay plain.
-    expect(within(region('My computers')).getByText('Not connected')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Not connected: why' }));
+    expect(screen.getByText('Too many tries from this computer. Wait a minute.')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
     world.api.check.mockImplementation(() => ok(online()));
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(await screen.findByText('Online · Tailscale · 4 shared')).toBeTruthy();

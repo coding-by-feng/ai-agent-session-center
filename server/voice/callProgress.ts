@@ -13,6 +13,7 @@
 // call too. The caller passes only tasks whose session the calling device may see (sessionVisibility.ts).
 
 import type { CallAttachment } from './callAttach.js';
+import type { CallRow } from './callRows.js';
 import type { AgentKind } from '../../src/lib/agentKinds.js';
 import type { McpTaskState } from '../../src/types/mcpEvents.js';
 
@@ -67,6 +68,8 @@ export interface CallProgressView {
   pausedForMs?: number | null;
   /** What the person said that the called session has not got yet (Dec 27 2026); absent when nothing waits. */
   unsent?: string;
+  /** The same as rows, in the order they go (Jan 2 2027, callRows.ts); `sending`: on their way, not to be changed. */
+  rows?: Array<{ id: string; text: string; sending: boolean; files: Array<{ id: string; kind: CallAttachment['kind']; name: string }> }>;
   /** The called session waits on an approval or a question; null for a Voice-central call (Dec 24 2026). */
   waiting?: 'approval' | 'input' | null;
 }
@@ -221,6 +224,7 @@ export interface CollectInput<S extends CollectSession> {
     busySince(): number | null;
     pending?(): readonly CallAttachment[];
     unsent?(): string;
+    rows?(): readonly (CallRow & { sending: boolean })[];
     takeControl?(): 'pause' | null;
     pauseState?(): { paused: boolean; pausedAt: number | null };
   };
@@ -260,6 +264,9 @@ export function collectCallProgress<S extends CollectSession>(input: CollectInpu
   const pending = (input.call.pending?.() ?? []).map(({ id, kind, name }) => ({ id, kind, name }));
   const cli = centralSession?.cli;
   const unsent = input.call.unsent?.() ?? '';
+  const rows = (input.call.rows?.() ?? []).map(({ id, text, files, sending }) => ({
+    id, text, sending, files: files.map(({ id: fileId, kind, name }) => ({ id: fileId, kind, name })),
+  }));
   const control = input.call.takeControl?.() ?? null;
   const { paused, pausedAt } = input.call.pauseState?.() ?? { paused: false, pausedAt: null };
   const waiting = input.central?.centralId === '' && centralSession ? waitingOf(centralSession.status) : null;
@@ -268,6 +275,7 @@ export function collectCallProgress<S extends CollectSession>(input: CollectInpu
     central: view.central && cli ? { ...view.central, cli } : view.central,
     pending,
     ...(unsent ? { unsent } : {}),
+    ...(rows.length > 0 ? { rows } : {}),
     ...(control ? { control } : {}),
     paused,
     pausedAt,

@@ -36,6 +36,7 @@ describe('voice call attachments', () => {
   let dir: string;
   let list: ReturnType<typeof createPendingList>;
   let ended: boolean;
+  let begun: number | undefined;
   let a: express.Express;
 
   beforeEach(() => {
@@ -43,7 +44,8 @@ describe('voice call attachments', () => {
     list = createPendingList();
     ended = false;
     const call = {
-      attach: (item: Omit<CallAttachment, 'id'>) => (ended ? null : list.add(item)),
+      attach: (item: Omit<CallAttachment, 'id'>, since?: number) => { begun = since; return ended ? null : list.add(item); },
+      saidSoFar: () => 3,
       detach: (id: string) => list.remove(id),
       pending: () => list.items(),
     };
@@ -73,6 +75,7 @@ describe('voice call attachments', () => {
     expect(res.body.data.item).toEqual({ id: 'att1', kind: 'photo', name: '收据 1.jpg' });
     const [held] = list.items();
     expect(held.path?.startsWith(dir)).toBe(true);
+    expect(begun).toBe(3);
     expect(held.path?.endsWith('.jpg')).toBe(true);
     expect(readFileSync(held.path!, 'utf8')).toBe('jpegbytes');
   });

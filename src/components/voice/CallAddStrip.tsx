@@ -59,21 +59,22 @@ function ChipView({ chip }: { chip: CallAddedChip }) {
   );
 }
 
-export default function CallAddStrip() {
+/** `bare`: only what was added; the rows above it (CallRows) hold ＋ Add. */
+export default function CallAddStrip({ bare = false }: { bare?: boolean }) {
   const added = useVoiceCallStore((s) => s.added);
   const labelId = useId();
   return (
-    <div className={styles.strip}>
+    <div className={bare && added.length === 0 ? undefined : styles.strip}>
       {added.length > 0 && <p className={styles.label} id={labelId}>Goes with your next question</p>}
       <div className={styles.row}>
         {added.length > 0 ? (
           <ul className={styles.chips} aria-labelledby={labelId}>
             {added.map((chip) => <ChipView key={chip.key} chip={chip} />)}
           </ul>
-        ) : (
+        ) : !bare && (
           <p className={styles.hint}>Paste ({pasteKeyLabel()}) or drop files here · up to {CALL_ADD_MAX}, 100 MB each</p>
         )}
-        <CallAddButton size="sm" />
+        {!bare && <CallAddButton size="sm" />}
       </div>
       <p className={styles.srOnly} aria-live="polite">{addedSummary(added)}</p>
     </div>

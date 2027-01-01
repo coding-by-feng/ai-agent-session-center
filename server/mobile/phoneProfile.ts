@@ -228,6 +228,11 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   route('POST', '/voice/call/:id/attach', 'upload'),
   route('POST', '/voice/call/:id/skill', 'upload'),
   route('DELETE', '/voice/call/:id/attach/[^/]+', 'allow'),
+  // The call's "Not sent yet" rows (Jan 2 2027): the routes answer only the call's own device, and check again that it
+  // may still see the session before anything is queued or sent. Sending counts as a prompt.
+  route('PUT|DELETE', '/voice/call/:id/rows/[^/]+', 'allow'),
+  route('PUT', '/voice/call/:id/rows', 'allow'),
+  route('POST', '/voice/call/:id/rows/send', 'prompt'),
   // Call memory review (Nov 22 2026): the routes show a phone only global items and its visible projects'.
   route('GET', '/voice/memory', 'allow'),
   // Fixing a misheard word on the call screen (Dec 8 2026): kept at once as a global correction.

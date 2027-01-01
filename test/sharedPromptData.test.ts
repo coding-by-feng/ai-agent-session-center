@@ -211,6 +211,20 @@ describe('through the API router', () => {
     expect((await call(base, 'POST', '/sessions/sh-shared/queue/items', { text: '   ' }, REMOTE)).status).toBe(400);
   });
 
+  // Jan 2 2027: Queue all on a voice call.
+  it('rows from a voice call are added last and switched on, all at once; it says when they will wait', async () => {
+    const { queueFromCall } = await import('../server/apiRouter.js');
+    mem.queues.set('sh-shared', { items: [{ id: 1, position: 0, text: 'existing' }], automation: { paused: false, autoSend: true } });
+    expect(await queueFromCall('sh-shared', [{ text: 'rename it', images: [] }, { text: 'make it blue', images: [] }])).toEqual({ ok: true, held: false });
+    const { items } = mem.queues.get('sh-shared')!;
+    expect(items.map((i) => (i as { text: string }).text)).toEqual(['existing', 'rename it', 'make it blue']);
+    expect(items.every((i) => !(i as { disabled?: boolean }).disabled)).toBe(true);
+    expect(new Set(items.map((i) => (i as { id: number }).id)).size).toBe(3);
+    mem.queues.set('sh-shared', { items: [], automation: { paused: true } });
+    expect(await queueFromCall('sh-shared', [{ text: 'x', images: [] }])).toEqual({ ok: true, held: true });
+    expect((await queueFromCall('not-there', [{ text: 'x', images: [] }])).ok).toBe(false);
+  });
+
   it('appends shared images (paused), and refuses anything that isn’t a readable image', async () => {
     mem.queues.set('sh-shared', { items: [], automation: null });
     const png = 'data:image/png;base64,iVBORw0KGgo=';

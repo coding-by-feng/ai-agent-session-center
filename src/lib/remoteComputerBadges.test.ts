@@ -36,19 +36,15 @@ describe('rowBadges', () => {
     expect(labels(rowBadges(record(), check({ needsYou: 3 })))).toContain('warn:3 need you');
   });
 
-  it('offline: one pill, and the reason as words beside it', () => {
+  it('offline: one pill, and the reason behind it', () => {
     const b = rowBadges(record(), check({ state: 'offline', via: null, sharedSessions: null, needsYou: null, message: 'no address answered' }));
     expect(labels(b)).toEqual(['offline:Offline']);
-    expect(b.reason).toBe('No address answered');
+    expect(b.reason).toBeNull();
+    expect(b.detail).toBe('No address answered');
   });
 
   it('a computer that answers but doesn’t accept this one is not called offline', () => {
     expect(labels(rowBadges(record(), check({ state: 'offline', message: 'x', unproved: true })))).toEqual(['offline:Not connected']);
-  });
-
-  it('an account row drops the offline reason when the check itself was refused (it shows as the alert)', () => {
-    const b = rowBadges(record(), check({ state: 'offline', message: 'refused' }), { checkFailed: true });
-    expect(b.reason).toBeNull();
   });
 
   it('waiting for Allow carries its code', () => {

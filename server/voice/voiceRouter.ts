@@ -15,6 +15,10 @@
 //                                 held for the person's next question (callAttach.ts); same owner rule
 //   POST /voice/call/:id/skill { name }  a /command or $skill for the next question
 //   DELETE /voice/call/:id/attach/:attachId  take one back before the question
+//   PUT  /voice/call/:id/rows/:rowId { text }   new words for a "Not sent yet" row (callRows.ts); same owner rule
+//   DELETE /voice/call/:id/rows/:rowId           delete it, with its files
+//   PUT  /voice/call/:id/rows { ids }            their order
+//   POST /voice/call/:id/rows/send { to: 'queue' | 'session' }   Queue all / Send now
 //   GET  /voice/settings          this Mac only: the settings, never the key
 //   PUT  /voice/settings          this Mac only: { apiKey? (OpenAI, dictation), geminiApiKey? (calls), voice?, brainCentralId?, language?, vocabularyFromPrompts? }
 //   GET  /voice/centrals          the Global centrals this caller may choose to answer calls, and which one does
@@ -38,6 +42,8 @@ import {
   CALL_ATTACH_MAX_BYTES, attachmentKind, cleanFileName, extensionFor, saveCallUpload, skillPick, MAX_CALL_ATTACHMENTS,
   type CallAttachment,
 } from './callAttach.js';
+import { ROW_TEXT_MAX } from './callRows.js';
+import type { VoiceCall } from './voiceCall.js';
 import { LiveApiError, type LiveFailure } from './liveApi.js';
 import { LANGUAGES, type Language } from './contextPack.js';
 import { DICTATION_MIME_TYPES, type TranscribeInput } from './dictation.js';
@@ -117,6 +123,8 @@ export interface VoiceRouterDeps {
   transcribe(input: TranscribeInput, owner: CallOwner): Promise<string>;
   /** What that call holds for its next question, for this caller (callAttach.ts), or null for another call or device. */
   callAttachments?(callId: string, caller: CallOwner): CallAttachments | null;
+  /** That call's rows, for this caller, or null for another call or device. */
+  callRows?(callId: string, caller: CallOwner): CallRowActions | null;
   /** Where attached files are saved; the prompt-media folder by default. */
   attachDir?: string;
   now?(): number;
@@ -147,10 +155,18 @@ export type SessionCallCheck =
 
 /** The part of a live call the ＋ Add routes use (voiceCall.ts). */
 export interface CallAttachments {
-  attach(item: Omit<CallAttachment, 'id'>): CallAttachment | null;
+  attach(item: Omit<CallAttachment, 'id'>, since?: number): CallAttachment | null;
+  saidSoFar?(): number;
   detach(id: string): boolean;
   pending(): readonly CallAttachment[];
 }
+
+/** The part of a live call the rows' routes use (voiceCall.ts). */
+export type CallRowActions = Pick<VoiceCall, 'editRow' | 'removeRow' | 'reorderRows' | 'sendRows'>;
+
+const rowBody = z.object({ text: z.string().max(ROW_TEXT_MAX).refine((t) => t.trim() !== '') }).strict();
+const rowOrderBody = z.object({ ids: z.array(z.string().min(1).max(40)).max(200) }).strict();
+const rowSendBody = z.object({ to: z.enum(['queue', 'session']) }).strict();
 
 const skillBody = z.object({ name: z.string().min(2).max(81) }).strict();
 
@@ -413,6 +429,7 @@ export function createVoiceRouter(deps: VoiceRouterDeps): Router {
     if (Number.isFinite(declared) && declared > CALL_ATTACH_MAX_BYTES) { done(413, 'too_large', 'That file is too large: keep it under 100 MB'); return; }
     const name = cleanFileName(headerText(req, 'x-file-name'));
     const type = headerText(req, 'x-file-type');
+    const since = call.saidSoFar?.();
     const saved = await saveCallUpload(req, { ext: extensionFor(name, type), dir: deps.attachDir });
     if (!saved.ok) {
       if (saved.code === 'too_large') done(413, 'too_large', 'That file is too large: keep it under 100 MB');
@@ -423,7 +440,7 @@ export function createVoiceRouter(deps: VoiceRouterDeps): Router {
       }
       return;
     }
-    const item = call.attach({ kind: attachmentKind(type), name, path: saved.path });
+    const item = call.attach({ kind: attachmentKind(type), name, path: saved.path }, since);
     if (!item) {
       // The call ended, or filled up, while the bytes arrived.
       rmSync(saved.path, { force: true });
@@ -451,6 +468,53 @@ export function createVoiceRouter(deps: VoiceRouterDeps): Router {
     if (!call || !held || !call.detach(id)) { refuse(res, 404, 'not_found', 'Nothing like that waits for your next question'); return; }
     if (held.path) rmSync(held.path, { force: true });
     res.json({ success: true, data: { removed: id } });
+  });
+
+  const rowsOf = (req: Request, res: Response): CallRowActions | null => {
+    const call = deps.callRows?.(String(req.params.id ?? ''), ownerOf(req)) ?? null;
+    if (!call) refuse(res, 404, 'not_found', 'No such call');
+    return call;
+  };
+  const ROW_GONE = 'That one is not waiting any more.';
+
+  router.put('/voice/call/:id/rows/:rowId', (req: Request, res: Response) => {
+    const call = rowsOf(req, res);
+    if (!call) return;
+    const body = rowBody.safeParse(req.body);
+    if (!body.success) { refuse(res, 400, 'invalid', `Write something, at most ${ROW_TEXT_MAX} characters`); return; }
+    if (!call.editRow(String(req.params.rowId ?? ''), body.data.text)) { refuse(res, 404, 'gone', ROW_GONE); return; }
+    res.json({ success: true, data: {} });
+  });
+
+  router.delete('/voice/call/:id/rows/:rowId', (req: Request, res: Response) => {
+    const call = rowsOf(req, res);
+    if (!call) return;
+    if (!call.removeRow(String(req.params.rowId ?? ''))) { refuse(res, 404, 'gone', ROW_GONE); return; }
+    res.json({ success: true, data: {} });
+  });
+
+  router.put('/voice/call/:id/rows', (req: Request, res: Response) => {
+    const call = rowsOf(req, res);
+    if (!call) return;
+    const body = rowOrderBody.safeParse(req.body);
+    if (!body.success) { refuse(res, 400, 'invalid', 'ids is required'); return; }
+    call.reorderRows(body.data.ids);
+    res.json({ success: true, data: {} });
+  });
+
+  router.post('/voice/call/:id/rows/send', async (req: Request, res: Response) => {
+    const call = rowsOf(req, res);
+    if (!call) return;
+    const body = rowSendBody.safeParse(req.body);
+    if (!body.success) { refuse(res, 400, 'invalid', "to must be 'queue' or 'session'"); return; }
+    try {
+      const { ok, said } = await call.sendRows(body.data.to);
+      if (!ok) { refuse(res, 409, 'not_sent', said); return; }
+      res.json({ success: true, data: { said } });
+    } catch (err) {
+      log.error('voice', `Sending a call's rows failed: ${err instanceof Error ? err.message : String(err)}`);
+      refuse(res, 500, 'failed', 'They could not be sent.');
+    }
   });
 
   // Plan D15 (Dec 19 2026): which Global central answers "Call AASC". A remote device may pick only a central

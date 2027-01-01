@@ -56,8 +56,6 @@ export interface RemoteComputersState {
   /** Null until the first read. */
   computers: RemoteComputer[] | null;
   checks: Record<string, RemoteComputerCheck>;
-  /** By record id: why its last check was refused (not merely unanswered), as given. Gone once a check answers. */
-  checkErrors: Record<string, string>;
   loadError: string | null;
   /** Every computer being waited for, oldest first. */
   waiting: Waiting[];
@@ -82,7 +80,6 @@ export function useRemoteComputers(api: RemoteComputersAPI, options: RemoteCompu
   const { onAllowed, onShown } = options;
   const [computers, setComputers] = useState<RemoteComputer[] | null>(null);
   const [checks, setChecks] = useState<Record<string, RemoteComputerCheck>>({});
-  const [checkErrors, setCheckErrors] = useState<Record<string, string>>({});
   const [loadError, setLoadError] = useState<string | null>(null);
   const [waiting, setWaiting] = useState<Waiting[]>([]);
   /** The same list, for the one poll timer, which must read it as it is now. */
@@ -125,22 +122,17 @@ export function useRemoteComputers(api: RemoteComputersAPI, options: RemoteCompu
     if (inFlight.current.has(flight)) return null;
     inFlight.current.add(flight);
     let next: RemoteComputerCheck;
-    let refused: string | null = null;
     try {
       // Joined with the session strip's check of the same computer (Nov 29 2026): one sign-in, one answer.
       const res = await checkShared(api, id);
-      if (!res.ok) refused = res.error;
       next = res.ok ? res.data : { state: 'offline', via: null, sharedSessions: null, message: res.error, refused: true };
     } catch (err) {
-      refused = errorText(err);
-      next = { state: 'offline', via: null, sharedSessions: null, message: refused, refused: true };
+      next = { state: 'offline', via: null, sharedSessions: null, message: errorText(err), refused: true };
     } finally {
       inFlight.current.delete(flight);
     }
     if ((generation.current.get(id) ?? 0) !== started) return null;
-    const why = refused;
     setChecks((prev) => ({ ...prev, [id]: next }));
-    setCheckErrors((prev) => (why === null ? without(prev, id) : prev[id] === why ? prev : { ...prev, [id]: why }));
     return next;
   }, [api]);
 
@@ -150,7 +142,6 @@ export function useRemoteComputers(api: RemoteComputersAPI, options: RemoteCompu
     listEpoch.current += 1;
     useRemoteChecksStore.getState().forget(id);
     setChecks((prev) => without(prev, id));
-    setCheckErrors((prev) => without(prev, id));
   }, []);
 
   useEffect(() => {
@@ -237,5 +228,5 @@ export function useRemoteComputers(api: RemoteComputersAPI, options: RemoteCompu
 
   const dismissWaiting = useCallback((id: string) => changeWaits((list) => list.filter((x) => x.id !== id)), [changeWaits]);
 
-  return { computers, checks, checkErrors, loadError, waiting, reload, checkOne, added, follow, removed, dismissWaiting };
+  return { computers, checks, loadError, waiting, reload, checkOne, added, follow, removed, dismissWaiting };
 }

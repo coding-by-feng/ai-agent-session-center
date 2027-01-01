@@ -1,6 +1,6 @@
 /**
  * AddDevice — every way a device gets in, on one page: a code for a phone, a tablet or a computer that opens this
- * one, and a pasted link for a computer to open from here (Dec 28 2026; "Pair a phone or computer" and "Add a
+ * one, a pasted link for a computer to open from here, and XClaude's sign-in for a server there (Dec 28 2026; "Pair a phone or computer" and "Add a
  * computer by link" were two buttons on two tabs). In Settings and in the header's panel.
  */
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
@@ -18,6 +18,7 @@ import { useT } from '@/stores/languageStore';
 import styles from '@/styles/modules/UserCenter.module.css';
 import type { RemoteComputersAPI } from '@/types/electron';
 import { Group } from './parts';
+import { XClaudeSignInCard } from '@/components/layout/XClaudeDevices';
 import { PendingDevices } from './PendingDevice';
 import { reason } from './words';
 
@@ -39,6 +40,7 @@ export default function AddDevice({ pairings, signedIn, remotes }: AddDeviceProp
       <PendingDevices pairings={pairings} />
       <Group title={t('uc.add.phone')}><CodeCard pairings={pairings} signedIn={signedIn} /></Group>
       {remotes && <Group title={t('uc.add.computer')}><LinkCard {...remotes} /></Group>}
+      {remotes?.api.xclaude && <Group title={t('uc.add.xclaude')}><XClaudeSignInCard request={remotes.api.xclaude} /></Group>}
     </>
   );
 }

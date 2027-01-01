@@ -69,7 +69,7 @@ describe('DevicesSwitcher — a row stays the same row', () => {
     const row = screen.getByText('Mac mini').closest('li');
     world.directory = { state: 'unreachable', machines: [] };
     await tick(60_000);
-    await screen.findByText(/^Can’t reach AASC Cloud/);
+    await screen.findByText('AASC Cloud is offline.');
     expect(screen.getByText('Mac mini').closest('li')).toBe(row);
   });
 });

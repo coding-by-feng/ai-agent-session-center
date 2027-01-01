@@ -10,10 +10,10 @@ import {
 
 vi.mock('@/components/ui/ToastContainer', () => ({ showToast: vi.fn() }));
 
-const SIGNED_OUT = 'Sign in to AASC Cloud to list your computers.';
-const NEEDS_SIGN_IN = 'This computer signed in before its computers could be listed. Sign out of AASC Cloud and sign in again.';
-const UNREACHABLE = 'Can’t reach AASC Cloud. Computers you already connected still work.';
-const UNSUPPORTED = 'AASC Cloud can’t list your account’s computers yet. Computers you already connected still work.';
+const SIGNED_OUT = 'Sign in to see your computers.';
+const NEEDS_SIGN_IN = 'Sign out of AASC Cloud and in again to see your computers.';
+const UNREACHABLE = 'AASC Cloud is offline.';
+const UNSUPPORTED = 'AASC Cloud can’t list your computers yet.';
 const ONLY_THIS_ONE = 'Sign in on another computer with the same Google account and it shows up here.';
 
 let world: World;
@@ -49,9 +49,9 @@ describe('DevicesSwitcher — the directory’s states', () => {
   });
 
   it.each([
-    ['signed-out', SIGNED_OUT],
-    ['needs-sign-in', NEEDS_SIGN_IN],
-  ] as const)('%s: one line, and "Open AASC Cloud" opens the User Center', async (state, words) => {
+    ['signed-out', SIGNED_OUT, 'Sign in to AASC Cloud'],
+    ['needs-sign-in', NEEDS_SIGN_IN, 'Open AASC Cloud'],
+  ] as const)('%s: one line, and its button opens the User Center', async (state, words, action) => {
     world.directory = { state, machines: [] };
     world.stored = [linked()];
     const onLeave = vi.fn();
@@ -62,7 +62,7 @@ describe('DevicesSwitcher — the directory’s states', () => {
     expect(screen.queryByRole('region', { name: 'My computers' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     await expectLinkListUsable();
-    fireEvent.click(button('Open AASC Cloud'));
+    fireEvent.click(button(action));
     expect(useUiStore.getState()).toMatchObject({ activeModal: 'settings', settingsTab: 'account' });
     expect(onLeave).toHaveBeenCalledTimes(1);
   });

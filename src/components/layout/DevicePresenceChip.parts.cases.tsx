@@ -10,7 +10,7 @@ import type { DevicePresence } from '@/types';
 import type { AccountDirectory } from '@/types/electron';
 import { HERE, directoryOf, installWorld, linked, machine, type World } from './DevicesSwitcher.fixtures';
 
-const SIGNED_OUT = 'Sign in to AASC Cloud to list your computers.';
+const SIGNED_OUT = 'Sign in to see your computers.';
 const LITE_SIGNED_OUT = 'Sign in to AASC Cloud in the full AASC app to list your computers.';
 
 function device(overrides: Partial<DevicePresence>): DevicePresence {
@@ -105,6 +105,28 @@ export function describeParts(edition: 'Full' | 'Lite'): void {
       await waitFor(() => expect(document.activeElement).toBe(add));
     });
 
+    it('XClaude’s sign-in is under "+ Add a device"; signed in, its servers are in the list', async () => {
+      const ask = vi.fn(async (action: string) => ({
+        ok: true as const,
+        data: action === 'status' ? { state: 'out' as const } : { state: 'ready' as const, workspaces: [{ id: 'abcdef12-0000-4000-8000-000000000000', name: 'VPS' }] },
+      }));
+      (window.electronAPI!.remotes as unknown as { xclaude: typeof ask }).xclaude = ask;
+      render(<DevicePresenceChip />);
+      const panel = await openPanel();
+      await waitFor(() => expect(ask).toHaveBeenCalledWith('status', undefined));
+      expect(panel.textContent).not.toContain('XClaude');
+      fireEvent.click(within(panel).getByRole('button', { name: '+ Add a device' }));
+      ask.mockImplementation(async () => ({ ok: true as const, data: { state: 'ready' as const, workspaces: [{ id: 'abcdef12-0000-4000-8000-000000000000', name: 'VPS' }] } }));
+      const signIn = await within(panel).findByRole('button', { name: 'Sign in with XClaude' });
+      await waitFor(() => expect((signIn as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(signIn);
+      expect(await within(panel).findByRole('button', { name: 'Sign out of XClaude' })).toBeTruthy();
+      fireEvent.click(within(panel).getByRole('button', { name: 'Devices' }));
+      fireEvent.click(await within(panel).findByRole('button', { name: 'Open VPS abcdef12' }));
+      await waitFor(() => expect(ask).toHaveBeenCalledWith('connect', 'abcdef12-0000-4000-8000-000000000000'));
+      expect(within(panel).queryByRole('button', { name: /XClaude/ })).toBeNull();
+    });
+
     it('a device waiting for Allow is first, with its code', async () => {
       phones = [phone('Kitchen phone', { status: 'pending', confirmCode: '482913', approvedAt: null, lastSeenAt: null, createdAt: Date.now() })];
       render(<DevicePresenceChip />);
@@ -128,12 +150,12 @@ export function describeParts(edition: 'Full' | 'Lite'): void {
       expect(screen.getByRole('textbox', { name: 'Computer name' })).toBeTruthy();
     });
 
-    it(edition === 'Full' ? 'signed out: "Open AASC Cloud" opens the User Center' : 'signed out: says to use the full app, with no action', async () => {
+    it(edition === 'Full' ? 'signed out: "Sign in to AASC Cloud" opens the User Center' : 'signed out: says to use the full app, with no action', async () => {
       world.directory = { state: 'signed-out', machines: [] } satisfies AccountDirectory;
       render(<DevicePresenceChip />);
       const panel = await openPanel();
       expect(await within(panel).findByText(edition === 'Full' ? SIGNED_OUT : LITE_SIGNED_OUT)).toBeTruthy();
-      const open = within(panel).queryByRole('button', { name: 'Open AASC Cloud' });
+      const open = within(panel).queryByRole('button', { name: 'Sign in to AASC Cloud' });
       if (edition === 'Lite') {
         expect(open).toBeNull();
         return;

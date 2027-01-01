@@ -6,11 +6,9 @@ import { ago } from '@/components/account/words';
 import { useRemoteAccessView } from '@/components/account/useRemoteAccessView';
 import type { Pairings } from '@/hooks/usePairings';
 import { useSwitcherCollapse } from '@/hooks/useSwitcherCollapse';
-import type { RowBadge } from '@/lib/remoteComputerBadges';
 import { useT } from '@/stores/languageStore';
 import rows from '@/styles/modules/RemoteComputers.module.css';
 import styles from '@/styles/modules/DevicesSwitcher.module.css';
-import RowBadges from './RowBadges';
 import SwitcherFrame from './SwitcherFrame';
 
 export default function PhonesFrame({ pairings }: { pairings: Pairings }) {
@@ -30,17 +28,18 @@ export default function PhonesFrame({ pairings }: { pairings: Pairings }) {
       <ul className={rows.list}>
         {phones.map((p) => {
           const path = p.online ? view?.phones.find((r) => r.id === p.id)?.lastPath : null;
-          const state = p.online ? t('uc.online') : p.lastSeenAt ? t('uc.lastSeen', { time: ago(t, p.lastSeenAt, now) }) : t('uc.neverSeen');
-          const badges: RowBadge[] = [{ id: 'state', tone: p.online ? 'online' : 'offline', label: state }];
-          if (path) badges.push({ id: 'via', tone: 'neutral', label: t(`uc.path.${path}`) });
-          if (p.fullControl) badges.push({ id: 'shared', tone: 'neutral', label: t('uc.fullControl') });
+          const state = p.online ? t('uc.online') : p.lastSeenAt ? ago(t, p.lastSeenAt, now) : t('uc.neverSeen');
+          const words = (...parts: (string | null)[]) => parts.filter(Boolean).join(' · ');
+          const control = p.fullControl ? t('uc.fullControl') : null;
           return (
             <li key={p.id} className={`${rows.row} ${styles.card}`}>
               <span className={rows.top}>
                 <span className={`${rows.dot} ${p.online ? rows.online : ''}`} aria-hidden="true" />
                 <span className={rows.name} title={p.label}>{p.label}</span>
+                <span className={`${styles.aside} ${styles.phoneState}`} title={words(state, path ? t(`uc.path.${path}`) : null, control)}>
+                  {words(state, control)}
+                </span>
               </span>
-              <RowBadges badges={badges} sentence={badges.map((b) => b.label).join(' · ')} />
             </li>
           );
         })}

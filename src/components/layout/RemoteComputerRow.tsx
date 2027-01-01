@@ -55,7 +55,7 @@ export interface AccountRowWords {
   detail: string;
   /** Connect in place of Open; null while Open is the action. */
   connect: { running: boolean; run: () => void } | null;
-  /** The last Connect or check that was refused, as given. */
+  /** The last Connect that was refused, as given. */
   alert: string | null;
 }
 
@@ -297,7 +297,7 @@ export default function RemoteComputerRow({
       </span>
 
       {badges
-        ? <RowBadges badges={badges.badges} reason={badges.reason} sentence={account ? account.detail : rowDetail(c, check)} />
+        ? <RowBadges badges={badges.badges} reason={badges.reason} detail={badges.detail} sentence={account ? account.detail : rowDetail(c, check)} />
         : <span className={styles.meta}>{account ? account.detail : rowDetail(c, check)}</span>}
 
       {confirmRemove && (

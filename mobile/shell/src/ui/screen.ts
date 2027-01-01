@@ -1,4 +1,5 @@
 // screen.ts — the shell's screens as data, and what a screen can ask the app to do (AASC-17).
+import type { RowsTo, SaidRow } from '../saidRows.js';
 import type { AccountMac } from '../accountMacs.js';
 import type { Candidate } from '../connectionPlan.js';
 import type { DeviceNoun } from '../formFactor.js';
@@ -103,6 +104,11 @@ export type Screen =
       lineDown?: boolean;
       /** What was said on a session call that has not reached the session yet (Dec 27 2026). */
       unsent?: string;
+      /** The same as rows the person can change (Jan 2 2027, saidRows.ts); empty from a Mac from before them. */
+      rows?: SaidRow[];
+      /** Why the last change to them, or sending them, didn't happen. */
+      rowsNotice?: string | null;
+      rowsSending?: RowsTo | null;
       /** Collapsed to the compact bar (clock, Pause, Mute, End); the transcript is hidden. */
       minimized: boolean;
       lines: CallTranscriptLine[];
@@ -185,6 +191,11 @@ export interface Actions {
   /** Nov 24 2026: the ＋ Add sheet (callAddSheet.ts), and taking one added thing back. */
   openCallAdd(): void;
   removeCallItem(id: string): void;
+  /** Jan 2 2027: the "Not sent yet" rows (callRowActions.ts). */
+  editCallRow(id: string): void;
+  moveCallRow(id: string, by: -1 | 1): void;
+  removeCallRow(id: string): void;
+  sendCallRows(to: RowsTo): void;
   /** Dec 8 2026: ✎ on one of your transcript lines: fix the words speech-to-text got wrong. */
   fixCallLine(text: string): void;
 }

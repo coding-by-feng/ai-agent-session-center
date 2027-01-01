@@ -47,7 +47,7 @@ import { createDailyReviewService } from './dailyReview.js';
 import { runPrint } from './claudePrint.js';
 import { getTeam, readTeamConfig } from './teamManager.js';
 import { listKnownProjects, liveProjectActivity, rankRecentProjects, PROJECT_ACTIVITY_WINDOW_MS } from './knownProjects.js';
-import { appendPausedItem, isStaleQueueWrite } from './sessionQueueCodec.js';
+import { appendItem, isStaleQueueWrite } from './sessionQueueCodec.js';
 import { keepAwake } from './keepAwakeService.js';
 import { KEEP_AWAKE_MODES } from './keepAwake.js';
 import { createQueueSentRouter, sqliteQueueSentStore, type QueueSentStore } from './queueSent.js';
@@ -2794,14 +2794,24 @@ router.post('/sessions/:id/queue/items', async (req: Request, res: Response) => 
   const sessionId = queueSessionId(req);
   const body = validateBody(queueAppendSchema, req.body, res);
   if (!body) return;
-  const current = db.getSessionQueue(sessionId);
-  const items = appendPausedItem(current?.items ?? [], sessionId, body.text ?? '', Date.now(), body.images ?? []);
-  if (JSON.stringify(items).length > MAX_QUEUE_PAYLOAD_BYTES) {
+  const record = await appendToQueue(sessionId, [{ text: body.text ?? '', images: body.images ?? [] }], true);
+  if (!record) {
     res.status(413).json({ success: false, error: 'This queue is full; remove some items first' });
     return;
   }
-  const record = db.upsertSessionQueue(sessionId, items, current?.automation ?? null);
+  res.json({ ok: true, updatedAt: record.updatedAt });
+});
+
+type QueueAddition = { text: string; images: { name: string; dataUrl: string }[] };
+
+/** Reads, appends and writes in one synchronous step, then tells every window; null when the queue would be too large. */
+async function appendToQueue(sessionId: string, added: readonly QueueAddition[], paused: boolean) {
   const { broadcast } = await import('./wsManager.js');
+  const current = db.getSessionQueue(sessionId);
+  const now = Date.now();
+  const items = added.reduce<unknown[]>((all, a) => appendItem(all, sessionId, a.text, now, a.images, paused), [...(current?.items ?? [])]);
+  if (JSON.stringify(items).length > MAX_QUEUE_PAYLOAD_BYTES) return null;
+  const record = db.upsertSessionQueue(sessionId, items, current?.automation ?? null);
   broadcast({
     type: WS_TYPES.QUEUE_UPDATE,
     sessionId,
@@ -2810,8 +2820,22 @@ router.post('/sessions/:id/queue/items', async (req: Request, res: Response) => 
     updatedAt: record.updatedAt,
     originClientId: null,
   });
-  res.json({ ok: true, updatedAt: record.updatedAt });
-});
+  return record;
+}
+
+/**
+ * "Queue it" on a voice call (Jan 2 2027, server/voice/ideaWiring.ts): the rows at the end of the called session's
+ * queue, switched ON, since the person sent them there. Only this server calls it; the route above stays paused-only.
+ * `held`: the queue is paused or sends nothing by itself, so they wait.
+ */
+export async function queueFromCall(id: string, added: readonly QueueAddition[], isLocal: boolean): Promise<{ ok: boolean; held: boolean }> {
+  const sessionId = resolveSessionId(id) ?? id;
+  const session = getSession(sessionId);
+  if (!session || !canSeeSession(isLocal, session)) return { ok: false, held: false };
+  const record = await appendToQueue(sessionId, added, false);
+  const automation = record?.automation as { paused?: unknown; autoSend?: unknown } | null | undefined;
+  return { ok: record !== null, held: automation?.paused === true || automation?.autoSend === false };
+}
 
 // Opened on first use: tests mock db.js without the handle, and nothing should
 // touch SQLite at import time.
@@ -3608,18 +3632,21 @@ router.get('/terminals/:id/output', requireVisibleTerminal, async (req: Request,
 // Write data to a terminal's PTY (used by queue prompt send)
 const QUEUE_IMAGE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
-/** Delete queue-image files older than QUEUE_IMAGE_TTL_MS. Best-effort; never throws. */
+/** Delete queue-image files older than QUEUE_IMAGE_TTL_MS, except one a waiting prompt names. Best-effort; never throws. */
 function cleanupQueueImages(): void {
   try {
     if (!existsSync(QUEUE_IMAGES_DIR)) return;
     const now = Date.now();
     const files = readdirSync(QUEUE_IMAGES_DIR);
+    let queued: string | null = null;
     for (const name of files) {
       if (!name.startsWith('queue-img-')) continue;
       const fp = join(QUEUE_IMAGES_DIR, name);
       try {
         const stat = statSync(fp);
         if (now - stat.mtimeMs > QUEUE_IMAGE_TTL_MS) {
+          queued ??= JSON.stringify(db.getAllSessionQueues().map((q) => q.items));
+          if (queued.includes(name)) continue;
           rmSync(fp, { force: true });
         }
       } catch { /* ignore per-file errors */ }

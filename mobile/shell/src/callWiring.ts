@@ -21,10 +21,12 @@ import { callRows, isLive, isOpen, newCall, shareMicrophone, type CallScreen, ty
 import { CallAudioError, createCallAudio, type AudioEnv, type CallAudioLine } from './voiceAudio.js';
 import { pinFor } from './connectionPlan.js';
 import { createCallAdds } from './callAdds.js';
+import { createCallRowActions } from './callRowActions.js';
 import { deepLinkPath, tabForKind } from './notificationTap.js';
 import type { openCallAddSheet } from './ui/callAddSheet.js';
+import type { openRowSheet } from './ui/rowSheet.js';
 
-export type CallActions = Pick<Actions, 'endCall' | 'toggleMute' | 'togglePause' | 'toggleMinimize' | 'retryCall' | 'switchCall' | 'handleCall' | 'openCallAdd' | 'removeCallItem' | 'fixCallLine' | 'retryMic'>;
+export type CallActions = Pick<Actions, 'endCall' | 'toggleMute' | 'togglePause' | 'toggleMinimize' | 'retryCall' | 'switchCall' | 'handleCall' | 'openCallAdd' | 'removeCallItem' | 'fixCallLine' | 'editCallRow' | 'moveCallRow' | 'removeCallRow' | 'sendCallRows' | 'retryMic'>;
 
 export interface CallHost {
   /** The Mac's API requests (native HTTP). */
@@ -51,6 +53,8 @@ export interface CallHost {
   setCookie?(origin: string, token: string): Promise<void>;
   /** The ＋ Add sheet (Nov 24 2026); callAddSheet.ts by default. */
   openAddSheet?: typeof openCallAddSheet;
+  /** The sheet that edits one "Not sent yet" row (Jan 2 2027); rowSheet.ts by default. */
+  openRowSheet?: typeof openRowSheet;
   /** A picked file's bytes as base64; FileReader by default. */
   readFile?(file: Blob): Promise<string>;
 }
@@ -173,20 +177,29 @@ export function createCallWiring(host: CallHost): CallWiring {
     draw();
   }
 
+  /** The call on screen, when it is up. */
+  const onScreen = (): PhoneCall | null => {
+    const c = current();
+    return c && host.screen().name === 'call' && c.view.phase === 'live' ? c : null;
+  };
   const adds = createCallAdds({
     requester: () => requester,
-    current: () => {
-      const c = current();
-      return c && host.screen().name === 'call' && c.view.phase === 'live' ? c : null;
-    },
+    current: onScreen,
     isUp: up,
     patch,
     openSheet: host.openAddSheet,
     readFile: host.readFile,
   });
+  const rowActions = createCallRowActions({
+    requester: () => requester, current: onScreen, isUp: up, patch, reread: (call) => { void readProgress(call); }, openSheet: host.openRowSheet,
+  });
+  const closeSheets = (): void => {
+    adds.closeSheet();
+    rowActions.closeSheet();
+  };
 
   function setCurrent(call: PhoneCall): void {
-    if (currentKey !== call.key) adds.closeSheet();
+    if (currentKey !== call.key) closeSheets();
     currentKey = call.key;
     // A call that is over stays only while its page is on screen.
     calls = calls.filter((c) => isOpen(c) || c === call);
@@ -246,7 +259,7 @@ export function createCallWiring(host: CallHost): CallWiring {
   }
 
   function drop(call: PhoneCall): void {
-    if (call.key === currentKey) adds.closeSheet();
+    if (call.key === currentKey) closeSheets();
     calls = calls.filter((c) => c !== call);
     release(call);
   }
@@ -259,7 +272,7 @@ export function createCallWiring(host: CallHost): CallWiring {
       draw();
       return;
     }
-    adds.closeSheet();
+    closeSheets();
     call.view = { ...call.view, phase, message, paused: false };
     release(call);
     if (!floated) {
@@ -419,7 +432,7 @@ export function createCallWiring(host: CallHost): CallWiring {
       goTo(same);
       return;
     }
-    adds.closeSheet();
+    closeSheets();
     if (!calls.some(isOpen)) {
       void sink();
       page = null;
@@ -468,6 +481,7 @@ export function createCallWiring(host: CallHost): CallWiring {
   async function readProgress(call: PhoneCall): Promise<void> {
     if (!call.line || call.callId === null) return;
     const editsAtRead = call.edits;
+    const rowEditsAtRead = call.rowEdits;
     const progress = await requestProgress(requester, call.line, call.callId);
     // A failed read keeps what the screen shows; the next one tries again.
     if (!progress || !up(call)) return;
@@ -483,6 +497,7 @@ export function createCallWiring(host: CallHost): CallWiring {
       central: centralOnScreen(progress.central, host.now()), tasks: progress.tasks, lines: [...merged.lines], unsent: progress.unsent,
       // The Mac's list is the truth: the next question takes everything that waited (Nov 24 2026).
       ...(editsAtRead === call.edits ? { pending: progress.pending } : {}),
+      ...(rowEditsAtRead === call.rowEdits ? { rows: progress.rows, ...(progress.rows.length === 0 ? { rowsNotice: null } : {}) } : {}),
     });
   }
 
@@ -612,11 +627,7 @@ export function createCallWiring(host: CallHost): CallWiring {
     draw();
   }
 
-  /** The call on screen, when it is up. */
-  const talking = (): PhoneCall | null => {
-    const c = current();
-    return c && c.view.phase === 'live' && host.screen().name === 'call' ? c : null;
-  };
+  const talking = onScreen;
 
   return {
     start,
@@ -624,6 +635,10 @@ export function createCallWiring(host: CallHost): CallWiring {
       openCallAdd: () => adds.open(),
       removeCallItem: adds.remove,
       fixCallLine: adds.fixLine,
+      editCallRow: rowActions.edit,
+      moveCallRow: rowActions.move,
+      removeCallRow: rowActions.remove,
+      sendCallRows: rowActions.send,
       endCall,
       switchCall: (key) => {
         const call = calls.find((c) => c.key === key);

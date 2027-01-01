@@ -2,15 +2,15 @@
 //
 // Two ways to say it:
 //   - as the reply to "it is still working": a short answer naming a route ("queue it", "new session", "send it to
-//     the website session", "note it", "add it to my agenda", "after", "interrupt"); the idea is the request the call
-//     kept while the session was busy;
+//     the website session", "note it", "add it to my agenda", "send it", "interrupt"); the idea is what the call kept
+//     while the session was busy (callRows.ts);
 //   - at any time, leading what is said, with a pause after it (transcribed as a comma, full stop or colon): "queue,
 //     check the logs", "new session. Try the Rust parser", "send to website, update the footer", "note, rename the
 //     flag", "agenda, book the dentist".
 // A route word inside a longer sentence never counts, so "note it down that the build failed" stays a request.
 
 export type IdeaRoute =
-  | { kind: 'after' }
+  | { kind: 'send' }
   | { kind: 'interrupt' }
   | { kind: 'queue' }
   | { kind: 'new-session' }
@@ -69,11 +69,55 @@ export function replyRoute(said: string): ReplyRoute | null {
   const real = parts.filter((p) => !FILLER.test(p));
   const routes = (real.length > 0 ? real : parts).map((p) => oneRoute(p.replace(/^(.+?)(?:\s+\1)+$/, '$1')));
   if (routes.length > 0 && routes.every((x) => x !== null)) return routes.filter((x) => x?.kind !== 'which').at(-1) ?? { kind: 'which' };
-  return oneRoute(tidy(said));
+  return oneRoute(tidy(said)) ?? saidWithStray(said);
 }
 
+/** Words that turn "queue it" round, so they are never stray. */
+const NEGATIVE = /^(?:not|never|no|don't|dont|do|stop|without)$/;
+const STRAY_MAX_WORDS = 14;
+
+/** "Queue it paste queue it paste" (Jan 2 2027): one answer said again, with a word the line heard wrong between. */
+function saidWithStray(said: string): ReplyRoute | null {
+  const t = said.toLowerCase().replace(/[’‘]/g, "'").replace(/[.!?,;\s]+/g, ' ').trim();
+  if (words(t) > STRAY_MAX_WORDS) return null;
+  for (const [kind, phrase] of [['queue', /\bqueue (?:it|that|this|them|all)\b/g], ['send', /\bsend (?:it|that|this|them|all|now)\b(?! (?:over )?to\b)/g]] as const) {
+    const times = t.match(phrase)?.length ?? 0;
+    if (times === 0) continue;
+    const stray = new Set(t.replace(phrase, ' ').split(' ').filter((w) => w !== '' && !FILLER.test(w)));
+    if (stray.size === 0 || (stray.size === 1 && (times > 1 || stray.has('paste')) && ![...stray].some((w) => NEGATIVE.test(w)))) return { kind };
+    return null;
+  }
+  return null;
+}
+
+/** A question about the call's own rows or the Queue panel: for AASC to answer, never words for the session. */
+export type AascQuestion = 'queued' | 'sent' | 'where' | 'waiting';
+
+const WHERE = /^(?:where(?:'s| is| are)|show me|how (?:do|can) i (?:see|find|open)) (?:the |my |its |your |this )?(?:(?:conversation|prompt|session|call)s? )?queue(?: panel| list)?(?: here| now)?$/;
+const WAITING = /^(?:what(?:'s| is| are)|is there anything|is anything|how many(?: are)?) (?:still )?(?:waiting|not sent(?: yet)?|in (?:the|my|its|your) queue|queued)(?: now| yet| here)?$/;
+const DID = /^(?:have|has|did|are|is|was|were) (?:you|it|that|they|those|this|these) (?:already )?(?:been )?(queue|queued|send|sent)(?: (?:it|that|this|them|those|all of (?:it|them)))?(?: yet| already| now)?$/;
+/** Asked along with one of those ("Where is the queue here? Is any visualization?"); any other words are for the session. */
+const SEEN_WHERE = /^(?:(?:is|are) (?:there )?any (?:visuali[sz]ation|view|panel|list)s?|(?:can|where can|how can|how do) i (?:see|find|open) (?:it|them|that))(?: here| now)?$/;
+
+export function aascQuestion(said: string): AascQuestion | null {
+  const parts = partsOf(said).filter((p) => !FILLER.test(p));
+  const asked = parts.map((p): AascQuestion | null => {
+    if (WHERE.test(p)) return 'where';
+    if (WAITING.test(p)) return 'waiting';
+    const did = DID.exec(p);
+    return did ? (did[1].startsWith('queue') ? 'queued' : 'sent') : null;
+  });
+  const first = asked[0] ?? null;
+  return first !== null && parts.every((p, i) => asked[i] !== null || SEEN_WHERE.test(p)) ? first : null;
+}
+
+/** What "it" can be said as, once several things are kept. */
+const IT = '(?:it|that|this|them|these|those|all|everything|(?:it|them)\\s+all|all\\s+of\\s+(?:it|them|that|these|those))';
+const QUEUE_ROUTE = new RegExp(`^(?:queue\\s+${IT}(?:\\s+(?:up|now|for\\s+later))?|(?:add|put)\\s+${IT}\\s+(?:in|into|on|to)\\s+(?:the|its|my|your)\\s+queue(?:\\s+panel)?|queue|later|save\\s+${IT}\\s+for\\s+later|park\\s+${IT}|keep\\s+${IT}\\s+for\\s+later)$`);
+const SEND_ROUTE = new RegExp(`^(?:send(?:\\s+${IT})?(?:\\s+(?:now|here|after|afterwards|anyway))?|after|afterwards|(?:send\\s+it\\s+)?when\\s+(?:it'?s|it\\s+is)\\s+(?:done|finished)|after\\s+(?:it|that)\\s+finishes)$`);
+
 /** Said after a request, only these can't be part of it ("validate the job. Put it in the queue." can). */
-const QUEUE_IT = /^(?:queue\s+(?:it|that|this)(?:\s+(?:up|for\s+later))?|add\s+(?:it|that|this)\s+to\s+(?:your|its)\s+queue)$/;
+const QUEUE_IT = /^(?:queue\s+(?:it|that|this|them|all\s+of\s+(?:it|them))(?:\s+(?:up|for\s+later))?|add\s+(?:it|that|this|them)\s+to\s+(?:your|its)\s+queue)$/;
 
 /**
  * "Fix the footer. Queue it.": the request, and the answer after it; null when it doesn't end with one. Only the queue:
@@ -93,20 +137,20 @@ function oneRoute(t: string): ReplyRoute | null {
   if (t === '') return null;
   const sendTo = /^(?:send|give|pass|hand)\s+(?:it|that|this)\s+(?:over\s+)?to\s+(.+)$/.exec(t);
   // "Send it to this session": the one being called takes it when it is free.
-  if (sendTo && THIS_SESSION.test(targetName(sendTo[1]))) return { kind: 'after' };
+  if (sendTo && THIS_SESSION.test(targetName(sendTo[1]))) return { kind: 'send' };
   if (words(t) > REPLY_MAX_WORDS) return null;
   if (sendTo) {
     const target = targetName(sendTo[1]);
     return target === '' ? null : { kind: 'send-to', target };
   }
   if (/^(?:send|give|pass|hand)\s+(?:it|that|this)\s+(?:over\s+)?to$/.test(t)) return { kind: 'which' };
-  if (/^cancel$|^(?:cancel|drop|forget|scrap)\s+(?:it|that|this|all\s+of\s+(?:it|that)|everything)$|^(?:do\s+not|don't)\s+send\s+(?:it|that|this)$|^never\s*mind$/.test(t)) return { kind: 'cancel' };
+  if (/^cancel$|^(?:cancel|drop|forget|scrap)\s+(?:it|that|this|them|these|those|all|(?:it|them)\s+all|all\s+of\s+(?:it|that|them)|everything)$|^(?:do\s+not|don't)\s+send\s+(?:it|that|this)$|^never\s*mind$/.test(t)) return { kind: 'cancel' };
   if (/^(?:(?:start|open|make)\s+(?:a\s+)?new\s+session(?:\s+for\s+(?:it|that|this))?|new\s+session|spin\s+(?:it|that|this)\s+off)$/.test(t)) return { kind: 'new-session' };
   if (/^(?:add\s+(?:it|that|this)\s+to\s+my\s+agenda|(?:put\s+(?:it|that|this)\s+)?on\s+my\s+agenda|agenda(?:\s+it)?)$/.test(t)) return { kind: 'agenda' };
   if (/^(?:note\s+(?:it|that|this)|make\s+a\s+note(?:\s+of\s+(?:it|that|this))?|note)$/.test(t)) return { kind: 'note' };
-  if (/^(?:queue\s+(?:it|that|this)(?:\s+(?:up|for\s+later))?|(?:add|put)\s+(?:it|that|this)\s+(?:in|into|on|to)\s+(?:the|its|my|your)\s+queue|queue|later|save\s+(?:it|that|this)\s+for\s+later|park\s+(?:it|that|this)|keep\s+(?:it|that|this)\s+for\s+later)$/.test(t)) return { kind: 'queue' };
+  if (QUEUE_ROUTE.test(t)) return { kind: 'queue' };
   if (/^(?:interrupt(?:\s+it)?|stop\s+(?:it|that|the\s+turn)|right\s+now|ask\s+(?:it\s+)?now)$/.test(t)) return { kind: 'interrupt' };
-  if (/^(?:after|afterwards|(?:send\s+it\s+)?when\s+(?:it'?s|it\s+is)\s+(?:done|finished)|wait|send\s+(?:it|that)(?:\s+(?:now|here|after|afterwards|anyway))?|after\s+(?:it|that)\s+finishes)$/.test(t)) return { kind: 'after' };
+  if (SEND_ROUTE.test(t)) return { kind: 'send' };
   return null;
 }
 
@@ -139,13 +183,12 @@ export function leadingRoute(said: string): { route: IdeaRoute; text: string } |
   return { route: { kind: 'agenda' }, text };
 }
 
-/** What the call says when the session is busy: the words are kept, and the routes there are. */
+/** What the call says the first time words are kept: the two things to do with them. The other routes still work. */
 export function busyOptions(title: string): string {
-  return `${title} is still working on its turn, so I kept what you said. Say "queue it", "after", "interrupt", "new session", ` +
-    `"send it to" and a session's name, "note it", or "cancel that".`;
+  return `${title} is still working, so I kept that on the call screen. Say "queue it" to put it in the Queue panel, or "send it" to send it now.`;
 }
 
-/** Said when more words joined the kept ones. */
-export function addedToKept(title: string): string {
-  return `Added to what I kept. ${title} is still working: say "queue it" or "after" to send it all.`;
+/** Said when another row joined the kept ones. */
+export function addedToKept(count: number): string {
+  return `Kept. ${count} things are waiting: "queue it" or "send it"?`;
 }

@@ -790,7 +790,7 @@ export function createShellApp(
       signInWithGoogle: noop, confirmAccountMatch: noop, cancelAccountMatch: noop, signOutAccount: noop, toggleAccountMenu: noop, refreshAccount: noop, enrollMac: noop,
       askDeleteAccount: noop, confirmDeleteAccount: noop, cancelDeleteAccount: noop,
     }),
-    ...(call?.actions ?? { endCall: noop, toggleMute: noop, togglePause: noop, toggleMinimize: noop, retryCall: noop, switchCall: noop, handleCall: noop, retryMic: noop, openCallAdd: noop, removeCallItem: noop, fixCallLine: noop }),
+    ...(call?.actions ?? { endCall: noop, toggleMute: noop, togglePause: noop, toggleMinimize: noop, retryCall: noop, switchCall: noop, handleCall: noop, retryMic: noop, openCallAdd: noop, removeCallItem: noop, fixCallLine: noop, editCallRow: noop, moveCallRow: noop, removeCallRow: noop, sendCallRows: noop }),
   };
 
   function openLink(url: string): void {

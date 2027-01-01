@@ -9,6 +9,7 @@ import { renderMiniMarkdown } from './miniMarkdown.js';
 import { formatDuration, LINE_DOWN_NOTICE, type CentralState, type TaskState } from '../voiceCall.js';
 import type { AddedItem } from '../callAdd.js';
 import type { CallRow } from '../openCalls.js';
+import { heldRows, type SaidRow } from '../saidRows.js';
 import { h, icon } from './dom.js';
 import { actions, alert, button, para, screen, status } from './parts.js';
 import type { Screen, ScreenContext } from './screen.js';
@@ -140,9 +141,54 @@ function lineProblem(s: CallScreen): HTMLElement | null {
   return s.phase === 'live' && s.lineDown && !s.paused ? para(LINE_DOWN_NOTICE, 'hint') : null;
 }
 
-/** What the busy session has not got yet (Dec 27 2026). */
-function notSent(s: CallScreen): HTMLElement | null {
+/** What the busy session has not got yet, as one line (Dec 27 2026): from a Mac from before the rows. */
+function notSentLine(s: CallScreen): HTMLElement | null {
   return s.phase === 'live' && s.unsent ? h('p', { class: 'hint call-unsent', attrs: { role: 'status' } }, `Not sent yet: ${s.unsent}`) : null;
+}
+
+function rowButton(text: string, id: string, label: string, onClick: () => void, disabled = false): HTMLElement {
+  return h('button', { class: 'btn btn-quiet call-said-btn', attrs: { type: 'button', id, 'aria-label': label, title: label, disabled }, on: { click: onClick } }, text === '✎' ? icon('pencil') : text);
+}
+
+function saidRow(r: SaidRow, i: number, held: readonly SaidRow[], a: ScreenContext['actions']): HTMLElement {
+  const n = i + 1;
+  return h('li', { class: 'call-said-row', attrs: { 'data-sending': r.sending ? 'true' : null } },
+    h('p', { class: 'call-said-text' }, h('span', { class: 'call-said-number' }, `${n}`), ' ', r.text),
+    r.files.length > 0
+      ? h('ul', { class: 'call-said-files', attrs: { 'aria-label': 'Files with these words' } },
+        ...r.files.map((f) => h('li', {}, h('span', { class: 'call-added-kind' }, ADDED_WORDS[f.kind]), ' ', f.name)))
+      : null,
+    r.sending
+      ? h('p', { class: 'call-said-going' }, 'Sending…')
+      : h('div', { class: 'call-said-actions' },
+        ...(held.length > 1
+          ? [
+              rowButton('▲', `call-row-up-${r.id}`, `Move row ${n} up`, () => a.moveCallRow(r.id, -1), held[0] === r),
+              rowButton('▼', `call-row-down-${r.id}`, `Move row ${n} down`, () => a.moveCallRow(r.id, 1), held.at(-1) === r),
+            ]
+          : []),
+        rowButton('✎', `call-row-edit-${r.id}`, `Edit row ${n}`, () => a.editCallRow(r.id)),
+        rowButton('✕', `call-row-delete-${r.id}`, `Delete row ${n}`, () => a.removeCallRow(r.id))));
+}
+
+/**
+ * What was said while the session was busy (Jan 2 2027): a row for each thing said, to edit, move or delete, then all
+ * of them to the session's Queue panel or to the session. Saying "queue it" or "send it" does the same.
+ */
+function notSent(s: CallScreen, a: ScreenContext['actions']): HTMLElement | null {
+  const rows = s.rows ?? [];
+  if (s.phase !== 'live' || (rows.length === 0 && !s.rowsNotice)) return notSentLine(s);
+  const held = heldRows(rows);
+  const busy = Boolean(s.rowsSending);
+  return h('section', { class: 'call-said', attrs: { 'aria-label': 'Not sent yet' } },
+    h('p', { class: 'call-added-head' }, `Not sent yet · ${rows.length}`),
+    h('ol', { class: 'call-said-list' }, ...rows.map((r, i) => saidRow(r, i, held, a))),
+    s.rowsNotice ? h('p', { class: 'alert call-added-notice', attrs: { role: 'alert' } }, s.rowsNotice) : null,
+    held.length > 0
+      ? h('div', { class: 'call-said-send' },
+        button(s.rowsSending === 'queue' ? 'Queuing…' : 'Queue all', () => a.sendCallRows('queue'), 'primary', { id: 'call-rows-queue', disabled: busy }),
+        button(s.rowsSending === 'session' ? 'Sending…' : 'Send now', () => a.sendCallRows('session'), 'secondary', { id: 'call-rows-send', disabled: busy }))
+      : null);
 }
 
 /** End call, then Pause, Mute and ＋ Add on one row, then Minimize. */
@@ -189,7 +235,7 @@ export function renderCall(s: CallScreen, mac: SavedMac, ctx: ScreenContext): HT
       h('p', { class: 'status call-clock', attrs: { id: 'screen-title', tabindex: -1 } }, live ? clock : calling),
       lineProblem(s),
       micProblem(s, a),
-      notSent(s),
+      s.rows?.length ? para(`Not sent yet · ${s.rows.length}`, 'hint') : notSentLine(s),
       s.central
         ? h('p', { class: 'call-mini-central', attrs: { 'data-state': s.central.state } }, `${s.session ? 'Session' : 'Central'}: ${s.central.step ?? CENTRAL_WORDS[s.central.state]}`)
         : null,
@@ -212,7 +258,7 @@ export function renderCall(s: CallScreen, mac: SavedMac, ctx: ScreenContext): HT
     lineProblem(s),
     micProblem(s, a),
     centralPanel(s),
-    notSent(s),
+    notSent(s, a),
     s.phase === 'live' && s.lines.length === 0
       ? para(s.session ? 'Talk now. What you ask goes to this session, as if you typed it.' : 'Talk now. Ask about your sessions, or ask AASC to start one.', 'hint')
       : null,

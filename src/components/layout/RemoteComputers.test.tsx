@@ -52,6 +52,15 @@ afterEach(() => {
 });
 
 describe('RemoteComputers', () => {
+  it('offers XClaude’s sign-in only under Add a computer (Jan 2 2027)', async () => {
+    (api as Record<string, unknown>).xclaude = vi.fn(() => ok({ state: 'out' }));
+    render(<RemoteComputers />);
+    await waitFor(() => expect(api.list).toHaveBeenCalled());
+    expect(screen.queryByText(/XClaude/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '+ Add a computer' }));
+    expect(screen.getByRole('button', { name: 'Sign in with XClaude' })).toBeTruthy();
+  });
+
   // A Client finds out with its dashboard open, so the row's last check still says Online, and a removed row is never
   // checked again. Without this it would say Online for good.
   it('says a computer was removed even when its last check said Online', async () => {

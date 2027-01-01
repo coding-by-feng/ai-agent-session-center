@@ -68,7 +68,7 @@ describe('DevicesSwitcher — where focus lands when the panel opens on Switch',
   it('with no rows, goes to the part’s first control once the account has answered', async () => {
     world.directory = { state: 'signed-out', machines: [] };
     renderSwitcher(undefined, null, true);
-    await waitFor(() => expect(focused()).toBe(button('Open AASC Cloud')));
+    await waitFor(() => expect(focused()).toBe(button('Sign in to AASC Cloud')));
   });
 
   it('moves no focus when the part is not an opening (the person came back to it by its tab)', async () => {

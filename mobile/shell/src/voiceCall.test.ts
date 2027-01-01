@@ -154,6 +154,7 @@ describe('requestProgress (Nov 22 2026)', () => {
     replies: [{ at: 9, text: 'Done.' }],
     pending: [{ id: 'att1', kind: 'photo', name: 'receipt.jpg' }],
     unsent: 'and move the ringtone',
+    rows: [],
   };
 
   it('reads the call’s progress with the session token', async () => {
@@ -182,11 +183,11 @@ describe('parseProgress', () => {
       tasks: [{ title: 'ok', state: 'finished' }],
       replies: [{ at: 1, text: 'hi' }],
       pending: [{ id: 'a', kind: 'photo', name: 'x.jpg' }],
-      unsent: '',
+      unsent: '', rows: [],
     });
     expect(parseProgress(null)).toBeNull();
     // An older Mac sends no `pending` and no `unsent`: nothing waits.
-    expect(parseProgress({ central: null, tasks: [], replies: [] })).toEqual({ central: null, tasks: [], replies: [], pending: [], unsent: '' });
+    expect(parseProgress({ central: null, tasks: [], replies: [] })).toEqual({ central: null, tasks: [], replies: [], pending: [], unsent: '', rows: [] });
   });
 });
 

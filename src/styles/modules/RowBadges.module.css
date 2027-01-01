@@ -66,6 +66,40 @@
   border-style: dashed;
 }
 
+/* The state of a computer that isn't connected: pressed, it says why. 24px tall, 44 under a finger. */
+.pillButton {
+  min-height: 24px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.pillButton:hover,
+.pillButton:active {
+  color: var(--text-primary, #e0e0f0);
+  border-color: var(--text-secondary, #8a8aa8);
+}
+
+.pillButton:active {
+  background: var(--bg-hover, transparent);
+}
+
+.pillButton:focus-visible {
+  outline: 2px solid var(--accent-cyan, #00e5ff);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .pillButton {
+    min-height: 44px;
+    border-radius: 22px;
+  }
+}
+
+.detail {
+  display: block;
+  margin-top: 4px;
+}
+
 .reason {
   font-size: 11px;
   line-height: 1.4;

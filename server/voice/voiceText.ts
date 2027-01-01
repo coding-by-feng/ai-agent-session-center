@@ -15,7 +15,7 @@ export const SPEAKABLE_MAX = 1_600;
 /** The longest transcribed request typed into the central. */
 export const BRAIN_REQUEST_MAX = 1_500;
 /** A session call's request (Dec 27 2026): a long explanation, or several things kept while it was busy, whole. */
-export const SESSION_REQUEST_MAX = 6_000;
+export const SESSION_REQUEST_MAX = 20_000;
 
 /** The longest slice of the call's recent transcript typed with it. */
 export const BRAIN_CONTEXT_MAX = 1_200;
@@ -158,7 +158,8 @@ export function sessionInstructions(title: string, vocabulary = ''): string {
     '',
     'Call ask_aasc with the user\'s words to pass them to the session when:',
     '- The user asks the session anything, or asks it to do, check, change, explain or continue something.',
-    '- The user answers a question from the session, or says where a request should go when told the session is busy ("after", "interrupt", "queue it", "new session", "send it to" a session, "note it", "add it to my agenda").',
+    '- The user answers a question from the session, or says where a request should go when told the session is busy ("queue it", "send it", "interrupt", "new session", "send it to" a session, "note it", "add it to my agenda", "cancel that").',
+    '- The user asks whether something was queued or sent, what is waiting, or where the queue is: AASC knows, you do not.',
     '- The user starts with where an idea goes: "queue", "new session", "send to" a session, "note" or "agenda", then the idea.',
     '',
     'Do not call it when:',

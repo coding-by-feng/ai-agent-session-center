@@ -1467,6 +1467,11 @@ describe('adding to a voice call from a phone', () => {
     expect(phoneRuleFor('POST', '/voice/call/call_abc/attach')).toBe('upload');
     expect(phoneRuleFor('POST', '/voice/call/call_abc/skill')).toBe('upload'); // each one tells the paid voice session
     expect(phoneRuleFor('DELETE', '/voice/call/call_abc/attach/att1')).toBe('allow');
+    // Jan 2 2027: the call's "Not sent yet" rows; sending them counts as a prompt.
+    expect(phoneRuleFor('PUT', '/voice/call/call_abc/rows/row1')).toBe('allow');
+    expect(phoneRuleFor('DELETE', '/voice/call/call_abc/rows/row1')).toBe('allow');
+    expect(phoneRuleFor('PUT', '/voice/call/call_abc/rows')).toBe('allow');
+    expect(phoneRuleFor('POST', '/voice/call/call_abc/rows/send')).toBe('prompt');
   });
 
   it.each([

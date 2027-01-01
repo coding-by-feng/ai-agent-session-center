@@ -218,3 +218,49 @@ describe('renderCall: a microphone with no sound', () => {
     expect(renderCall(call(), mac, ctx).querySelector('#call-mic-retry')).toBeNull();
   });
 });
+
+describe('renderCall: the "Not sent yet" rows (Jan 2 2027)', () => {
+  const rows = [
+    { id: 'row1', text: 'Rename follows the call', sending: false, files: [{ id: 'att1', kind: 'photo' as const, name: 'shot.png' }] },
+    { id: 'row2', text: 'Make the button blue', sending: false, files: [] },
+  ];
+  const session = { id: 's1', title: 'KTS' };
+  const click = (el: HTMLElement, id: string): void => { (el.querySelector(`#${id}`) as HTMLElement).click(); };
+
+  it('draws one row for each thing said, with its picture, and its buttons do what they say', () => {
+    const on = { editCallRow: vi.fn(), moveCallRow: vi.fn(), removeCallRow: vi.fn(), sendCallRows: vi.fn() };
+    const el = renderCall(call({ session, rows, unsent: 'Rename follows the call. Make the button blue' }), mac, { actions: { ...on } } as unknown as ScreenContext);
+    expect(Array.from(el.querySelectorAll('.call-said-text')).map(text)).toEqual(['1 Rename follows the call', '2 Make the button blue']);
+    expect(text(el.querySelector('.call-said-files'))).toBe('Photo shot.png');
+    expect(text(el.querySelector('.call-said .call-added-head'))).toBe('Not sent yet · 2');
+    expect(el.querySelector('.call-unsent')).toBeNull();
+    expect((el.querySelector('#call-row-up-row1') as HTMLButtonElement).disabled).toBe(true);
+    expect((el.querySelector('#call-row-down-row2') as HTMLButtonElement).disabled).toBe(true);
+    click(el, 'call-row-down-row1');
+    click(el, 'call-row-edit-row2');
+    click(el, 'call-row-delete-row2');
+    click(el, 'call-rows-queue');
+    click(el, 'call-rows-send');
+    expect(on.moveCallRow).toHaveBeenCalledWith('row1', 1);
+    expect(on.editCallRow).toHaveBeenCalledWith('row2');
+    expect(on.removeCallRow).toHaveBeenCalledWith('row2');
+    expect(on.sendCallRows.mock.calls).toEqual([['queue'], ['session']]);
+  });
+
+  it('a row on its way has no buttons; while the Mac takes them neither button can be pressed; a refusal is said', () => {
+    const going = renderCall(call({ session, rows: [{ ...rows[0], sending: true }] }), mac, ctx);
+    expect(text(going.querySelector('.call-said-going'))).toBe('Sending…');
+    expect(going.querySelector('.call-said-btn')).toBeNull();
+    expect(going.querySelector('#call-rows-queue')).toBeNull();
+    const busy = renderCall(call({ session, rows, rowsSending: 'queue', rowsNotice: 'The queue is full.' }), mac, ctx);
+    expect((busy.querySelector('#call-rows-send') as HTMLButtonElement).disabled).toBe(true);
+    expect(text(busy.querySelector('#call-rows-queue'))).toBe('Queuing…');
+    expect(text(busy.querySelector('[role="alert"]'))).toBe('The queue is full.');
+  });
+
+  it('the compact bar says how many; an older Mac still gives its one line; nothing once the call is over', () => {
+    expect(text(renderCall(call({ session, rows, minimized: true }), mac, ctx))).toContain('Not sent yet · 2');
+    expect(text(renderCall(call({ session, rows: [], unsent: 'old words' }), mac, ctx).querySelector('.call-unsent'))).toBe('Not sent yet: old words');
+    expect(text(renderCall(call({ session, rows, phase: 'ended' }), mac, ctx))).not.toContain('Not sent yet');
+  });
+});

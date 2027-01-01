@@ -342,3 +342,60 @@ describe('Call AASC (Dec 9 2026)', () => {
   });
 });
 
+
+describe('the "Not sent yet" rows (Jan 2 2027)', () => {
+  const held = (id: string, text = id) => ({ id, text, sending: false, files: [] });
+  const live = async (answer: (req: HttpRequest) => { status: number; data: unknown } | undefined, rows: () => unknown[]) => {
+    vi.useFakeTimers();
+    const rtc = fakeRtc();
+    const fake = fakeHttp((req) => answer(req) ?? (req.url.endsWith('/progress')
+      ? { status: 200, data: { success: true, data: { central: null, tasks: [], replies: [], rows: rows() } } } : ok(req)));
+    setVoiceCallEnv({ rtcEnv: () => rtc.env, http: fake.http, origin: () => 'http://localhost:3333', now: () => 0 });
+    await useVoiceCallStore.getState().start(TARGET);
+    await vi.advanceTimersByTimeAsync(DESKTOP_PROGRESS_POLL_MS);
+    return fake;
+  };
+  const shown = () => useVoiceCallStore.getState().rows.map((r) => r.text);
+
+  it('edits, reorders and deletes at once, and asks the server', async () => {
+    const { sent } = await live(() => undefined, () => [held('row1'), held('row2')]);
+    expect(shown()).toEqual(['row1', 'row2']);
+    const s = useVoiceCallStore.getState();
+    s.editRow('row1', 'in blue');
+    s.reorderRows(['row2', 'row1']);
+    s.removeRow('row2');
+    expect(shown()).toEqual(['in blue']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.filter((r) => r.url.includes('/rows')).map((r) => [r.method, r.body])).toEqual([
+      ['PUT', { text: 'in blue' }], ['PUT', { ids: ['row2', 'row1'] }], ['DELETE', undefined],
+    ]);
+  });
+
+  it('Queue all: once, then gone; a refusal keeps them and says why', async () => {
+    let rows: unknown[] = [held('row1')];
+    let refuse = true;
+    const { sent } = await live((req) => {
+      if (!req.url.endsWith('/rows/send')) return undefined;
+      if (refuse) return { status: 409, data: { success: false, error: 'The queue is full.' } };
+      rows = [];
+      return { status: 200, data: { success: true, data: {} } };
+    }, () => rows);
+    const first = useVoiceCallStore.getState().sendRows('queue');
+    void useVoiceCallStore.getState().sendRows('queue');
+    expect(useVoiceCallStore.getState().rowsSending).toBe('queue');
+    await first;
+    expect(sent.filter((r) => r.url.endsWith('/rows/send'))).toHaveLength(1);
+    expect(useVoiceCallStore.getState()).toMatchObject({ rowsSending: null, rowsNotice: 'The queue is full.' });
+    expect(shown()).toEqual(['row1']);
+    refuse = false;
+    await useVoiceCallStore.getState().sendRows('session');
+    expect(sent.find((r) => r.url.endsWith('/rows/send') && (r.body as { to: string }).to === 'session')).toBeTruthy();
+    expect(shown()).toEqual([]);
+  });
+
+  it('they go with the call', async () => {
+    await live(() => undefined, () => [held('row1')]);
+    useVoiceCallStore.getState().end();
+    expect(shown()).toEqual([]);
+  });
+});

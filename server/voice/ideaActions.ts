@@ -2,6 +2,7 @@
 // call says back. A remote caller (the phone) reaches only the sessions it may see, as everywhere else; a new session
 // opens in the called session's own folder with its own agent, filed into its room or sub-room.
 
+import { typedText, wordsOf, type CallRow } from './callRows.js';
 import type { IdeaRoute } from './ideaRoute.js';
 
 /** What the actions read of a session. */
@@ -20,7 +21,10 @@ export type FileOutcome = 'filed' | 'later' | 'failed';
 export interface IdeaActionDeps {
   /** Every live session this caller may see (shared ones for a remote caller). */
   visibleSessions(isLocal: boolean): IdeaSession[];
+  /** One prompt in a session's queue, paused. */
   queue(sessionId: string, text: string): Promise<boolean>;
+  /** The call's rows at the end of a session's queue, switched on, all or none; `held`: that queue sends nothing now. */
+  queueRows(sessionId: string, rows: readonly CallRow[]): Promise<{ ok: boolean; held: boolean }>;
   note(sessionId: string, text: string): Promise<boolean>;
   agenda(title: string, description: string | null): Promise<boolean>;
   /** Type it into an idle session now. */
@@ -65,21 +69,28 @@ const said = (names: readonly string[]): string =>
   names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
 
 /**
- * Sends `text` where `route` says, from the called session `from`. Answers what the call says. Never throws: a
- * failure is said too. `after` and `interrupt` are the session brain's own and never reach here.
+ * Sends the rows where `route` says, from the called session `from`. Answers what the call says. Never throws: a
+ * failure is said too. `send` and `interrupt` are the session brain's own and never reach here.
  */
-export async function runIdea(route: IdeaRoute, text: string, from: IdeaSession, isLocal: boolean, deps: IdeaActionDeps): Promise<string> {
+export async function runIdea(route: IdeaRoute, rows: readonly CallRow[], from: IdeaSession, isLocal: boolean, deps: IdeaActionDeps): Promise<string> {
   const no = (said: string): string => { deps.notTaken?.(); return said; };
+  // A note and the agenda take the words alone; a prompt elsewhere also names the files.
+  const words = wordsOf(rows);
+  const text = rows.map((r) => typedText(r)).join(' ');
   try {
     switch (route.kind) {
-      case 'queue':
-        return (await deps.queue(from.sessionId, text))
-          ? `Queued for ${from.title}, paused. It is in its queue when you want to send it.`
-          : no(`I could not add that to ${from.title}'s queue.`);
+      case 'queue': {
+        const { ok, held } = await deps.queueRows(from.sessionId, rows);
+        if (!ok) return no(`I could not add that to ${from.title}'s queue.`);
+        const many = rows.length > 1;
+        const what = many ? `${rows.length} prompts are` : 'It is';
+        if (held) return `${what} in ${from.title}'s Queue panel. That queue is paused, so nothing is sent until you resume it.`;
+        return `${what} in ${from.title}'s Queue panel. ${many ? 'They go one after another, each when a turn ends.' : 'It goes when the turn ends.'}`;
+      }
       case 'note':
-        return (await deps.note(from.sessionId, text)) ? `Noted on ${from.title}.` : no(`I could not save that note.`);
+        return (await deps.note(from.sessionId, words)) ? `Noted on ${from.title}.` : no(`I could not save that note.`);
       case 'agenda':
-        return (await deps.agenda(ideaTitle(text), text.length > IDEA_TITLE_MAX ? text : null))
+        return (await deps.agenda(ideaTitle(words), words.length > IDEA_TITLE_MAX ? words : null))
           ? 'Added to your agenda.'
           : no('I could not add that to your agenda.');
       case 'send-to': {
@@ -95,7 +106,7 @@ export async function runIdea(route: IdeaRoute, text: string, from: IdeaSession,
       }
       case 'new-session': {
         if (from.cli === null || from.projectPath === '') return no(`I can only start a new session beside a Claude Code or Codex session.`);
-        const terminalId = await deps.open(from, ideaTitle(text), isLocal);
+        const terminalId = await deps.open(from, ideaTitle(words), isLocal);
         if (terminalId === null) return no('AASC did not start a new session. Nothing was sent.');
         deps.whenStarted(terminalId, text);
         if (from.roomId === null) return 'Started a new session for it. It gets the idea once it is up.';
