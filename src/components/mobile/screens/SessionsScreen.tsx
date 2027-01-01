@@ -62,6 +62,8 @@ import { useCentralSessionsShown } from '@/stores/centralFeatureStore';
 import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
 import { putDownToday } from '@/lib/recentPutDown';
 import { isActiveNow } from '@/lib/activeNow';
+import { pickFinished } from '@/lib/finishedRoom';
+import { useAttentionStore } from '@/stores/attentionStore';
 import { isAlerting } from '@/lib/alertNotify';
 import { cardEffectOf, stillStopped } from '@/lib/cardEffect';
 import { useAlertConfigSync } from '@/hooks/useAlertConfigSync';
@@ -254,6 +256,8 @@ export default function SessionsScreen() {
   const toggleCentral = useUiStore((s) => s.toggleCentralRoomCollapsed);
   const recentCollapsed = useUiStore((s) => s.recentRoomCollapsed);
   const toggleRecent = useUiStore((s) => s.toggleRecentRoomCollapsed);
+  const finishedCollapsed = useUiStore((s) => s.finishedRoomCollapsed);
+  const toggleFinished = useUiStore((s) => s.toggleFinishedRoomCollapsed);
   const pinnedCollapsed = useUiStore((s) => s.pinnedRoomCollapsed);
   const togglePinned = useUiStore((s) => s.togglePinnedRoomCollapsed);
   const recentOrder = useUiStore((s) => s.recentRoomOrder);
@@ -309,9 +313,12 @@ export default function SessionsScreen() {
     () => (hiddenCount === 0 ? new Map(numberedSessions(sessions.values()).map((s, i) => [s.sessionId, i + 1])) : undefined),
     [hiddenCount, sessions],
   );
+  // Finished and not opened since, by the Mac's record (Jan 2 2027).
+  const records = useAttentionStore((s) => s.records);
+  const finishedIds = useMemo(() => pickFinished(allLive, records, null, now), [allLive, records, now]);
   const groups = useMemo(
-    () => groupSessions({ sessions: listed, groupBy, filter, query, rooms, reads, now, showCentral, keepCentral, projectOrder, recentOrder, putDown: putDownIds, numbers, hideEmptyRooms: narrowed || !!query.trim() }),
-    [numbers, listed, narrowed, groupBy, filter, query, rooms, reads, now, showCentral, keepCentral, projectOrder, recentOrder, putDownIds],
+    () => groupSessions({ sessions: listed, groupBy, filter, query, rooms, reads, now, showCentral, keepCentral, projectOrder, recentOrder, putDown: putDownIds, finishedIds, numbers, hideEmptyRooms: narrowed || !!query.trim() }),
+    [numbers, listed, narrowed, groupBy, filter, query, rooms, reads, now, showCentral, keepCentral, projectOrder, recentOrder, putDownIds, finishedIds],
   );
   // What the live sessions said and did, for a search (the desktop's ⇧⌘F search, Oct 20 2026).
   const contentHits = useMemo(() => {
@@ -395,7 +402,7 @@ export default function SessionsScreen() {
   // Every row that rings, folded or filtered out too (Dec 30 2026): what ✓✓ stops.
   const flashing = useFlashingSessions(allLive, {
     openId: besideId,
-    finishedUnseen: useCallback((s: Session) => isUnreadFinish(s, reads), [reads]),
+    finishedUnseen: useCallback((s: Session) => isUnreadFinish(s, reads) || finishedIds.includes(s.sessionId), [reads, finishedIds]),
   });
   // Seen on the Mac or another device: read here too.
   useFinishedCleared(null, useCallback((id: string) => {
@@ -404,7 +411,8 @@ export default function SessionsScreen() {
   }, []));
   const rowProps = useCallback((s: Session, inRecent: boolean) => {
     const id = s.sessionId;
-    const unread = isUnreadFinish(s, reads);
+    // A finish stays news after the Mac lets the session go idle (5 min), as on the desktop's card.
+    const unread = isUnreadFinish(s, reads) || finishedIds.includes(id);
     // Active now's copy swipes to Put down in Mute's place (Nov 24 2026): still three actions, and Mute stays in the menu.
     const swipeActions: SwipeAction[] = [
       // Dec 19 2026 (plan D2): a last answer that asks to proceed swipes to Proceed first.
@@ -441,7 +449,7 @@ export default function SessionsScreen() {
     // glows is its alert level's (Nov 25 2026, lib/sessionAlertLevel.ts).
     const alerting = !stillStopped(stopped.get(id), s) && isAlerting(s, { isCurrent: false, finishedUnseen: unread, glow: cardEffectOf(s, sessionAlertOf(s).outputs, effectsOn, false) !== 'off' });
     return { swipeActions, menuItems, alerting, calling: called.has(id), unread, number: numbers?.get(id) };
-  }, [effectsOn, stopped, reads, called, numbers, rooms, pinnedFlat, markRead, setNotifications, setPinned, setPinnedOrder, sessions, openSheet, copy, putDownSession, peekItems]);
+  }, [effectsOn, stopped, reads, finishedIds, called, numbers, rooms, pinnedFlat, markRead, setNotifications, setPinned, setPinnedOrder, sessions, openSheet, copy, putDownSession, peekItems]);
 
   const pull = usePullToRefresh<HTMLDivElement>(refreshOrSay);
   const pullHost = useRef<HTMLDivElement>(null);
@@ -516,6 +524,8 @@ export default function SessionsScreen() {
     onToggleCentral: toggleCentral,
     recentCollapsed,
     onToggleRecent: toggleRecent,
+    finishedCollapsed,
+    onToggleFinished: toggleFinished,
     recentPutDown,
     pinnedCollapsed,
     onTogglePinned: togglePinned,
@@ -531,7 +541,7 @@ export default function SessionsScreen() {
     arranging,
     gripFor: sessionDrag.gripFor,
     sessionDrag: sessionDrag.drag,
-  } : undefined), [byRoom, arranging, collapsedRooms, centralCollapsed, toggleCentral, recentCollapsed, toggleRecent, recentPutDown, pinnedCollapsed, togglePinned, recentOrder, toggleRecentOrder, toggleRoom, frameDrag.onPointerDown, frameDrag.draggingId, frameDrag.shifts,
+  } : undefined), [byRoom, arranging, collapsedRooms, centralCollapsed, toggleCentral, recentCollapsed, toggleRecent, finishedCollapsed, toggleFinished, recentPutDown, pinnedCollapsed, togglePinned, recentOrder, toggleRecentOrder, toggleRoom, frameDrag.onPointerDown, frameDrag.draggingId, frameDrag.shifts,
     registerFrameEl, sessionDrag.registerGroup, sessionDrag.gripFor, sessionDrag.drag]);
 
   const projectFrames = useMemo<ProjectFrames | undefined>(() => (byProject ? {

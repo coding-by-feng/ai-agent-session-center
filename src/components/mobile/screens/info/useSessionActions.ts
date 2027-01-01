@@ -16,6 +16,8 @@ import { requestSessionResume } from '@/lib/sessionActions';
 import { alertSession, muteSession, unalertSession, unmuteSession } from '@/lib/alarmEngine';
 import { markSessionRead, readStamp } from '@/lib/chat/sessionReads';
 import { detectCli } from '@/lib/cliDetect';
+import { unseenFinishKeys } from '@/lib/attentionInbox';
+import { useAttentionStore } from '@/stores/attentionStore';
 import { isAiPopupEnabled } from '@/lib/aiPopup';
 
 export type ActionBusy = 'fork' | 'clone' | 'resume' | null;
@@ -132,6 +134,9 @@ export function useSessionActions() {
 
   const markRead = useCallback((session: Session) => {
     markSessionRead(session.sessionId, readStamp(session));
+    // Its finish is seen on every device, so it leaves the Finished room (Jan 2 2027).
+    const { records, markFinishedSeen } = useAttentionStore.getState();
+    markFinishedSeen(unseenFinishKeys(records, session.sessionId));
   }, []);
 
   return { busy, copy, resume, setNotifications, setLoudAlerts, setAiPopups, setPinned, markRead };

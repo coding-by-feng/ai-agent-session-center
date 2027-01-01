@@ -129,6 +129,8 @@ interface UiState {
    *  this cannot live on room.collapsed. Persisted to
    *  localStorage['recent-room-collapsed']. */
   recentRoomCollapsed: boolean;
+  /** Is the built-in FINISHED frame folded (Jan 2 2027)? Persisted to localStorage['finished-room-collapsed']. */
+  finishedRoomCollapsed: boolean;
   /** ACTIVE NOW's order (Dec 18 2026): last work first, or newest created first. Same sessions either way. */
   recentRoomOrder: RecentOrder;
   /** Is the PINNED frame folded? Persisted to localStorage['pinned-room-collapsed']. */
@@ -237,6 +239,7 @@ interface UiState {
   toggleNavRailCollapsed: () => void;
   toggleRecentRoomOrder: () => void;
   toggleRecentRoomCollapsed: () => void;
+  toggleFinishedRoomCollapsed: () => void;
   togglePinnedRoomCollapsed: () => void;
   togglePinnedRoomFlat: () => void;
   toggleCentralRoomCollapsed: () => void;
@@ -537,6 +540,7 @@ export const useUiStore = create<UiState>((set) => ({
   maximized: false,
   navRailCollapsed: loadNavRailCollapsed(),
   recentRoomCollapsed: loadFlag('recent-room-collapsed'),
+  finishedRoomCollapsed: loadFlag('finished-room-collapsed'),
   recentRoomOrder: loadRecentRoomOrder(),
   pinnedRoomCollapsed: loadFlag('pinned-room-collapsed'),
   pinnedRoomFlat: loadFlagOn('pinned-room-flat'),
@@ -652,6 +656,12 @@ export const useUiStore = create<UiState>((set) => ({
       const next = !s.recentRoomCollapsed;
       saveFlag('recent-room-collapsed', next);
       return { recentRoomCollapsed: next };
+    }),
+  toggleFinishedRoomCollapsed: () =>
+    set((s) => {
+      const next = !s.finishedRoomCollapsed;
+      saveFlag('finished-room-collapsed', next);
+      return { finishedRoomCollapsed: next };
     }),
   toggleRecentRoomOrder: () =>
     set((s) => {

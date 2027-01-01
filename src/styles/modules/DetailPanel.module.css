@@ -2331,6 +2331,12 @@
   border-style: dashed;
 }
 
+/* FINISHED (Jan 2 2027): under ACTIVE NOW, in the ✓'s green held back toward the neutral border, as CENTRAL's purple is. */
+.finishedRoomGroup {
+  --room-color: color-mix(in srgb, var(--accent-green) 55%, var(--text-secondary));
+  border-style: dashed;
+}
+
 /* The frame's text takes --text-primary. --text-secondary measured below
    4.5:1 against the label's --bg-card in solarized (2.92), nord (3.74) and
    monokai (4.26), and --text-primary is the only neutral that clears it in
@@ -2346,6 +2352,8 @@
 
 .recentRoomGroup .sessionTabRoomGroupLabel,
 .recentRoomGroup .roomCollapsedCount,
+.finishedRoomGroup .sessionTabRoomGroupLabel,
+.finishedRoomGroup .roomCollapsedCount,
 .pinnedRoomGroup .sessionTabRoomGroupLabel,
 .pinnedRoomGroup .roomCollapsedCount,
 .centralRoomGroup .sessionTabRoomGroupLabel,
@@ -2356,6 +2364,7 @@
 /* Half the rooms' 16% pill tint: at 16% the collapsed count measured 4.36:1
    in solarized, whose tint lightens the pill toward its own text. */
 .recentRoomGroup .roomCollapsedCount,
+.finishedRoomGroup .roomCollapsedCount,
 .pinnedRoomGroup .roomCollapsedCount,
 .centralRoomGroup .roomCollapsedCount {
   background: color-mix(in srgb, var(--room-color, transparent) 8%, transparent);
@@ -3926,7 +3935,7 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
   letter-spacing: normal;
   text-transform: none;
 }
-.switcherBarVertical .sessionTabRoomGroup:not(:is(.centralRoomGroup, .recentRoomGroup, .pinnedRoomGroup)) > .sessionTabRoomGroupLabel {
+.switcherBarVertical .sessionTabRoomGroup:not(:is(.centralRoomGroup, .recentRoomGroup, .finishedRoomGroup, .pinnedRoomGroup)) > .sessionTabRoomGroupLabel {
   position: static;
   max-width: 100%;
   padding: 8px 8px 0;

@@ -1,7 +1,7 @@
 /**
  * useSessionStrip — the session list the strip shows, read from the stores:
- * the numbered order, the room filter, the PINNED and ACTIVE NOW frames and the
- * frames of the chosen view (lib/sessionStrip.ts). Desktop only: SessionSwitcher
+ * the numbered order, the room filter, the PINNED, ACTIVE NOW and FINISHED
+ * frames and the frames of the chosen view (lib/sessionStrip.ts). Desktop only: SessionSwitcher
  * is the one caller (the classic phone drawer went in AASC-48), and PINNED
  * (`showPinned`) is the desktop strip's. The phone app's Sessions list calls
  * buildStripItems itself, without it.
@@ -19,6 +19,9 @@ import { detectCli } from '@/lib/cliDetect';
 import { isListedSession, numberedSessions, sortSessionsByActivity } from '@/lib/sessionSort';
 import { RECENT_TICK_MS, type RecentOrder } from '@/lib/recentSessions';
 import { isActiveNow, pickActiveNow } from '@/lib/activeNow';
+import { pickFinished } from '@/lib/finishedRoom';
+import { useAttentionStore } from '@/stores/attentionStore';
+import { useSessionOnScreen } from './useSessionOnScreen';
 import { buildStripItems, filterByRooms, filterBySearch, type StripItem } from '@/lib/sessionStrip';
 import { ancestorsOf } from '@/lib/roomTree';
 import { filterByProjects } from '@/lib/railTags';
@@ -166,6 +169,13 @@ export function useSessionStrip(
     () => (sessionSortMode === 'activity' ? '' : recentRailIds(sessions, recentNow, putDownIds, recentOrder).join('\n')),
     [sessions, sessionSortMode, recentNow, recentOrder, putDownIds],
   );
+  // FINISHED (Jan 2 2027): finished and not opened since, by the Mac's record. One string, for the same reason.
+  const records = useAttentionStore((s) => s.records);
+  const seenId = useSessionOnScreen(currentSessionId);
+  const finishedIdsKey = useMemo(
+    () => (sessionSortMode === 'activity' ? '' : pickFinished([...sessions.values()].filter(isListedSession), records, seenId, recentNow).join('\n')),
+    [sessions, sessionSortMode, records, seenId, recentNow],
+  );
   // The put-down sessions that would be listed, for ACTIVE NOW's Put back list.
   const recentPutDown = useMemo(
     () => putDownIds.flatMap((id) => {
@@ -195,7 +205,7 @@ export function useSessionStrip(
   );
 
   // Then the search box, on top of the room filter. A search lists each match
-  // once: CENTRAL, PINNED and ACTIVE NOW only repeat cards that are in a room below.
+  // once: CENTRAL, PINNED, ACTIVE NOW and FINISHED only repeat cards that are in a room below.
   const labels = useLabelStore((s) => s.labels);
   const searching = searchQuery.trim() !== '';
   const matchedSessions = useMemo(
@@ -213,6 +223,7 @@ export function useSessionStrip(
       rooms,
       mode: sessionSortMode,
       recentIds: recentIdsKey && !searching ? recentIdsKey.split('\n') : [],
+      finishedIds: finishedIdsKey && !searching ? finishedIdsKey.split('\n') : [],
       // PINNED has no hide toggle since Dec 16 2026 (a hidden frame looked lost); it folds, like ACTIVE NOW.
       showPinned: !searching,
       showCentral: showCentral && !searching,
@@ -224,7 +235,7 @@ export function useSessionStrip(
       showEmptySubRoom: (sub) => !searching
         && (selectedRoomIds.size === 0 || selectedRoomIds.has(sub.id) || ancestorsOf(rooms, sub).some((r) => selectedRoomIds.has(r.id))),
     }),
-    [matchedSessions, sortedSessions, rooms, sessionSortMode, recentIdsKey, showCentral, seatsOffered, globalSeatId, searching, recentPutDown.length, projectOrder, selectedRoomIds],
+    [matchedSessions, sortedSessions, rooms, sessionSortMode, recentIdsKey, finishedIdsKey, showCentral, seatsOffered, globalSeatId, searching, recentPutDown.length, projectOrder, selectedRoomIds],
   );
 
   return {

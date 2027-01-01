@@ -220,6 +220,11 @@ export function unseenFinishIds(records: readonly NotificationRecord[], computer
   return new Set(records.filter((r) => isUnseenFinish(r) && r.computerId === computerId).map((r) => r.sessionId));
 }
 
+/** When each session of `computerId` (null: this Mac) finished the turn nobody has seen. */
+export function unseenFinishTimes(records: readonly NotificationRecord[], computerId: string | null = null): ReadonlyMap<string, number> {
+  return new Map(records.filter((r) => isUnseenFinish(r) && r.computerId === computerId).map((r) => [r.sessionId, r.raisedAt]));
+}
+
 // ---- The notifications center (Dec 21 2026): the Mac's shared record, grouped ----
 
 /** The order and names of the live list's groups. */

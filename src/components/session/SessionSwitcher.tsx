@@ -6,6 +6,7 @@
 import { useMemo, useCallback, useState, useRef, useEffect } from 'react';
 import type { Session } from '@/types';
 import type { RemoteSessionSummary } from '@/types/electron';
+import { useSessionOnScreen } from '@/hooks/useSessionOnScreen';
 import { useUiStore } from '@/stores/uiStore';
 import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { useRoomStore } from '@/stores/roomStore';
@@ -101,11 +102,11 @@ export default function SessionSwitcher({
   // And those the Mac's record says nobody has looked at (Dec 29 2026): the bell's Finished list and the cards agree,
   // also after a reload, when this window saw none of them finish.
   const records = useAttentionStore((s) => s.records);
-  const attentionIds = useMemo(() => {
-    const ids = new Set([...finishedHere, ...unseenFinishIds(records)]);
-    ids.delete(currentSession.sessionId);
-    return ids;
-  }, [finishedHere, records, currentSession.sessionId]);
+  const seenId = useSessionOnScreen(currentSession.sessionId);
+  const attentionIds = useMemo(
+    () => new Set([...finishedHere, ...unseenFinishIds(records)].filter((id) => id !== seenId)),
+    [finishedHere, records, seenId],
+  );
 
   // Seen or cleared on another device, or from the bell: its ✓ goes here too.
   useFinishedCleared(null, acknowledgeAttention);

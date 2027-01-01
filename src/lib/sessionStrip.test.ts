@@ -32,6 +32,26 @@ describe('buildStripItems', () => {
     expect(buildStripItems({ filtered: all, all, rooms, mode: 'room', recentIds: [] }).some((i) => i.type === 'recent')).toBe(false);
   });
 
+  it('FINISHED goes under RECENT and above the rooms, in its own order, and each session stays in its room (Jan 2 2027)', () => {
+    const items = buildStripItems({ filtered: all, all, rooms, mode: 'room', recentIds: ['d'], finishedIds: ['c', 'a'] });
+    expect(items.map((i) => i.type)).toEqual(['recent', 'finished', 'room', 'room', 'session']);
+    expect(items[1].type === 'finished' && ids(items[1].sessions)).toEqual(['c', 'a']);
+    expect(items[2].type === 'room' && ids(items[2].sessions)).toEqual(['a', 'b']);
+    expect(stripSessionOrder(items)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('FINISHED follows the filter, and draws nothing when it has nothing to list', () => {
+    const only = (filtered: Session[]) => buildStripItems({ filtered, all, rooms, mode: 'room', recentIds: [], finishedIds: ['a'] });
+    expect(only(all).some((i) => i.type === 'finished')).toBe(true);
+    expect(only([all[1]]).some((i) => i.type === 'finished')).toBe(false);
+  });
+
+  it('FINISHED is in the Projects view too, and not in Recent activity', () => {
+    const of = (mode: 'project' | 'activity') => buildStripItems({ filtered: all, all, rooms, mode, recentIds: [], finishedIds: ['a'] }).map((i) => i.type);
+    expect(of('project')[0]).toBe('finished');
+    expect(of('activity')).not.toContain('finished');
+  });
+
   it('Recent activity view: one flat list, no frames', () => {
     const items = buildStripItems({ filtered: all, all, rooms, mode: 'activity', recentIds: ['a'] });
     expect(items.every((i) => i.type === 'session')).toBe(true);

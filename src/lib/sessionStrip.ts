@@ -26,6 +26,9 @@ export type StripItem =
   // The built-in ACTIVE NOW frame. Not a Room: nothing stores it, and it is not
   // part of room reordering (only type 'room' is).
   | { type: 'recent'; sessions: Session[] }
+  // The built-in FINISHED frame (Jan 2 2027, finishedRoom.ts): finished and not
+  // opened since. Not a Room either, for the same reasons as ACTIVE NOW.
+  | { type: 'finished'; sessions: Session[] }
   // The built-in PINNED frame: every pinned session, worked out from the pin
   // flag. Not a Room either, for the same reasons as ACTIVE NOW.
   | { type: 'pinned'; sessions: Session[] }
@@ -101,6 +104,8 @@ export interface StripItemsInput {
   mode: SessionSortMode;
   /** The ACTIVE NOW frame's ids in order (Rooms and Projects views; empty for none). */
   recentIds: readonly string[];
+  /** The FINISHED frame's ids in order (Rooms and Projects views; none draws no frame). */
+  finishedIds?: readonly string[];
   /** Rooms view: list this sub-room though it has no session (under a parent that shows). The desktop strip asks for
    *  it unless a search or the room filter hides it (Dec 15 2026); the phone lists every empty room itself. */
   showEmptySubRoom?: (sub: Room) => boolean;
@@ -122,26 +127,25 @@ export interface StripItemsInput {
 }
 
 /**
- * The PINNED then ACTIVE NOW frames, for the Rooms and Projects views. PINNED is in
+ * The PINNED, ACTIVE NOW and FINISHED frames, for the Rooms and Projects views. PINNED is in
  * strip order (the cards' numbers). Each session in them also stays in its own
- * room or project frame below, and both take from `filtered`, so the room filter
+ * room or project frame below, and all take from `filtered`, so the room filter
  * narrows them too.
  */
-function builtinFrames(filtered: Session[], recentIds: readonly string[], showPinned: boolean, keepRecent = false): StripItem[] {
+function builtinFrames(
+  filtered: Session[], recentIds: readonly string[], showPinned: boolean, keepRecent: boolean, finishedIds: readonly string[],
+): StripItem[] {
   const frames: StripItem[] = [];
+  const shown = new Map(filtered.map((s) => [s.sessionId, s]));
+  const pick = (ids: readonly string[]) => ids.flatMap((id) => shown.get(id) ?? []);
   if (showPinned) {
     const pinned = filtered.filter((s) => s.pinned);
     if (pinned.length > 0) frames.push({ type: 'pinned', sessions: pinned });
   }
-  if (recentIds.length > 0) {
-    const shown = new Map(filtered.map((s) => [s.sessionId, s]));
-    const recent = recentIds.flatMap((id) => {
-      const s = shown.get(id);
-      return s ? [s] : [];
-    });
-    if (recent.length > 0) frames.push({ type: 'recent', sessions: recent });
-  }
-  if (keepRecent && !frames.some((f) => f.type === 'recent')) frames.push({ type: 'recent', sessions: [] });
+  const recent = pick(recentIds);
+  if (recent.length > 0 || keepRecent) frames.push({ type: 'recent', sessions: recent });
+  const finished = pick(finishedIds);
+  if (finished.length > 0) frames.push({ type: 'finished', sessions: finished });
   return frames;
 }
 
@@ -173,7 +177,7 @@ export function centralCard(sessions: Iterable<Session>, centralId: string): Ses
  */
 export function buildStripItems({
   filtered, all, rooms, mode, recentIds, showPinned = false, showCentral = false, keepCentral = false, globalSeatId, keepRecent = false,
-  projectOrder = [], showEmptySubRoom,
+  projectOrder = [], showEmptySubRoom, finishedIds = [],
 }: StripItemsInput): StripItem[] {
   if (mode === 'activity') {
     return filtered.map((session) => ({ type: 'session', session }));
@@ -184,7 +188,7 @@ export function buildStripItems({
     // room filter lets through: otherwise filtering recolours projects that did not change.
     const { groups, ungrouped } = groupSessionsByProject(filtered, ROOM_COLOR_PALETTE.length, all);
     return [
-      ...builtinFrames(filtered, recentIds, showPinned, keepRecent),
+      ...builtinFrames(filtered, recentIds, showPinned, keepRecent, finishedIds),
       ...orderProjectGroups(groups, projectOrder).map((group): StripItem => ({ type: 'project', group, color: ROOM_COLOR_PALETTE[group.colorIndex] })),
       ...ungrouped.map((session): StripItem => ({ type: 'session', session })),
     ];
@@ -208,7 +212,7 @@ export function buildStripItems({
     if (centrals.length > 0 || keepCentral) items.push({ type: 'central', sessions: centrals });
   }
 
-  items.push(...builtinFrames(filtered, recentIds, showPinned, keepRecent));
+  items.push(...builtinFrames(filtered, recentIds, showPinned, keepRecent, finishedIds));
 
   // listOrder is the LIST's own order, independent of roomIndex (the 3D scene's
   // world-space room slot; see Room.roomIndex). Falling back to roomIndex, then
@@ -251,7 +255,7 @@ export function buildStripItems({
 
 /**
  * The sessions in the order the list shows them, each once: the order the
- * phone's swipe walks. CENTRAL, PINNED and ACTIVE NOW are skipped (their sessions are listed
+ * phone's swipe walks. CENTRAL, PINNED, ACTIVE NOW and FINISHED are skipped (their sessions are listed
  * again in their own rooms, which is where they stay put); a folded frame still counts, since
  * folding hides cards, not sessions.
  */
@@ -264,7 +268,7 @@ export function stripSessionOrder(items: readonly StripItem[]): string[] {
     order.push(s.sessionId);
   };
   for (const item of items) {
-    if (item.type === 'recent' || item.type === 'pinned' || item.type === 'central') continue;
+    if (item.type === 'recent' || item.type === 'finished' || item.type === 'pinned' || item.type === 'central') continue;
     if (item.type === 'session') add(item.session);
     else if (item.type === 'room') item.sessions.forEach(add);
     else item.group.sessions.forEach(add);

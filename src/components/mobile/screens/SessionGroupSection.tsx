@@ -7,7 +7,7 @@ import { Fragment, useCallback, type CSSProperties, type PointerEvent } from 're
 import type { Session } from '@/types';
 import { ListSection } from '../kit';
 import type { ContextMenuItem, SwipeAction } from '../kit';
-import { CentralGroupHeader, LooseGroupHeader, PinnedGroupHeader, PinnedRoomRow, ProjectGroupHeader, RecentGroupHeader, RoomGroupHeader } from './RoomGroupParts';
+import { CentralGroupHeader, FinishedGroupHeader, LooseGroupHeader, PinnedGroupHeader, PinnedRoomRow, ProjectGroupHeader, RecentGroupHeader, RoomGroupHeader } from './RoomGroupParts';
 import SessionListRow from './SessionListRow';
 import type { GripHandlers, SessionDrag } from './useSessionRoomDrag';
 import type { PhoneListLook } from '@/stores/phoneListViewStore';
@@ -25,11 +25,13 @@ import roomStyles from '@/styles/modules/mobile/SessionRooms.module.css';
 export interface RoomGrouping {
   collapsed: ReadonlySet<string>;
   onToggleRoom: (roomId: string) => void;
-  /** The built-in Central, Pinned and Active now groups' folds: the desktop's own flags, on this device. */
+  /** The built-in Central, Pinned, Active now and Finished groups' folds: the desktop's own flags, on this device. */
   centralCollapsed: boolean;
   onToggleCentral: () => void;
   recentCollapsed: boolean;
   onToggleRecent: () => void;
+  finishedCollapsed: boolean;
+  onToggleFinished: () => void;
   /** The sessions put down from Active now today (Nov 24 2026): the header's Put back chip lists them. */
   recentPutDown: readonly Session[];
   pinnedCollapsed: boolean;
@@ -88,9 +90,9 @@ export default function SessionGroupSection({ group, foldable, groupBy, now, fol
   const count = group.sessions.length;
   const roomId = group.room?.id ?? null;
   const projectKey = projects ? group.projectKey ?? null : null;
-  // Central, Pinned and Recent (By room) list sessions that are also in their rooms: never a
+  // Central, Pinned, Active now and Finished (By room) list sessions that are also in their rooms: never a
   // drop target (their null room would read as "No room") and their copies have no grip.
-  const builtin = group.kind === 'central' || group.kind === 'recent' || group.kind === 'pinned';
+  const builtin = group.kind === 'central' || group.kind === 'recent' || group.kind === 'finished' || group.kind === 'pinned';
   // "No room" and "No project" fold by the desktop rail's own flag (lib/railLoose.ts); Recent activity is one bare list.
   const loose = group.kind === 'none' && (rooms || projects) ? looseFoldKey(groupBy === 'project' ? 'project' : 'room') : null;
   const folds = useUiStore((s) => s.frameGroupFolds);
@@ -100,6 +102,7 @@ export default function SessionGroupSection({ group, foldable, groupBy, now, fol
   const allRooms = useRoomStore((s) => s.rooms);
   const frameFolded = !searching && (loose ? folds.has(loose) : group.kind === 'central' ? !!rooms?.centralCollapsed
     : group.kind === 'recent' ? !!rooms?.recentCollapsed
+    : group.kind === 'finished' ? !!rooms?.finishedCollapsed
     : group.kind === 'pinned' ? !!rooms?.pinnedCollapsed
     : projectKey ? !!projects?.collapsed.has(projectKey)
     : !!(rooms && roomId && rooms.collapsed.has(roomId)));
@@ -123,6 +126,8 @@ export default function SessionGroupSection({ group, foldable, groupBy, now, fol
       order={{ value: rooms.recentOrder, onToggle: rooms.onToggleRecentOrder }}
       putDown={rooms.recentPutDown}
     />
+  ) : rooms && group.kind === 'finished' ? (
+    <FinishedGroupHeader count={count} collapsed={frameFolded} onToggle={rooms.onToggleFinished} />
   ) : rooms && group.room ? (
     <RoomGroupHeader
       room={group.room}

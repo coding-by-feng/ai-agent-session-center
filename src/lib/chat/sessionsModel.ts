@@ -65,7 +65,8 @@ export function isUnreadFinish(session: SectionFields, reads: ReadMap): boolean 
   return session.status === 'waiting' && (reads[session.sessionId] ?? 0) < (session.lastActivityAt ?? 0);
 }
 
-export function statusSection(session: SectionFields, reads: ReadMap = {}): StatusSection {
+/** `finishedIds`: finished and not opened by the Mac's record too, which outlives the five minutes to idle. */
+export function statusSection(session: SectionFields, reads: ReadMap = {}, finishedIds: readonly string[] = []): StatusSection {
   if (needsYou(session)) return 'needs-you';
   // Its last answer asks you to reply "proceed" (Oct 23 2026): under Idle it would fold away. Ahead of
   // background shells since Dec 2 2026; only a compaction hides it (proceedShown).
@@ -74,7 +75,7 @@ export function statusSection(session: SectionFields, reads: ReadMap = {}): Stat
   // is busy whatever its status says.
   if (busyMark(session)) return 'working';
   if (session.status === 'working' || session.status === 'prompting') return 'working';
-  if (isUnreadFinish(session, reads)) return 'finished';
+  if (isUnreadFinish(session, reads) || finishedIds.includes(session.sessionId)) return 'finished';
   return 'idle';
 }
 
@@ -148,8 +149,8 @@ export function connectionPath(hostname: string): ConnectionPath {
 export interface SessionGroup {
   /** Stable: React key and fold state. */
   key: string;
-  /** central / pinned / recent: the desktop rail's built-in CENTRAL, PINNED and ACTIVE NOW frames (By room only); not rooms. */
-  kind: 'status' | 'room' | 'project' | 'none' | 'central' | 'recent' | 'pinned';
+  /** central / pinned / recent / finished: the desktop rail's built-in CENTRAL, PINNED, ACTIVE NOW and FINISHED frames (By room only); not rooms. */
+  kind: 'status' | 'room' | 'project' | 'none' | 'central' | 'recent' | 'finished' | 'pinned';
   title: string;
   sessions: Session[];
   /** Status groups: which section. */
@@ -189,6 +190,8 @@ export interface GroupInput {
   projectOrder?: readonly string[];
   /** Active now's order (Dec 19 2026, plan D7): last work first, or newest created first, as the desktop's switch. */
   recentOrder?: RecentOrder;
+  /** The Finished group (Jan 2 2027, finishedRoom.ts): ids in order; the Mac's record, not this phone's `reads`. */
+  finishedIds?: readonly string[];
   /** Sessions put down from Active now today on this device (recentPutDown.ts, Nov 24 2026): left out before the cut. */
   putDown?: readonly string[];
   /** Each session's number as the Mac shows it, for a search by number; left out when this phone can't know them. */
@@ -210,14 +213,14 @@ const byLongestWaiting = (a: Session, b: Session) =>
 const SECTION_ORDER: readonly StatusSection[] = ['needs-you', 'working', 'finished', 'idle'];
 
 /** The listed groups, in the order they are drawn; empty groups are left out. */
-export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, now, showCentral = true, keepCentral = false, projectOrder = [], recentOrder = 'active', putDown = [], numbers, hideEmptyRooms = false }: GroupInput): SessionGroup[] {
+export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, now, showCentral = true, keepCentral = false, projectOrder = [], recentOrder = 'active', putDown = [], finishedIds = [], numbers, hideEmptyRooms = false }: GroupInput): SessionGroup[] {
   // Live, never a floating AI popup (it shows over its own session), filtered and searched.
   const live = numberedSessions(sessions).filter((s) => !s.isFloating);
   const listed = live.filter((s) => matchesFilter(s, filter) && matchesSearch(s, query, numbers?.get(s.sessionId)));
 
   if (groupBy === 'status') {
     const buckets = new Map<StatusSection, Session[]>(SECTION_ORDER.map((k) => [k, []]));
-    for (const s of listed) buckets.get(statusSection(s, reads))?.push(s);
+    for (const s of listed) buckets.get(statusSection(s, reads, finishedIds))?.push(s);
     return SECTION_ORDER.flatMap((section) => {
       const list = buckets.get(section) ?? [];
       if (list.length === 0) return [];
@@ -232,7 +235,7 @@ export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, 
     return listed.length > 0 ? [{ key: 'activity', kind: 'none', title: 'Recent activity', sessions: [...listed].sort(byNewestActivity) }] : [];
   }
 
-  // By room, Central, Pinned then Active now go first, as the desktop rail's
+  // By room, Central, Pinned, Active now then Finished go first, as the desktop rail's
   // frames (Oct 22 2026 for Pinned, Oct 27 2026 for Central): their rules and order
   // (sessionStrip.ts, recentSessions.ts), narrowed by the filter and search; each session also
   // stays in its room.
@@ -244,7 +247,7 @@ export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, 
     : [];
   // While a session that belongs in Active now is put down, the group is drawn even when empty, or nothing could put it back.
   const keepRecent = builtins && live.some((s) => putDown.includes(s.sessionId) && isActiveNow(s));
-  const items = buildStripItems({ filtered: listed, all: listed, rooms, mode: groupBy, recentIds, showPinned: builtins, showCentral: builtins && showCentral,
+  const items = buildStripItems({ filtered: listed, all: listed, rooms, mode: groupBy, recentIds, finishedIds: builtins ? finishedIds : [], showPinned: builtins, showCentral: builtins && showCentral,
     keepCentral: keepCentral && live.length > 0 && filter === 'all' && !hideEmptyRooms, keepRecent });
   const groups: SessionGroup[] = [];
   const loose: Session[] = [];
@@ -280,6 +283,8 @@ export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, 
       groups.push({ key: 'pinned', kind: 'pinned', title: 'Pinned', sessions: item.sessions });
     } else if (item.type === 'recent') {
       groups.push({ key: 'recent', kind: 'recent', title: 'Active now', sessions: item.sessions });
+    } else if (item.type === 'finished') {
+      groups.push({ key: 'finished', kind: 'finished', title: 'Finished', sessions: item.sessions });
     } else if (item.type === 'room') {
       placeEmptyBefore(item.room);
       const g = roomGroup(item.room, item.sessions, item.color);

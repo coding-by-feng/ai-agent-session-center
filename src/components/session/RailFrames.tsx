@@ -36,6 +36,9 @@ const RECENT_FRAME_KEY = 'builtin:recent';
 const alsoListedIn = (mode: SessionSortMode) => `Each is also listed in its own ${mode === 'project' ? 'project' : 'room'}.`;
 const recentFrameTitle = (mode: SessionSortMode, order: RecentOrder) =>
   `Active now: the sessions working or waiting for you${order === 'created' ? ', newest created first' : ''}. ${alsoListedIn(mode)}`;
+const FINISHED_FRAME_KEY = 'builtin:finished';
+const finishedFrameTitle = (mode: SessionSortMode) =>
+  `Finished: done, and not opened since. Opening one on any device takes it out. ${alsoListedIn(mode)}`;
 const PINNED_FRAME_KEY = 'builtin:pinned';
 const pinnedFrameTitle = (mode: SessionSortMode) => `Pinned: every pinned session. Drag a card to reorder. ${alsoListedIn(mode)}`;
 const CENTRAL_FRAME_KEY = 'builtin:central';
@@ -285,6 +288,8 @@ export default function RailFrames({
   const recentRoomCollapsed = useUiStore((s) => s.recentRoomCollapsed);
   const toggleRecentRoomCollapsed = useUiStore((s) => s.toggleRecentRoomCollapsed);
   const recentRoomOrder = useUiStore((s) => s.recentRoomOrder);
+  const finishedRoomCollapsed = useUiStore((s) => s.finishedRoomCollapsed);
+  const toggleFinishedRoomCollapsed = useUiStore((s) => s.toggleFinishedRoomCollapsed);
   // Dec 22 2026: each frame's header icon can show its cards as one flat list instead (no room rows).
   const pinnedRoomCollapsed = useUiStore((s) => s.pinnedRoomCollapsed);
   const togglePinnedRoomCollapsed = useUiStore((s) => s.togglePinnedRoomCollapsed);
@@ -292,7 +297,7 @@ export default function RailFrames({
   const toggleCentralRoomCollapsed = useUiStore((s) => s.toggleCentralRoomCollapsed);
   // A card dragged onto a room's frame or an empty sub-room's row moves there (Dec 15 2026).
   const sessionDrop = useSessionRoomDrop();
-  // The built-in frames (CENTRAL, PINNED, ACTIVE NOW) list second copies of cards that are
+  // The built-in frames (CENTRAL, PINNED, ACTIVE NOW, FINISHED) list second copies of cards that are
   // also in their own rooms (see BuiltinFrame).
   // ACTIVE NOW's copies also carry Put down (Nov 23 2026, recentPutDown.ts): out of ACTIVE NOW for the rest of today.
   // Dec 16 2026: a built-in frame's copy (ACTIVE NOW, PINNED) says which room, and parent room, the session sits in.
@@ -411,6 +416,20 @@ export default function RailFrames({
     );
   };
 
+  const finishedFrame = (item: ItemOf<'finished'>) => (
+    <BuiltinFrame
+      key={FINISHED_FRAME_KEY}
+      label="Finished"
+      title={finishedFrameTitle(sessionSortMode)}
+      className={styles.finishedRoomGroup}
+      collapsed={finishedRoomCollapsed}
+      onToggleCollapse={toggleFinishedRoomCollapsed}
+      count={item.sessions.length}
+    >
+      {copyCards(item.sessions, { showPath: !isVertical })}
+    </BuiltinFrame>
+  );
+
   const roomFrame = (item: ItemOf<'room'>) => {
     // A sub-room's frame (Dec 14 2026) folds away with any room above it (any depth, Dec 17 2026).
     const isSub = item.sub === true;
@@ -448,6 +467,7 @@ export default function RailFrames({
           case 'central': return centralFrame(item);
           case 'pinned': return pinnedFrame(item);
           case 'recent': return recentFrame(item);
+          case 'finished': return finishedFrame(item);
           case 'room': return roomFrame(item);
           case 'project': return (
             <ProjectFrame

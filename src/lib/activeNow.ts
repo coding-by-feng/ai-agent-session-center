@@ -20,9 +20,9 @@ export function isActiveStatus(status: string): boolean {
 }
 
 /** Working (a compaction and background shells too), or needing you (stopped by an error, or its answer asks for "proceed"). */
-export function isActiveNow(session: ActiveCandidate): boolean {
+export function isActiveNow(session: ActiveCandidate, now = Date.now()): boolean {
   if (session.status === 'ended') return false;
-  return isActiveStatus(session.status) || needsYou(session) || !!busyMark(session) || proceedShown(session);
+  return isActiveStatus(session.status) || needsYou(session) || !!busyMark(session, now) || proceedShown(session, now);
 }
 
 const nameOf = (s: ActiveCandidate): string => s.title || s.projectName || '';
@@ -33,7 +33,7 @@ const nameOf = (s: ActiveCandidate): string => s.title || s.projectName || '';
  */
 export function pickActiveNow<T extends ActiveCandidate>(sessions: readonly T[], now: number, order: RecentOrder = 'active'): T[] {
   const picked = sessions
-    .filter(isActiveNow)
+    .filter((s) => isActiveNow(s, now))
     .map((s) => ({ s, at: recencyOf(s, now), promptAt: lastPromptAt(s) }))
     .sort((a, b) => b.at - a.at || b.promptAt - a.promptAt
       || nameOf(a.s).localeCompare(nameOf(b.s)) || a.s.sessionId.localeCompare(b.s.sessionId))

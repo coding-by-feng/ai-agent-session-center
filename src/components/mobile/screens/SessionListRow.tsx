@@ -129,7 +129,9 @@ export default function SessionListRow({
   const fault = session.status !== 'ended' && faultMark(session) === true ? session.interruption : null;
   const stopped = shown === LIMIT ? status : fault ? `Stopped: ${faultLabel(fault.kind)}` : null;
   const waiting = session.status === 'approval' || session.status === 'input' ? waitingLine(session) : null;
-  const words = stopped ?? waiting ?? (unread && shown === 'waiting' ? 'Ready for review' : status);
+  // Finished and not opened: the ✓ and its words stay after the Mac lets the session go idle (Jan 2 2027).
+  const finished = unread && (shown === 'waiting' || shown === 'idle');
+  const words = stopped ?? waiting ?? (finished ? 'Ready for review' : status);
   const age = formatAge((now ?? clock) - (session.lastActivityAt ?? 0));
   const time = clockTime(session.lastActivityAt);
   // A task a central gave it that is not over: the Mac's WorkerBadge, as words (its tooltip would fight the row's hold).
@@ -190,7 +192,7 @@ export default function SessionListRow({
       data-testid={`session-row-${session.sessionId}`}
     >
       <span className={styles.avatar} data-alerting={ringing ? '' : undefined} data-alert-tone={ringing ? cardToneOf(session) : undefined}>
-        <StatusRing status={shown} interrupted={faultMark(session)} size={look === 'list' ? 'small' : 'regular'} />
+        <StatusRing status={finished ? 'waiting' : shown} interrupted={faultMark(session)} size={look === 'list' ? 'small' : 'regular'} />
       </span>
       {look === 'card' ? (
         <span className={styles.text}>

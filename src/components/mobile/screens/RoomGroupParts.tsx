@@ -19,7 +19,7 @@
  */
 import { useCallback, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { ConfirmSheet, ListRow, ListSection, Sheet } from '../kit';
-import { EllipsisIcon } from '../kit/kitIcons';
+import { EllipsisIcon, SuccessIcon } from '../kit/kitIcons';
 import { PlusIcon } from '../phoneIcons';
 import { DeleteRoomConfirm, NewSubRoomSheet, RoomEditSheet } from '../RoomSheets';
 import { CentralStartButton } from './CentralStartSheet';
@@ -317,6 +317,13 @@ export function PinnedGroupHeader({ count, collapsed, onToggle, flat, onToggleFl
         </button>
       )}
     </BuiltinGroupHeader>
+  );
+}
+
+/** The built-in Finished group's header (By room, Jan 2 2027): the desktop rail's FINISHED frame, the same way. */
+export function FinishedGroupHeader({ count, collapsed, onToggle }: { count: number; collapsed: boolean; onToggle: () => void }) {
+  return (
+    <BuiltinGroupHeader title="Finished" icon={<SuccessIcon />} count={count} collapsed={collapsed} onToggle={onToggle} describe="finished and not opened since" />
   );
 }
 
