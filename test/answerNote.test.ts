@@ -63,6 +63,13 @@ describe('answerNote', () => {
     expect(t.pressed).toEqual([]);
   });
 
+  it('takes a digit out again that was typed beside what it took for a dialog’s leftover', async () => {
+    const t = terminal({ does: 'types', box: 'ab to amend · esc to cancel' });
+    expect(await answerNote('t1', t.id, '1', t.deps)).toBe('stuck');
+    expect(t.pressed).toEqual(['1', '\x7f']);
+    expect(t.state.box).toBe('ab to amend · esc to cancel');
+  });
+
   it('presses nothing for another note, or an answer it does not offer', async () => {
     const t = terminal();
     expect(await answerNote('t1', 'another', '1', t.deps)).toBe('changed');

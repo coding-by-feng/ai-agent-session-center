@@ -45,8 +45,17 @@ const FIRST_ROW_RE = /^ {1,4}(Heads up|You should know) · (\S.*)$/u;
 /** Words of a script without spaces: a row that wraps there joins the next one without a blank. */
 const CJK_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\uff00-\uffef]/u;
 const BULLET_RE = /^[-•*] /u;
+/** A row of the conversation, which a note never holds: text at the edge, or behind one of Claude's marks. */
+const PAST_NOTE_RE = /^(?:\S|\s*[❯›⏺●⎿✻])/u;
+/** Claude doesn't always wipe a dialog it closed: a last option over the box, its key hints inside it. */
+const LEFT_OPTION_RE = /^\s+(?:❯\s*)?\d\. \S/u;
+const LEFT_HINTS_RE = / · .*\besc to cancel\b|\bto amend · /iu;
+/** Rows such a dialog may have left there. */
+const MAX_LEFT_ROWS = 3;
 /** The tallest note looked for. */
 const MAX_ROWS = 40;
+/** One per digit. */
+const MAX_OPTIONS = 10;
 const MAX_TEXT = 1_000;
 const MAX_MORE = 4_000;
 
@@ -54,7 +63,7 @@ const textOf = (cells: readonly ScreenCell[]): string => cells.map((c) => c.ch).
 
 /** The answers on one row (two or more blanks between them), or null when it holds anything else. */
 function optionsOf(row: string): ScreenNote['options'] | null {
-  const parts = row.trim().split(/\s{2,}(?=\d: )/u).map((part) => OPTION_RE.exec(part));
+  const parts = row.trim().split(/(?<!\s)\s{2,}(?=\d: )/u).map((part) => OPTION_RE.exec(part));
   return parts.every((m): m is RegExpExecArray => m !== null) ? parts.map((m) => ({ key: m[1], label: m[2].trim() })) : null;
 }
 
@@ -86,11 +95,14 @@ export function noteOnScreen(cells: readonly ScreenCell[][]): ScreenNote | null 
   if (!box?.whole || menuOnScreen(cells)) return null;
   const rows = cells.map(textOf);
   let y = box.top - 1;
-  while (y >= 0 && rows[y].trim() === '') y -= 1;
+  for (let left = 0; y >= 0 && (rows[y].trim() === '' || (LEFT_OPTION_RE.test(rows[y]) && left < MAX_LEFT_ROWS)); y -= 1) {
+    if (rows[y].trim() !== '') left += 1;
+  }
 
   const options: ScreenNote['options'] = [];
   for (let found = y >= 0 ? optionsOf(rows[y]) : null; found; found = y >= 0 ? optionsOf(rows[y]) : null) {
     options.unshift(...found);
+    if (options.length > MAX_OPTIONS) return null;
     y -= 1;
   }
   const keys = options.map((o) => o.key);
@@ -98,7 +110,7 @@ export function noteOnScreen(cells: readonly ScreenCell[][]): ScreenNote | null 
 
   const floor = Math.max(0, y - MAX_ROWS);
   let top = y;
-  while (top >= floor && !FIRST_ROW_RE.test(rows[top])) top -= 1;
+  while (top >= floor && !FIRST_ROW_RE.test(rows[top]) && !PAST_NOTE_RE.test(rows[top])) top -= 1;
   const first = top >= floor ? FIRST_ROW_RE.exec(rows[top]) : null;
   if (!first) return null;
   const body = rows.slice(top + 1, y + 1);
@@ -111,6 +123,6 @@ export function noteOnScreen(cells: readonly ScreenCell[][]): ScreenNote | null 
     text,
     ...(more === '' ? {} : { more }),
     options,
-    ready: box.text === '' && !box.aside,
+    ready: (box.text === '' || (box.rows === 1 && LEFT_HINTS_RE.test(box.text))) && !box.aside,
   };
 }

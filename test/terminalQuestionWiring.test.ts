@@ -168,6 +168,20 @@ describe('a terminal question, end to end', () => {
     expect(answered).not.toHaveBeenCalled();
   });
 
+  it('a note ends with its conversation: the next one in the same terminal starts without it', async () => {
+    const hook = (event: string) => handleEvent({ session_id: 'wired', hook_event_name: event, cwd: '/tmp/wired', tty_path: '/dev/ttys799' } as never);
+    pty.screen = NOTE;
+    pty.chunk?.('term-w', 'Heads up · ');
+    await vi.waitFor(() => expect(getSession('wired')?.terminalNote?.label).toBe('Heads up'), { timeout: 8000 });
+    pty.screen = EMPTY;
+    hook('SessionEnd');
+    expect(getSession('wired')?.terminalNote).toBeNull();
+    hook('SessionStart');
+    expect(getSession('wired')?.terminalNote).toBeNull();
+    hook('UserPromptSubmit');
+    hook('Stop');
+  }, 15_000);
+
   it('does not read a shell', async () => {
     pty.screen = EMPTY;
     pty.chunk?.('term-w', '> ');

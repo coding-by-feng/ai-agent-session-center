@@ -1081,6 +1081,8 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
 
   // Before the event sets the status: what the screen showed is over, or the hooks tell it from here.
   if (endsTerminalQuestion(hook_event_name)) dropTerminalQuestion(session);
+  // A note belongs to one run of Claude. Still on screen after a /clear, it is read again at the next output.
+  if (hook_event_name === EVENT_TYPES.SESSION_START || hook_event_name === EVENT_TYPES.SESSION_END) session.terminalNote = null;
 
   // What the session waits on, structured for the phone's cards (AASC-43): raised by
   // PermissionRequest and PreToolUse of a question or plan, cleared when the call ends.

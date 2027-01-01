@@ -57,6 +57,28 @@ describe('noteOnScreen', () => {
     expect(noteOnScreen(plainScreen(...rows, ...BOX))).toBeNull();
   });
 
+  // From a phone's screenshot, Jan 2 2027: Claude had closed a permission dialog and not wiped all of it.
+  it('reads past what a closed dialog left on the screen, in the box as well', () => {
+    const note = noteOnScreen(plainScreen(
+      '· Gitifying… (15m 33s · ↓ 5.6k tokens)', '', '  Heads up · 线上发邮件的后台程序一直没用最新代码。',
+      '  1: Learn more   2: Knew this already   0: Dismiss', '   2. No', EDGE,
+      '❯ ab to amend · ctrl+x r to report unwanted prompt · esc to cancel', EDGE, '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt',
+    ));
+    expect(note).toMatchObject({ label: 'Heads up', options: ANSWERS, ready: true });
+  });
+
+  it('does not join an agent’s own line to answers further down', () => {
+    expect(noteOnScreen(plainScreen('  Heads up · the deploy is ready.', '', '⏺ How did it go?', '  1: Bad   2: Fine   0: Dismiss', '', ...BOX))).toBeNull();
+    expect(noteOnScreen(plainScreen('  Heads up · the deploy is ready.', '', '❯ an earlier prompt', '  1: Bad   0: Dismiss', '', ...BOX))).toBeNull();
+  });
+
+  it('is quick on a row of blanks that looks like answers', () => {
+    const wide = Array.from({ length: 200 }, () => [...`1: a${' '.repeat(490)}x`].map((ch) => ({ ch, dim: false })));
+    const started = performance.now();
+    expect(noteOnScreen([...wide, ...plainScreen(...BOX)])).toBeNull();
+    expect(performance.now() - started).toBeLessThan(250);
+  });
+
   it('is none under a dialog, whose digits mean something else', () => {
     const rows = ['  Heads up · note', '  1: Learn more   0: Dismiss', EDGE, ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' enter to confirm · esc to cancel'];
     expect(noteOnScreen(plainScreen(...rows))).toBeNull();

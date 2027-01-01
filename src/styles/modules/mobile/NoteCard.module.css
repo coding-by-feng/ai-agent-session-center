@@ -21,6 +21,8 @@
   flex: none;
   align-items: center;
   gap: var(--ph-space-2);
+  /* Its 44px ✕ leaves room under the title already. */
+  margin-bottom: calc(-1 * var(--ph-space-2));
 }
 
 .icon {
@@ -73,6 +75,16 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+  /* A soft edge only where there is more to scroll, as in WaitingCard.module.css `.scroll`. */
+  --scroll-shadow: color-mix(in srgb, var(--ph-text) 30%, transparent);
+  background:
+    linear-gradient(var(--ph-surface) 75%, transparent) center top,
+    linear-gradient(transparent, var(--ph-surface) 25%) center bottom,
+    linear-gradient(var(--scroll-shadow), transparent) center top,
+    linear-gradient(transparent, var(--scroll-shadow)) center bottom;
+  background-repeat: no-repeat;
+  background-size: 100% 16px, 100% 16px, 100% 12px, 100% 12px;
+  background-attachment: local, local, scroll, scroll;
 }
 .scroll:focus-visible { outline: 2px solid var(--ph-focus); outline-offset: 2px; border-radius: var(--ph-radius-sm); }
 
@@ -148,5 +160,6 @@
   flex: none;
   flex-wrap: wrap;
   gap: var(--ph-space-2);
+  margin-top: var(--ph-space-1);
 }
 .choices > * { flex: 1 1 auto; }

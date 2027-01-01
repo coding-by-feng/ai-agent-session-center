@@ -40,6 +40,8 @@ export async function answerNote(terminalId: string, noteId: string, key: string
   const note = noteOnScreen(cells);
   if (note?.id !== noteId || !note.options.some((o) => o.key === key) || !deps.mayPress(terminalId)) return 'changed';
   if (!note.ready) return 'box-in-use';
+  // What a closed dialog left there may stand in an empty box (screenNote.ts), and the digit beside it.
+  const typedIn = `${inputBoxOnScreen(cells)?.text ?? ''}${key}`;
   if (!deps.write(terminalId, key)) return 'no-terminal';
 
   for (let waited = 0; waited < ANSWER_WAIT_MS; waited += LOOK_EVERY_MS) {
@@ -47,11 +49,11 @@ export async function answerNote(terminalId: string, noteId: string, key: string
     const now = await deps.read(terminalId);
     if (!now) return 'no-terminal';
     if (noteOnScreen(now)?.id === noteId) continue;
-    // Gone because its digit was typed beside it? Then the box holds that digit, and nothing else.
-    if (inputBoxOnScreen(now)?.text !== key) return 'answered';
+    // Gone because its digit was typed? Then the box holds it.
+    if (inputBoxOnScreen(now)?.text !== typedIn) return 'answered';
     break;
   }
   const after = await deps.read(terminalId);
-  if (after && inputBoxOnScreen(after)?.text === key && deps.mayPress(terminalId)) deps.write(terminalId, BACKSPACE);
+  if (after && inputBoxOnScreen(after)?.text === typedIn && deps.mayPress(terminalId)) deps.write(terminalId, BACKSPACE);
   return 'stuck';
 }
