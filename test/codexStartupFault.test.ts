@@ -77,3 +77,34 @@ describe('Codex start-up failure in the session store', () => {
     expect(getSession('cs-4')?.startupError ?? null).toBeNull();
   });
 });
+
+describe('a limit read off the terminal, and the turn that finished anyway (Jan 1 2027)', () => {
+  const LIMIT = { kind: 'usage_limit', line: "■ You've hit your usage limit." };
+  const running = (id: string, command: string, cli_source?: string) => {
+    start(id, command);
+    handleEvent({ session_id: id, hook_event_name: EVENT_TYPES.USER_PROMPT_SUBMIT, prompt: 'go', cli_source });
+    hooks.onFault!(`term-${id}`, LIMIT);
+    expect(getSession(id)?.interruption).toBeTruthy();
+  };
+
+  it('a Codex turn that ends with an answer clears it: a failed Codex turn sends no Stop', () => {
+    running('lim-1', 'codex', 'codex');
+    handleEvent({ session_id: 'lim-1', hook_event_name: EVENT_TYPES.STOP, cli_source: 'codex', response: 'Here is the plan for usage limit alerts.' });
+    expect(getSession('lim-1')?.interruption ?? null).toBeNull();
+  });
+
+  it('keeps it when Codex gave no answer, or the answer is the limit itself', () => {
+    running('lim-2', 'codex', 'codex');
+    handleEvent({ session_id: 'lim-2', hook_event_name: EVENT_TYPES.STOP, cli_source: 'codex' });
+    expect(getSession('lim-2')?.interruption).toBeTruthy();
+    running('lim-3', 'codex', 'codex');
+    handleEvent({ session_id: 'lim-3', hook_event_name: EVENT_TYPES.STOP, cli_source: 'codex', response: LIMIT.line.slice(2) });
+    expect(getSession('lim-3')?.interruption).toBeTruthy();
+  });
+
+  it('keeps it on a Claude Stop, which can also end a turn that failed', () => {
+    running('lim-4', 'claude');
+    handleEvent({ session_id: 'lim-4', hook_event_name: EVENT_TYPES.STOP, last_assistant_message: 'Let me look at that file.' });
+    expect(getSession('lim-4')?.interruption).toBeTruthy();
+  });
+});

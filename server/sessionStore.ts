@@ -1316,6 +1316,13 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
         || ('message' in hookData ? hookData.message : undefined)
         || ('stop_reason_str' in hookData ? hookData.stop_reason_str : undefined)
         || '';
+      // A Codex turn that failed sends no Stop, so one with an answer ran to its end: what the terminal seemed to
+      // say (a limit, an error) was the answer's own text. Claude's Stop also ends a failed turn and clears nothing.
+      if (session.interruption && isCodexSession(session) && typeof rawResponse === 'string' && rawResponse.trim()
+        && !rawResponse.trim().startsWith(session.interruption.line.replace(/^[^\p{L}\p{N}]+/u, ''))) {
+        log.info('session', `Interruption cleared for ${session.sessionId.slice(0, 8)}: its Codex turn finished with an answer`);
+        session.interruption = null;
+      }
       // Codex ends a reply with a memory citation (codexMemoryCitation.ts): out of the log, and
       // out of the proceed check's tail, where a long one hides the ask.
       const responseText = isCodexSession(session) && typeof rawResponse === 'string'

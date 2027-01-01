@@ -50,6 +50,9 @@ const MAX_SCAN_BYTES = 8192;
 /** An identical banner inside this window is a redraw, not a second fault. */
 const DEDUPE_MS = 60_000;
 
+/** A row of a table or a drawn box: something shown, never a CLI's own banner. */
+const BOX_ROW_RE = /^[|│┃║].*[|│┃║]$/u;
+
 /**
  * Ordered most-specific first: `rate_limit` is checked before `api_error` so a
  * 429 that also says "API Error" is classified by its cause, not its shape.
@@ -65,14 +68,15 @@ const FAULT_PATTERNS: ReadonlyArray<{ kind: FaultKind; re: RegExp }> = [
     // The plan's usage limit (Nov 18 2026): Claude Code's "You've hit your 5-hour | weekly | session limit
     // · resets 1:30pm (Pacific/Auckland)", Codex's "You've hit your usage limit. … try again in 2 days",
     // Claude's older "Claude AI usage limit reached|<epoch>". Not transient: it lasts until the reset, so
-    // the watchdog never resumes it. Anchored at the start of the line (after the CLI's ⎿ / ■ / ● gutter),
-    // because an agent writing about the message mid-sentence is not the message.
+    // the watchdog never resumes it. Anchored at the start of the line, after nothing but the CLI's own gutter
+    // marks: an agent writing about the message is not the message, nor is its sketch, table or list
+    // (Jan 1 2027: "| | * Claude usage limit reached | |" put "Limit reached" on a finished turn).
     kind: 'usage_limit',
-    re: /^[^\p{L}\p{N}]{0,6}(?:You(?:['’]ve| have) hit your (?:[\w-]+ ){0,2}limit\b|Claude (?:AI )?usage limit reached)/iu,
+    re: /^[\s⎿■●⏺]{0,6}(?:You(?:['’]ve| have) hit your (?:[\w-]+ ){0,2}limit\b|Claude (?:AI )?usage limit reached(?=\s*(?:[|.·∙]|$)))/iu,
   },
   {
     kind: 'rate_limit',
-    re: /\b(?:rate[ _-]?limit(?:ed|ing)?|too many requests|API Error:?\s*429|usage limit reached)\b/i,
+    re: /\b(?:rate[ _-]?limit(?:ed|ing)?|too many requests|API Error:?\s*429)\b/i,
   },
   {
     kind: 'api_error',
@@ -95,7 +99,7 @@ export function matchFault(text: string | null | undefined): FaultMatch | null {
   // Walk backwards: the newest banner wins when a chunk holds several.
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i].trim();
-    if (!line || line.length > MAX_FAULT_LINE) continue;
+    if (!line || line.length > MAX_FAULT_LINE || BOX_ROW_RE.test(line)) continue;
     for (const { kind, re } of FAULT_PATTERNS) {
       if (re.test(line)) return { kind, line };
     }

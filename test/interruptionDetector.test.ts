@@ -51,6 +51,26 @@ describe('matchFault', () => {
     expect(matchFault("● When a session prints You've hit your 5-hour limit, the rail shows an hourglass.")).toBeNull();
   });
 
+  it('does not take a sketch, a table, a list or code that shows the limit message for the message itself (Jan 1 2027)', () => {
+    // The first is the line that put "Limit reached" on a Codex card whose turn had finished normally.
+    for (const line of [
+      '| | * Claude usage limit reached         | |',
+      '│ You\'ve hit your 5-hour limit · resets 1:30pm │',
+      '| Claude usage limit reached | Email the customer |',
+      '- Claude usage limit reached',
+      '* You\'ve hit your weekly limit',
+      '"You\'ve hit your usage limit."',
+      '> Claude usage limit reached',
+      '⏺ Claude usage limit reached emails go to the order\'s customer.',
+      'Subject: Claude usage limit reached',
+      '│ API Error: 529 Overloaded │ retried │',
+    ]) expect(matchFault(line), line).toBeNull();
+    // The CLIs' own lines, whatever gutter they draw.
+    for (const line of ['■ You\'ve hit your usage limit. Try again at 11:04 AM.', '⏺ You\'ve hit your Fable limit · resets 10am', '● Claude usage limit reached', 'Claude usage limit reached. Your limit will reset at 7pm.']) {
+      expect(matchFault(line)?.kind, line).toBe('usage_limit');
+    }
+  });
+
   it('classifies connection failures as network', () => {
     expect(matchFault('Connection error. Retrying...')?.kind).toBe('network');
     expect(matchFault('  fetch failed  ')?.kind).toBe('network');
