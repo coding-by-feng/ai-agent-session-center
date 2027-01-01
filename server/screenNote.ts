@@ -59,7 +59,7 @@ const MAX_OPTIONS = 10;
 const MAX_TEXT = 1_000;
 const MAX_MORE = 4_000;
 
-const textOf = (cells: readonly ScreenCell[]): string => cells.map((c) => c.ch).join('').replace(/\s+$/u, '');
+const textOf = (cells: readonly ScreenCell[]): string => cells.map((c) => c.ch).join('').trimEnd();
 
 /** The answers on one row (two or more blanks between them), or null when it holds anything else. */
 function optionsOf(row: string): ScreenNote['options'] | null {
