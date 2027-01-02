@@ -188,7 +188,7 @@ export function useSessionStrip(
   // Rooms that have at least one session in the current active list
   const activeSessionIds = useMemo(() => {
     const ids = new Set<string>();
-    sessions.forEach((s) => { if (s.status !== 'ended') ids.add(s.sessionId); });
+    sessions.forEach((s) => { if (isListedSession(s)) ids.add(s.sessionId); });
     return ids;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionsSignature]);

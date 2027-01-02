@@ -46,10 +46,11 @@ function highlightSnippet(text: string, query: string): string {
     const start = Math.max(0, idx - 60);
     snippet = (start > 0 ? '…' : '') + text.slice(start, start + MAX) + (start + MAX < text.length ? '…' : '');
   }
-  // Escape HTML
-  const safe = snippet.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const safeQuery = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return safe.replace(new RegExp(`(${safeQuery})`, 'gi'), '<mark>$1</mark>');
+  // Cut at the matches first, then escape each piece: the other way round, "a" matched inside "&amp;".
+  const escape = (piece: string) => piece.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const safeQuery = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (!safeQuery) return escape(snippet);
+  return snippet.split(new RegExp(`(${safeQuery})`, 'gi')).map((piece, n) => (n % 2 ? `<mark>${escape(piece)}</mark>` : escape(piece))).join('');
 }
 
 // ---------------------------------------------------------------------------
@@ -153,7 +154,7 @@ export default function GlobalSearchModal() {
           )}
           {hits.map((hit, i) => (
             <button
-              key={`${hit.sessionId}-${hit.field}-${hit.timestamp}`}
+              key={`${hit.sessionId}-${hit.field}-${hit.timestamp}-${i}`}
               data-idx={i}
               className={`${styles.hitRow} ${i === selectedIdx ? styles.selected : ''}`}
               onClick={() => handleSelect(hit)}

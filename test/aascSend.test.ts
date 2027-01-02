@@ -103,6 +103,8 @@ describe('aasc send', () => {
     const h = harness();
     await expect(sendNow(h.deps, busy, 'hi', { force: false })).resolves.toBe(1);
     expect(h.confirm).toHaveBeenCalledWith('vps:2 is working. Send anyway?');
+    // A script has nobody to ask and never sees the question: the refusal itself names the reason.
+    expect(h.out).toEqual(['Not sent: vps:2 is working. (--force sends without asking.)']);
     expect(h.steps).toEqual([]);
   });
 

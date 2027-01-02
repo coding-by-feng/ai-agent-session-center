@@ -11,7 +11,8 @@
  *     stash a Promise resolver inside Zustand state.
  *   - The choices it remembers live in lib/restoreChoices.ts; Settings has them too.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 import type { WorkspaceSnapshot, SessionSnapshot } from '@/lib/workspaceSnapshot';
 import { detectCli } from '@/lib/cliDetect';
 import { canGoOn, hasConversation, wasWorking } from '@/lib/interruptedRestore';
@@ -263,10 +264,13 @@ export default function RestorePickerModal() {
     return () => window.removeEventListener('keydown', onKey);
   }, [snapshot, finish]);
 
+  const box = useRef<HTMLDivElement>(null);
+  useFocusTrap(box, snapshot !== null);
+
   if (!snapshot) return null;
 
   return (
-    <div className={styles.overlay} role="dialog" aria-label="Restore workspace" aria-modal="true">
+    <div ref={box} tabIndex={-1} className={styles.overlay} role="dialog" aria-label="Restore workspace" aria-modal="true">
       <div className={styles.panel}>
         <div className={styles.header}>
           <div>

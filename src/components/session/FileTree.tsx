@@ -6,12 +6,14 @@
  * under `agent-manager:tree-state:${projectPath}` (debounced 200ms) so state
  * survives tab unmount/remount in DetailTabs.
  */
+import { plainError } from '@/lib/requestJson';
 import { useState, useEffect, useCallback, useRef, useMemo, forwardRef, useImperativeHandle } from 'react';
 import { Tree, NodeRendererProps } from 'react-arborist';
 import type { TreeApi } from 'react-arborist';
 import { getFileSystemProvider } from '@/lib/fileSystemProvider';
 import type { DirEntry } from '@/lib/fileSystemProvider';
 import FileTypeIcon from '@/components/ui/FileTypeIcon';
+import { showToast } from '@/components/ui/ToastContainer';
 import styles from '@/styles/modules/FileTree.module.css';
 
 /**
@@ -386,7 +388,7 @@ const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(function FileTree({
         }
       } catch (err) {
         if (cancelled) return;
-        setError(err instanceof Error ? err.message : String(err));
+        setError(plainError(err instanceof Error ? err.message : String(err)));
         setLoading(false);
       }
     }
@@ -454,6 +456,7 @@ const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(function FileTree({
     // Skip if already loaded with children, or if a load is in-flight
     if (loadingDirs.current.has(id)) return;
     if (loadedDirs.current.has(id)) return;
+    if (treeRef.current && !treeRef.current.isOpen(id)) return; // just closed: nothing to read
 
     loadingDirs.current.add(id);
 
@@ -478,6 +481,8 @@ const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(function FileTree({
         children,
       })));
     }).catch(() => {
+      // Without a word, a folder that could not be read looked like an empty one (Jan 2 2027).
+      showToast(`Couldn’t read the folder "${id.split('/').pop()}"`, 'error');
       setTreeData((prev) => updateNodeInTree(prev, id, (n) => ({
         ...n,
         isLoading: false,

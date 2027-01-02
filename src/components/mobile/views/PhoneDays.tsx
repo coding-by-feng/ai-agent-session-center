@@ -13,7 +13,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { authFetch } from '@/hooks/useAuth';
-import { readJson } from '@/lib/requestJson';
+import { readJson, plainError } from '@/lib/requestJson';
 import { useSessionStore } from '@/stores/sessionStore';
 import EmptyState from '@/components/ui/EmptyState';
 import Button from '@/components/ui/Button';
@@ -67,7 +67,7 @@ export default function PhoneDays() {
       const summary = await requestDailySummary(day, !host);
       queryClient.setQueryData<DailyReview>(key, (old) => (old ? { ...old, summary } : old));
     } catch (err) {
-      setFailure({ day, message: err instanceof Error ? err.message : 'Could not summarize this day.' });
+      setFailure({ day, message: plainError(err instanceof Error ? err.message : 'Could not summarize this day.') });
     } finally {
       setAsking(null);
       void queryClient.invalidateQueries({ queryKey: key });

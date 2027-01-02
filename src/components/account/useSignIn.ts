@@ -2,6 +2,7 @@
  * useSignIn — signing in to AASC Cloud with Google (AASC-61): the browser does the signing in, and the User Center
  * waits for this computer's connection to change, or for the error the attempt left on it.
  */
+import { plainError } from '@/lib/requestJson';
 import { useEffect, useRef, useState } from 'react';
 import type { CloudSession } from '@/components/resources/cloud/cloudSession';
 import { cloudApi } from '@/lib/cloudApi';
@@ -76,7 +77,7 @@ export function useSignIn(session: CloudSession): SignIn {
         window.open(url, '_blank', 'noopener');
         setWaiting(true);
       } catch (err) {
-        setError(err instanceof Error ? err.message : t('uc.signIn.failed'));
+        setError(plainError(err instanceof Error ? err.message : t('uc.signIn.failed')));
       }
     })();
   };

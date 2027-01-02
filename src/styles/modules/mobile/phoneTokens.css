@@ -255,18 +255,10 @@ body.phoneApp #root > div > nav:first-of-type {
 /* Windows XP: route its universal `font-family: var(--font-mono) !important`
    to the system font (code keeps its monospace: the theme redefines the
    variable on pre / code / kbd / samp; Tahoma isn't on a phone anyway), and
-   undo its square sunken fields and bevelled scrollbars: on the phone the XP
+   undo its bevelled scrollbars (its field rules skip body.phoneApp): on the phone the XP
    theme is its colours, drawn with the phone kit's shapes (AASC-58). */
 body.phoneApp[data-theme="windows-xp"] {
   --font-mono: var(--ph-font);
-}
-
-body.phoneApp[data-theme="windows-xp"] input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']),
-body.phoneApp[data-theme="windows-xp"] textarea,
-body.phoneApp[data-theme="windows-xp"] select {
-  background-color: var(--ph-surface);
-  border: 1px solid var(--ph-separator);
-  border-radius: var(--ph-radius-sm);
 }
 
 body.phoneApp[data-theme="windows-xp"] ::-webkit-scrollbar {

@@ -17,6 +17,7 @@
  * `saved` is null before the first read, and on a computer with no account UI to show (`publisher.state:
  * 'no-cloud'`, or a server without the route).
  */
+import { plainError } from '@/lib/requestJson';
 import { create } from 'zustand';
 import {
   saveMachineSettings,
@@ -50,7 +51,7 @@ function shown(settings: MachineAccountSettings | null): MachineAccountSettings 
 }
 
 function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  return plainError(err instanceof Error ? err.message : String(err));
 }
 
 interface MachineAccountState {

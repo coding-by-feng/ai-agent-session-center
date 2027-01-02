@@ -6,6 +6,7 @@
  */
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUiStore } from '@/stores/uiStore';
+import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { numberedSessions } from '@/lib/sessionSort';
 import { showToast } from '@/components/ui/ToastContainer';
 
@@ -42,6 +43,6 @@ export function jumpToSessionNumber(n: number): boolean {
   if (!target) return false;
   if (target.sessionId !== selectedSessionId) selectSession(target.sessionId);
   useUiStore.getState().restoreDetailPanel();
-  showToast(`Switched to ${target.title || target.projectName || `session ${n}`}`, 'info', 1500);
+  showToast(`Switched to ${sessionDisplayTitle(target)}`, 'info', 1500);
   return true;
 }

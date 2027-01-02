@@ -21,6 +21,7 @@
  * shown at once. There is no window to open, so no branch can leave the fork
  * without a UI.
  */
+import { plainError } from '@/lib/requestJson';
 import { useCallback, useId, useState } from 'react';
 import BottomSheet from '@/components/ui/BottomSheet';
 import AnswerLanguagePicker from '@/components/translate/AnswerLanguagePicker';
@@ -118,7 +119,7 @@ export default function PhoneAiPopupSheet({ open, selection, originSessionId, so
       close();
       onSpawned?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(plainError(err instanceof Error ? err.message : String(err)));
     } finally {
       setBusy(null);
     }

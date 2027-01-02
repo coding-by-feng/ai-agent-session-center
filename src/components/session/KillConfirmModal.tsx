@@ -12,7 +12,8 @@ import { IS_LITE_CLIENT } from '@/lib/liteClient';
  * (`leaveSession`) rather than closing; from a board card, it closes the
  * (minimized) panel only if that was the panel's session.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUiStore, SESSION_KILL_MODAL_ID } from '@/stores/uiStore';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
@@ -43,6 +44,8 @@ export default function KillConfirmModal() {
     activeModal === SESSION_KILL_MODAL_ID ? sessionKillTargetId
       : fromPanel ? selectedSessionId
         : null;
+  const box = useRef<HTMLDivElement>(null);
+  useFocusTrap(box, targetId !== null);
   if (!targetId) return null;
 
   const session = sessions.get(targetId);
@@ -89,6 +92,8 @@ export default function KillConfirmModal() {
   return (
     <div className={styles.overlay} onClick={handleCancel}>
       <div
+        ref={box}
+        tabIndex={-1}
         className={styles.panel}
         onClick={(e) => e.stopPropagation()}
         role="dialog"

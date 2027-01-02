@@ -2,6 +2,7 @@
  * ContentSearchModal — grep-style content search across project files.
  * Triggered by Cmd/Ctrl+F when the Project tab is active.
  */
+import { plainError } from '@/lib/requestJson';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { getFileSystemProvider } from '@/lib/fileSystemProvider';
 import type { GrepMatch } from '@/lib/fileSystemProvider';
@@ -66,7 +67,7 @@ export default function ContentSearchModal({ projectPath, onFileOpen, onClose }:
         setError(null);
       } catch (err) {
         if (abortRef.current) return;
-        setError(err instanceof Error ? err.message : String(err));
+        setError(plainError(err instanceof Error ? err.message : String(err)));
         setResults([]);
       } finally {
         if (!abortRef.current) setLoading(false);

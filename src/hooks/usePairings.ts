@@ -3,6 +3,7 @@
  * while something shows them (Dec 28 2026; it was PhonePairing's own poll). This computer's page only: the route
  * answers nothing else.
  */
+import { plainError } from '@/lib/requestJson';
 import { useCallback, useEffect, useState } from 'react';
 import { loadPhonePairing, type AccountEnrollState, type PairedPhone, type PhonePairingState } from '@/lib/mobilePairingApi';
 
@@ -24,7 +25,7 @@ export interface Pairings {
 const NONE: readonly PairedPhone[] = [];
 const NO_IDS: readonly string[] = [];
 
-const words = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const words = (err: unknown) => plainError(err instanceof Error ? err.message : String(err));
 
 export function usePairings(): Pairings {
   const [state, setState] = useState<PhonePairingState | null>(null);

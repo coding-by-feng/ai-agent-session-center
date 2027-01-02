@@ -20,6 +20,7 @@
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { spawn } from 'child_process';
+import { readFileSync } from 'fs';
 import { parseCli, planServe, planTool, exitStatus, EX_CONFIG, EX_USAGE } from './cliPlan.js';
 import { ensureDataDir } from '../hooks/dataDir.js';
 
@@ -49,6 +50,7 @@ Commands:
   review-link           a self-approving pairing link for a reviewer's computer · create [--days N] [--uses N]|list|revoke <ref>
   agenda-sync           the agenda's AASC Cloud sync (on while signed in) · status · now
   sleep-idle            close the CLI of a session left idle, to free memory · off|<minutes>|status
+  version               print the version
   help                  show this help
 `;
 
@@ -125,6 +127,9 @@ const parsed = parseCli(process.argv.slice(2));
 switch (parsed.command) {
   case 'help':
     process.stdout.write(USAGE);
+    break;
+  case 'version':
+    process.stdout.write(`${JSON.parse(readFileSync(join(projectRoot, 'package.json'), 'utf8')).version}\n`);
     break;
   case 'unknown':
     process.stderr.write(`aasc-server: unknown command "${parsed.name}"\n\n${USAGE}`);

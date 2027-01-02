@@ -2,6 +2,7 @@
  * useNotificationHistory — the notifications center's History, a page at a time (Dec 21 2026). The bell's History
  * tab and the phone Inbox's History chip read it; each renders it its own way.
  */
+import { plainError } from '@/lib/requestJson';
 import { useCallback, useEffect, useState } from 'react';
 import type { NotificationRecord } from '@/types/notification';
 import { fetchNotificationHistory, type HistoryCursor, type HistoryFilter } from '@/lib/notificationsApi';
@@ -39,7 +40,7 @@ export function useNotificationHistory(filter: HistoryFilter): NotificationHisto
     fetchNotificationHistory({ kind, computer })
       .then((page) => { if (live) setLoaded({ forKey: key, records: page.records, more: page.more, next: page.next, error: null }); })
       .catch((err: unknown) => {
-        if (live) setLoaded({ forKey: key, records: [], more: false, next: null, error: err instanceof Error ? err.message : 'History could not be read' });
+        if (live) setLoaded({ forKey: key, records: [], more: false, next: null, error: plainError(err instanceof Error ? err.message : 'History could not be read') });
       });
     return () => { live = false; };
   }, [key, kind, computer]);
@@ -52,7 +53,7 @@ export function useNotificationHistory(filter: HistoryFilter): NotificationHisto
       .then((page) => setLoaded((prev) => (prev.forKey === key
         ? { ...prev, records: appendPage(prev.records, page.records), more: page.more, next: page.next }
         : prev)))
-      .catch((err: unknown) => setLoaded((prev) => ({ ...prev, error: err instanceof Error ? err.message : 'History could not be read' })))
+      .catch((err: unknown) => setLoaded((prev) => ({ ...prev, error: plainError(err instanceof Error ? err.message : 'History could not be read') })))
       .finally(() => setPaging(false));
   }, [loaded.next, paging, kind, computer, key]);
 

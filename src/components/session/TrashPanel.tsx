@@ -3,6 +3,7 @@
  * first, each with Restore (back where it was; "name (2)" when that name is taken now). Empty removes everything for
  * good after a second press; entries also go by themselves after 30 days (server/fileOps.ts).
  */
+import { plainError } from '@/lib/requestJson';
 import { useCallback, useEffect, useState } from 'react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
@@ -27,7 +28,7 @@ export default function TrashPanel({ root, onChanged }: Props) {
       setItems(await listTrash(root));
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(plainError(err instanceof Error ? err.message : String(err)));
     }
   }, [root]);
   useEffect(() => { void load(); }, [load]);

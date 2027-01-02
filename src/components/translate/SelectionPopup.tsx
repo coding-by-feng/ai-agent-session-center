@@ -13,6 +13,7 @@
  * Surface-agnostic: works on terminals (via xterm extractor) and DOM viewers (via DOM extractor). The parent supplies
  * the originSessionId + extracted selection; this component only handles UI + the spawn API call.
  */
+import { plainError } from '@/lib/requestJson';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import Tooltip from '@/components/ui/Tooltip';
@@ -282,7 +283,7 @@ export default function SelectionPopup({
       // consume/close it) — the placeholder window must still be closed here,
       // or a failed spawn leaves a stray "Starting session…" tab open forever.
       preopened?.close();
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = plainError(err instanceof Error ? err.message : String(err));
       setError(msg || t('popup.failed'));
     } finally {
       setBusy(null);

@@ -3,6 +3,7 @@
  * 2026). Read when the tab shows, then every second while a compare or run is working; after a
  * failed read during one, every 4 s, so a single bad poll never freezes a running view.
  */
+import { plainError } from '@/lib/requestJson';
 import { useCallback, useEffect, useState } from 'react';
 import type { SyncOverview, SyncRun } from '@/types/projectSync';
 import { projectSyncApi } from '@/lib/projectSyncApi';
@@ -49,7 +50,7 @@ export function useProjectSync(enabled: boolean): ProjectSync {
         },
         (e: unknown) => {
           if (!alive) return;
-          setError(e instanceof Error ? e.message : 'Could not load project sync.');
+          setError(plainError(e instanceof Error ? e.message : 'Could not load project sync.'));
           if (active) timer = setTimeout(tick, POLL_RETRY_MS);
         },
       );

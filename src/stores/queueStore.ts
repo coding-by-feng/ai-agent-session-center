@@ -435,6 +435,11 @@ interface PendingPush {
  */
 const _pending = new Map<string, PendingPush>();
 const PUSH_DEBOUNCE_MS = 400;
+/** When a save that got no answer is tried again. */
+const PUSH_RETRY_MS = 5_000;
+const PUSH_RETRY_MAX_MS = 60_000;
+/** The wait before the next one: longer each time nobody answers. */
+let _retryMs = PUSH_RETRY_MS;
 
 /**
  * Per session, how many PUTs are on the wire: sent, not answered. A push counts as
@@ -611,6 +616,7 @@ function putQueue(
       }
     }
     settlePush(sessionId, push, res.ok);
+    _retryMs = PUSH_RETRY_MS; // it answers
     // Put right as it was stored: a prompt the Mac sent meanwhile is gone from it, or carries its mark.
     if (Array.isArray(saved?.items)) {
       useQueueStore.getState().applyRemoteQueue(queueIdNow(sessionId), saved.items as QueueItem[], null, null, saved.updatedAt as number);
@@ -619,6 +625,8 @@ function putQueue(
   }).catch((): PushEnd => {
     // offline — local copy remains the source of truth
     settlePush(sessionId, push, false);
+    setTimeout(() => retryUnsynced(queueIdNow(sessionId)), _retryMs);
+    _retryMs = Math.min(_retryMs * 2, PUSH_RETRY_MAX_MS);
     return 'lost';
   });
   _newestAnswer.set(sessionId, ended);
@@ -673,6 +681,17 @@ function pushQueueToServer(
   if (existing) clearTimeout(existing.timer);
   const timer = setTimeout(() => void sendPending(sessionId), PUSH_DEBOUNCE_MS);
   _pending.set(sessionId, { timer, items, automation });
+}
+
+/**
+ * A save got no answer and nothing was saved since: send the list as it is now. It used to wait for the next edit, so
+ * after a reload a prompt taken out was back, and could be sent (Jan 2 2027).
+ */
+function retryUnsynced(sessionId: string): void {
+  if (!_unsynced.has(sessionId) || _pending.has(sessionId) || _inFlight.has(sessionId)) return;
+  const { queues, automation } = useQueueStore.getState();
+  const items = queues.get(sessionId);
+  if (items) pushQueueToServer(sessionId, items, automation.get(sessionId) ?? null);
 }
 
 /** Send the push that waits out its debounce. Never throws: it runs from a timer. */

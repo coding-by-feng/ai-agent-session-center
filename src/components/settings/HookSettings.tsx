@@ -3,6 +3,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import type { HooksStatusResponse, HookDensity } from '@/types';
 import { AGENT_KINDS, type AgentKind } from '@/lib/agentKinds';
 import { useEnabledAgentsStore } from '@/stores/enabledAgentsStore';
+import { plainError } from '@/lib/requestJson';
 import styles from '@/styles/modules/Settings.module.css';
 
 const DENSITY_OPTIONS: Array<{ value: HookDensity; label: string; desc: string }> = [
@@ -58,7 +59,7 @@ export default function HookSettings() {
       setHookDensity(selectedDensity);
       await Promise.all([fetchStatus(), refreshEnabledAgents()]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Install failed');
+      setError(err instanceof Error ? plainError(err.message) : 'Install failed');
     } finally {
       setInstalling(false);
     }
@@ -74,7 +75,7 @@ export default function HookSettings() {
       setHookDensity('off');
       await fetchStatus();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Uninstall failed');
+      setError(err instanceof Error ? plainError(err.message) : 'Uninstall failed');
     } finally {
       setUninstalling(false);
     }

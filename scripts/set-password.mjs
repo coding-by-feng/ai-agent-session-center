@@ -25,6 +25,7 @@
  *   node scripts/set-password.mjs --clear   # remove it (localhost-only again)
  *   node scripts/set-password.mjs --status  # report whether one is set
  */
+import { typeHidden } from '../hooks/hiddenInput.js';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -139,18 +140,16 @@ function createPrompter() {
         input.resume();
         input.setEncoding('utf8');
         let buf = '';
-        const onData = (ch) => {
-          if (ch === '\n' || ch === '\r' || ch === '') {
-            input.setRawMode(false);
-            input.pause();
-            input.removeListener('data', onData);
-            process.stdout.write('\n');
-            resolve(buf);
-            return;
-          }
-          if (ch === '') { process.stdout.write('\n'); process.exit(130); }  // Ctrl-C
-          if (ch === '' || ch === '\b') { buf = buf.slice(0, -1); return; }  // backspace
-          buf += ch;
+        const onData = (chunk) => {
+          const next = typeHidden(buf, chunk);
+          buf = next.typed;
+          if (next.cancelled) { process.stdout.write('\n'); process.exit(130); } // Ctrl-C
+          if (!next.done) return;
+          input.setRawMode(false);
+          input.pause();
+          input.removeListener('data', onData);
+          process.stdout.write('\n');
+          resolve(buf);
         };
         input.on('data', onData);
       });

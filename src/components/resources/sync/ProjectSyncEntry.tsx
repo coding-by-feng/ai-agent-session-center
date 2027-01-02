@@ -3,6 +3,7 @@
  * or a repository decided as one unit (RepoRow). A path whose change leaves a choice gets a
  * select; a text diff opens under it, never for a credential file.
  */
+import { plainError } from '@/lib/requestJson';
 import { useState } from 'react';
 import {
   possibleActions,
@@ -157,7 +158,7 @@ export function EntryRow({
     try {
       setDiff(await projectSyncApi.diff(run.id, entry.id));
     } catch (e) {
-      setDiff({ patch: null, note: e instanceof Error ? e.message : 'Preview failed.' });
+      setDiff({ patch: null, note: plainError(e instanceof Error ? e.message : 'Preview failed.') });
     } finally {
       setLoading(false);
     }

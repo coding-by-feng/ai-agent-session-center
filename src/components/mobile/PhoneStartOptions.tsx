@@ -3,6 +3,7 @@
  * command of one's own. Closed at first; opening it asks for Full control. Lazy, so the phone kit stays out of the
  * desktop's entry chunk (NewSessionModal.tsx).
  */
+import { plainError } from '@/lib/requestJson';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import Button from '@/components/ui/Button';
 import NativeSelect from '@/components/ui/NativeSelect';
@@ -23,7 +24,7 @@ const PLAIN_TEXT = { autoCapitalize: 'none', autoCorrect: 'off', autoComplete: '
 const SIGN_IN = [{ value: 'key', label: 'A key on the Mac' }, { value: 'password', label: 'A password' }] as const;
 const PLACES = [{ value: 'mac', label: 'This Mac' }, { value: 'ssh', label: 'Another computer, over SSH' }] as const;
 const TMUX = [{ value: 'none', label: 'Not in tmux' }, { value: 'new', label: 'In a new tmux session' }, { value: 'attach', label: 'Open one that is running' }] as const;
-const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+const messageOf = (err: unknown): string => plainError(err instanceof Error ? err.message : String(err));
 
 function Labelled({ label, hint, children }: { label: string; hint?: string; children: (id: string) => ReactNode }) {
   const id = useId();

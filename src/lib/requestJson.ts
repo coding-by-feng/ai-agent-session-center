@@ -41,3 +41,11 @@ export function canRetry(error: Error | null): boolean {
 export function retryOnceUnlessRefused(failures: number, error: Error): boolean {
   return canRetry(error) && failures < 1;
 }
+
+/** What a browser calls a request that got no answer (Chrome, Safari, Firefox). */
+const UNREACHED = /^(?:TypeError: )?(?:Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.?)$/;
+
+/** A message a person can use: `instead` in place of the browser's own words for a server that gave no answer. */
+export function plainError(message: string, instead = 'AASC isn’t answering. Try again in a moment.'): string {
+  return UNREACHED.test(message) ? instead : message;
+}

@@ -1,7 +1,8 @@
+import { homedir } from 'node:os';
 import { describe, it, expect } from 'vitest';
 import {
   makeShortTitle,
-  isCloneForkTemplateTitle,
+  isCloneForkTemplateTitle, isFolderTitle,
   buildAutoTitle,
 } from '../server/sessionTitle.js';
 
@@ -100,5 +101,15 @@ describe('clone/fork re-title composition (the session-store guard)', () => {
 
   it('never clobbers a manual rename', () => {
     expect(retitle('My Forked Experiment', 'KTS', 3, 'do something')).toBe('My Forked Experiment');
+  });
+});
+
+describe('isFolderTitle', () => {
+  it('knows the title AASC made from the folder as it was typed, after the hook reported another path', () => {
+    const at = (title: string, projectPath: string, workingDir: string, sshHost = 'localhost') => isFolderTitle({ title, projectPath, sshHost, sshConfig: { workingDir } });
+    expect(at('localhost:/Users/me/app/', '/Users/me/app', '/Users/me/app/')).toBe(true);
+    expect(at('localhost:/tmp/app', '/private/tmp/app', '/tmp/app')).toBe(true);
+    expect(at(`box:${homedir()}`, '/home/dev', '~', 'box')).toBe(true);
+    expect(at('localhost:/api is down', '/Users/me/app', '/Users/me/app')).toBe(false);
   });
 });

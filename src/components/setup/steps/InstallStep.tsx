@@ -1,3 +1,4 @@
+import { plainError } from '@/lib/requestJson'
 import { useState, useEffect, useRef } from 'react'
 import type { StepProps } from '../SetupWizard'
 import styles from '@/styles/modules/SetupWizard.module.css'
@@ -37,7 +38,7 @@ export default function InstallStep({ config, onNext }: StepProps) {
       enabledClis: config.enabledClis,
     }).catch((err: unknown) => {
       setStatus('error')
-      setErrorMsg(err instanceof Error ? err.message : String(err))
+      setErrorMsg(plainError(err instanceof Error ? err.message : String(err)))
     })
   }
 

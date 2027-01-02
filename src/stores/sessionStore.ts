@@ -4,7 +4,9 @@ import { isAiPopupEnabled } from '@/lib/aiPopup';
 import { isListedSession } from '@/lib/sessionSort';
 import { nextPinOrder, planPinnedOrder } from '@/lib/pinOrder';
 import { legacyFlags, levelAfterAlert, levelAfterMute, ownAlertLevel, type AlertLevel } from '@/lib/attention';
+import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { sessionAlertOf } from '@/lib/sessionAlertLevel';
+import { showToast } from '@/components/ui/ToastContainer';
 
 /** The answer to an Automation (lite hooks) change: see `setHookLevel`. */
 export type HookLevelResult =
@@ -199,20 +201,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       // Persist to server. A refusal (a session not shared with this device) puts
       // the old value back instead of showing a pin the Mac never made. The phone
       // pins through useSessionActions.setPinned, which also says why (Nov 2 2026).
-      fetch(`/api/sessions/${encodeURIComponent(sessionId)}/pinned`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pinned }),
-      }).then((res) => {
-        if (res.ok) return;
-        set((later) => {
-          const current = later.sessions.get(sessionId);
-          if (!current || current.pinned !== pinned) return later;
-          const reverted = new Map(later.sessions);
-          reverted.set(sessionId, { ...current, pinned: !pinned });
-          return { sessions: reverted };
-        });
-      }).catch(() => { /* ignore network errors */ });
+      putOrUndo(`/api/sessions/${encodeURIComponent(sessionId)}/pinned`, { pinned }, [[session, next.get(sessionId)!]]);
       return { sessions: next };
     }),
 
@@ -220,36 +209,17 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     set((state) => {
       const pinned = [...state.sessions.values()].filter((s) => s.pinned && s.status !== 'ended');
       const plan = planPinnedOrder(pinned, sessionIds);
-      const before = new Map(pinned.map((s) => [s.sessionId, s.pinOrder]));
+      const moved: Array<[Session, Session]> = [];
       const next = new Map(state.sessions);
-      let changed = false;
       for (const s of pinned) {
         const order = plan.get(s.sessionId);
         if (order === undefined || s.pinOrder === order) continue;
-        next.set(s.sessionId, { ...s, pinOrder: order });
-        changed = true;
+        const after = { ...s, pinOrder: order };
+        next.set(s.sessionId, after);
+        moved.push([s, after]);
       }
-      if (!changed) return state;
-      fetch('/api/pinned-order', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionIds: [...sessionIds] }),
-      }).then((res) => {
-        if (res.ok) return;
-        // Refused (a session not shared with this device): back to the places it had,
-        // unless a later drag or update has moved a card since.
-        set((later) => {
-          const reverted = new Map(later.sessions);
-          let undone = false;
-          for (const [id, order] of before) {
-            const current = later.sessions.get(id);
-            if (!current || current.pinOrder !== plan.get(id)) continue;
-            reverted.set(id, { ...current, pinOrder: order });
-            undone = true;
-          }
-          return undone ? { sessions: reverted } : later;
-        });
-      }).catch(() => { /* ignore network errors */ });
+      if (moved.length === 0) return state;
+      putOrUndo('/api/pinned-order', { sessionIds: [...sessionIds] }, moved);
       return { sessions: next };
     }),
 
@@ -263,11 +233,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       const next = new Map(state.sessions);
       next.set(sessionId, level === undefined ? { ...session, muted } : withAlertLevel(session, level));
       // Persist to server
-      fetch(`/api/sessions/${encodeURIComponent(sessionId)}/muted`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ muted }),
-      }).catch(() => { /* ignore network errors */ });
+      putOrUndo(`/api/sessions/${encodeURIComponent(sessionId)}/muted`, { muted }, [[session, next.get(sessionId)!]]);
       return { sessions: next };
     }),
 
@@ -279,11 +245,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       const level = levelAfterAlert(ownAlertLevel(session), sessionAlertOf(session).followed, alerted);
       const next = new Map(state.sessions);
       next.set(sessionId, level === undefined ? { ...session, alerted } : withAlertLevel(session, level));
-      fetch(`/api/sessions/${encodeURIComponent(sessionId)}/alerted`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ alerted }),
-      }).catch(() => { /* ignore network errors */ });
+      putOrUndo(`/api/sessions/${encodeURIComponent(sessionId)}/alerted`, { alerted }, [[session, next.get(sessionId)!]]);
       return { sessions: next };
     }),
 
@@ -293,11 +255,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       if (!session) return state;
       const next = new Map(state.sessions);
       next.set(sessionId, withAlertLevel(session, level));
-      fetch(`/api/sessions/${encodeURIComponent(sessionId)}/alert-level`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ level }),
-      }).catch(() => { /* ignore network errors: the next session_update says what the server has */ });
+      putOrUndo(`/api/sessions/${encodeURIComponent(sessionId)}/alert-level`, { level }, [[session, next.get(sessionId)!]]);
       return { sessions: next };
     }),
 
@@ -307,11 +265,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       if (!session) return state;
       const next = new Map(state.sessions);
       next.set(sessionId, { ...session, cardEffectOff: on ? undefined : true });
-      fetch(`/api/sessions/${encodeURIComponent(sessionId)}/alert-level`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cardEffect: on }),
-      }).catch(() => { /* ignore network errors: the next session_update says what the server has */ });
+      putOrUndo(`/api/sessions/${encodeURIComponent(sessionId)}/alert-level`, { cardEffect: on }, [[session, next.get(sessionId)!]]);
       return { sessions: next };
     }),
 
@@ -322,18 +276,19 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         return session !== undefined && !!session.alerted !== alerted;
       });
       if (changed.length === 0) return state;
+      let said = false;
+      const sayOnce = () => {
+        if (!said) showToast(changed.length === 1 ? 'That change was not saved' : 'Some of those changes were not saved', 'error', 8000);
+        said = true;
+      };
       const next = new Map(state.sessions);
       for (const id of changed) {
         const session = state.sessions.get(id);
         if (session) {
           const level = levelAfterAlert(ownAlertLevel(session), sessionAlertOf(session).followed, alerted);
           next.set(id, level === undefined ? { ...session, alerted } : withAlertLevel(session, level));
+          putOrUndo(`/api/sessions/${encodeURIComponent(id)}/alerted`, { alerted }, [[session, next.get(id)!]], sayOnce);
         }
-        fetch(`/api/sessions/${encodeURIComponent(id)}/alerted`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ alerted }),
-        }).catch(() => { /* ignore network errors */ });
       }
       return { sessions: next };
     }),
@@ -351,11 +306,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       const remoteVisible = !session.remoteVisible;
       const next = new Map(state.sessions);
       next.set(sessionId, { ...session, remoteVisible });
-      fetch(`/api/sessions/${encodeURIComponent(sessionId)}/remote-visible`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ remoteVisible }),
-      }).catch(() => { /* ignore network errors */ });
+      putOrUndo(`/api/sessions/${encodeURIComponent(sessionId)}/remote-visible`, { remoteVisible }, [[session, next.get(sessionId)!]]);
       return { sessions: next };
     }),
 
@@ -371,11 +322,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       const aiPopupEnabled = !isAiPopupEnabled(session);
       const next = new Map(state.sessions);
       next.set(sessionId, { ...session, aiPopupEnabled });
-      fetch(`/api/sessions/${encodeURIComponent(sessionId)}/ai-popup`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ aiPopupEnabled }),
-      }).catch(() => { /* ignore network errors */ });
+      putOrUndo(`/api/sessions/${encodeURIComponent(sessionId)}/ai-popup`, { aiPopupEnabled }, [[session, next.get(sessionId)!]]);
       return { sessions: next };
     }),
 
@@ -418,11 +365,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       if (!trimmed || trimmed === session.title) return state;
       const next = new Map(state.sessions);
       next.set(sessionId, { ...session, title: trimmed });
-      fetch(`/api/sessions/${encodeURIComponent(sessionId)}/title`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: trimmed }),
-      }).catch(() => { /* ignore network errors */ });
+      saveWords(session, next.get(sessionId)!, 'title');
       return { sessions: next };
     }),
 
@@ -436,11 +379,44 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       if (trimmed === (session.remark ?? '')) return state;
       const next = new Map(state.sessions);
       next.set(sessionId, { ...session, remark: trimmed });
-      fetch(`/api/sessions/${encodeURIComponent(sessionId)}/remark`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ remark: trimmed }),
-      }).catch(() => { /* ignore network errors */ });
+      saveWords(session, next.get(sessionId)!, 'remark');
       return { sessions: next };
     }),
 }));
+
+/**
+ * Saves a change already on screen. When the server didn't take it, what changed goes back, unless something else has
+ * changed it since, and a message says so: sharing switched off must never look off while it is still on (Jan 2 2027).
+ */
+function putOrUndo(url: string, body: object, changes: ReadonlyArray<readonly [before: Session, after: Session]>, say?: () => void): void {
+  const undo = () => {
+    useSessionStore.setState((state) => {
+      const next = new Map(state.sessions);
+      for (const [before, after] of changes) {
+        const current = next.get(before.sessionId);
+        if (!current) continue;
+        const fields = [...new Set([...Object.keys(before), ...Object.keys(after)])] as Array<keyof Session>;
+        const back = fields.filter((f) => before[f] !== after[f] && current[f] === after[f]).map((f) => [f, before[f]]);
+        if (back.length > 0) next.set(before.sessionId, { ...current, ...Object.fromEntries(back) });
+      }
+      return { sessions: next };
+    });
+    if (say) say();
+    else showToast(`That change to ${changes.length === 1 ? `"${sessionDisplayTitle(changes[0][0])}"` : `${changes.length} sessions`} was not saved`, 'error', 8000);
+  };
+  fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then((res) => { if (!res.ok) undo(); }, undo);
+}
+
+/** Saves a name or a remark someone typed; what they typed comes back with Retry. */
+function saveWords(before: Session, after: Session, field: 'title' | 'remark'): void {
+  const value = after[field] ?? '';
+  putOrUndo(`/api/sessions/${encodeURIComponent(before.sessionId)}/${field}`, { [field]: value }, [[before, after]], () => {
+    const { setSessionTitle, setSessionRemark } = useSessionStore.getState();
+    const words = value.length > 40 ? `${value.slice(0, 39)}…` : value;
+    showToast(words ? `Not saved: "${words}"` : 'Remark not cleared', 'error', 8000, {
+      label: 'Retry',
+      onClick: () => (field === 'title' ? setSessionTitle : setSessionRemark)(before.sessionId, value),
+    });
+  });
+}

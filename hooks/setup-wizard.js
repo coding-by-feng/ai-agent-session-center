@@ -2,9 +2,11 @@ import { createInterface } from 'readline';
 import { readFileSync, writeFileSync, renameSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { scryptSync, randomBytes } from 'crypto';
 import { resolveDataDir, ensureDataDir } from './dataDir.js';
+import { typeHidden } from './hiddenInput.js';
+import { cliChoices } from './setupChoices.js';
 import { offerLogins } from './cliLogin.js';
 import { readShareDefault, writeShareDefault } from './shareDefaultFile.js';
 
@@ -38,6 +40,12 @@ try {
 // ── readline helper ──
 const rl = createInterface({ input: process.stdin, output: process.stdout });
 let rlClosed = false;
+// Ctrl-C, or the end of a piped input, at a question: say so and leave, instead of Node's "unsettled await" warning.
+rl.on('close', () => {
+  if (rlClosed) return;
+  console.log(`\n  ${YELLOW}Setup cancelled. Nothing was changed.${RESET}`);
+  process.exit(130);
+});
 
 function ask(prompt) {
   return new Promise(resolve => rl.question(prompt, resolve));
@@ -96,25 +104,17 @@ async function askPassword(prompt) {
     const wasRaw = process.stdin.isRaw;
     if (process.stdin.isTTY) process.stdin.setRawMode(true);
     let input = '';
-    const onData = (ch) => {
-      const c = ch.toString();
-      if (c === '\n' || c === '\r') {
-        if (process.stdin.isTTY) process.stdin.setRawMode(wasRaw || false);
-        process.stdin.removeListener('data', onData);
-        process.stdout.write('\n');
-        resolve(input);
-      } else if (c === '\u007f' || c === '\b') {
-        if (input.length > 0) {
-          input = input.slice(0, -1);
-          process.stdout.write('\b \b');
-        }
-      } else if (c === '\u0003') {
-        // Ctrl+C
-        process.exit(1);
-      } else {
-        input += c;
-        process.stdout.write('*');
-      }
+    const onData = (chunk) => {
+      const next = typeHidden(input, chunk.toString());
+      if (next.cancelled) process.exit(1);
+      const shown = [...next.typed].length - [...input].length;
+      process.stdout.write(shown > 0 ? '*'.repeat(shown) : '\b \b'.repeat(-shown));
+      input = next.typed;
+      if (!next.done) return;
+      if (process.stdin.isTTY) process.stdin.setRawMode(wasRaw || false);
+      process.stdin.removeListener('data', onData);
+      process.stdout.write('\n');
+      resolve(input);
     };
     process.stdin.resume();
     process.stdin.on('data', onData);
@@ -137,7 +137,7 @@ if (Object.keys(existing).length > 0) {
 // 1. Port
 let port;
 {
-  const defaultPort = 3333;
+  const defaultPort = Number.isInteger(existing.port) ? existing.port : 3333;
   console.log(`\n${CYAN}[1/${TOTAL}]${RESET} ${BOLD}Server port${RESET}`);
   while (true) {
     const answer = await ask(`  ${DIM}(default: ${defaultPort}) >${RESET} `);
@@ -148,24 +148,13 @@ let port;
 }
 
 // 2. AI CLI selection
-const cliOptions = [
-  { label: `Claude Code only`, value: ['claude'] },
-  { label: `Claude Code + Codex CLI`, value: ['claude', 'codex'] },
-  { label: `All (Claude + Codex)`, value: ['claude', 'codex'] },
-];
-const currentCliIdx = (() => {
-  const ec = existing.enabledClis || ['claude'];
-  if (ec.length === 1 && ec[0] === 'claude') return 0;
-  if (ec.length === 2 && ec.includes('codex')) return 2;
-  if (ec.length === 3) return 3;
-  return 0;
-})();
+const { options: cliOptions, current: currentCliIdx } = cliChoices(existing.enabledClis);
 const cliChoice = await choose(2, TOTAL, 'Which AI CLIs do you want to hook?', cliOptions, currentCliIdx);
 
 // 3. Hook density
 const densityOptions = [
-  { label: `high    ${DIM}— All 14 events (includes TeammateIdle, PreCompact)${RESET}`, value: 'high' },
-  { label: `medium  ${DIM}— 12 events (best balance of detail vs overhead)${RESET}`, value: 'medium' },
+  { label: `high    ${DIM}— All 14 events (adds TeammateIdle)${RESET}`, value: 'high' },
+  { label: `medium  ${DIM}— 13 events (best balance of detail vs overhead)${RESET}`, value: 'medium' },
   { label: `low     ${DIM}— 5 events (minimal: start, prompt, permission, stop, end)${RESET}`, value: 'low' },
 ];
 const currentDensityIdx = densityOptions.findIndex(o => o.value === (existing.hookDensity || 'medium'));
@@ -230,7 +219,7 @@ if (hasExistingPassword) {
   if (pwChoice.value === 'keep') {
     passwordHash = existing.passwordHash;
   } else if (pwChoice.value === 'change') {
-    rl.close(); rlClosed = true;
+    rlClosed = true; rl.close();
     console.log(`  ${DIM}Requirements: 8+ chars, uppercase, lowercase, digit, special char${RESET}`);
     let pw;
     while (true) {
@@ -258,7 +247,7 @@ if (hasExistingPassword) {
   ];
   const pwChoice = await choose(PASSWORD_STEP, TOTAL, HEADLESS ? 'Dashboard password (required on a server)' : 'Dashboard password (optional)', pwOptions, pwOptions.length - 1);
   if (pwChoice.value === 'set') {
-    rl.close(); rlClosed = true;
+    rlClosed = true; rl.close();
     console.log(`  ${DIM}Requirements: 8+ chars, uppercase, lowercase, digit, special char${RESET}`);
     let pw;
     while (true) {
@@ -278,7 +267,7 @@ if (hasExistingPassword) {
   }
 }
 
-if (!rlClosed) { rl.close(); rlClosed = true; }
+if (!rlClosed) { rlClosed = true; rl.close(); }
 
 // ── Save config ──
 // Keys this wizard doesn't ask about (phone pairing, MCP, a desktop's own settings) are kept.
@@ -321,7 +310,7 @@ if (shareNew !== null) info(`Share new sessions: ${BOLD}${shareNew.value ? 'On' 
 console.log('');
 info('Installing hooks...');
 try {
-  execSync(`node "${join(__dirname, 'install-hooks.js')}" --density ${configData.hookDensity} --clis ${configData.enabledClis.join(',')}`, {
+  execFileSync(process.execPath, [join(__dirname, 'install-hooks.js'), '--density', configData.hookDensity, '--clis', configData.enabledClis.join(',')], {
     stdio: 'inherit',
     cwd: PROJECT_ROOT,
   });

@@ -36,7 +36,7 @@ export default function DiskChip({ sessionId, compact = false }: { sessionId: st
     <Tooltip
       label="Disk"
       description={`${TONE_WORD[tone]}${summary}. Click to read it again.`}
-      content={disk.path ? <span className={styles.path}>{disk.path}</span> : undefined}
+      content={disk.path ? <span className={styles.path}><bdi dir="ltr">{disk.path}</bdi></span> : undefined}
       placement="bottom"
     >
       <button

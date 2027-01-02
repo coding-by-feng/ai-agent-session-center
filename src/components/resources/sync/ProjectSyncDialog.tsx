@@ -3,6 +3,7 @@
  * setup form. Linked: where it syncs, Compare, the latest review or run (ProjectSyncRun), and
  * Settings for the direction and what is left out, or to remove the link (files stay).
  */
+import { plainError } from '@/lib/requestJson';
 import { useState } from 'react';
 import type { SyncConflictPolicy, SyncDirection, SyncLink } from '@/types/projectSync';
 import type { ResourceProject } from '@/types/resources';
@@ -28,7 +29,7 @@ import PullFromServer from './PullFromServer';
 import type { ProjectSync } from './useProjectSync';
 import styles from '@/styles/modules/ProjectSync.module.css';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+const message = (e: unknown, fallback: string) => plainError(e instanceof Error ? e.message : fallback);
 
 function LinkSettings({
   link,

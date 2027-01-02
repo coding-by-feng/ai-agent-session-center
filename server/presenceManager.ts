@@ -292,7 +292,9 @@ export function claimWorkspaceRestore(args: {
   clientId: string;
   label: string;
   liveSessionCount: number;
-}): { granted: boolean; reason?: 'already-restored'; by?: string; claimedAt?: number } {
+  /** Agent terminals running now (a shell of the Commands tab is not one). */
+  runningTerminals?: number;
+}): { granted: boolean; reason?: 'already-restored' | 'agents-running'; by?: string; claimedAt?: number } {
   const label = sanitizeDeviceLabel(args.label);
 
   // A terminal client never restores the workspace (D10): the first DASHBOARD to connect does,
@@ -310,6 +312,14 @@ export function claimWorkspaceRestore(args: {
         `${restoreClaim.clientId === args.clientId ? ' (same device)' : ''}`,
     );
     return { granted: false, reason: 'already-restored', by, claimedAt: restoreClaim.at };
+  }
+
+  // Nobody holds it because the first browser had nothing to restore, or the person skipped (Jan 2 2027). A restore
+  // starts by closing every terminal, so it is never offered over running agents. Saved cards don't count: after a
+  // restart they are back with nothing running in them, which is what a restore is for.
+  if ((args.runningTerminals ?? 0) > 0) {
+    log.info('presence', `Workspace restore denied for ${label} — ${args.runningTerminals} agent terminal(s) running`);
+    return { granted: false, reason: 'agents-running' };
   }
 
   restoreClaim = { clientId: args.clientId, label, at: now() };

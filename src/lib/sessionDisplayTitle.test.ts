@@ -13,6 +13,14 @@ describe('sessionDisplayTitle', () => {
     expect(sessionDisplayTitle({ title: '', projectName: 'sms-ops' })).toBe('sms-ops');
   });
 
+  it('shows the project for a local session started without a title, and keeps a name that only looks like one', () => {
+    expect(sessionDisplayTitle({ title: 'localhost:/Users/me/work/sms-ops', projectName: 'sms-ops' })).toBe('sms-ops');
+    expect(sessionDisplayTitle({ title: 'box.example:/srv/app', projectName: 'app' })).toBe('box.example:/srv/app');
+    expect(sessionDisplayTitle({ title: 'localhost:3333 is down', projectName: 'app' })).toBe('localhost:3333 is down');
+    expect(sessionDisplayTitle({ title: 'localhost:/api is down', projectName: 'app' })).toBe('localhost:/api is down');
+    expect(sessionDisplayTitle({ title: 'localhost:C:\\work\\app\\', projectName: 'app' })).toBe('app');
+  });
+
   it('treats a whitespace-only title as absent', () => {
     expect(sessionDisplayTitle({ title: '   ', projectName: 'sms-ops' })).toBe('sms-ops');
   });

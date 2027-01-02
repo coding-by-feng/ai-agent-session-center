@@ -4,20 +4,22 @@
  * KillConfirmModal (lib/roomKill.ts, shared with the phone's session drawer).
  * Reports a summary toast.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUiStore, ROOM_KILL_MODAL_ID } from '@/stores/uiStore';
 import { useRoomStore } from '@/stores/roomStore';
 import type { Session } from '@/types';
 import Button from '@/components/ui/Button';
 import styles from '@/styles/modules/Modal.module.css';
+import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { killRoomSessions, liveSubtreeSessions } from '@/lib/roomKill';
 
 /** How many session names to list before collapsing the rest into "+N more". */
 const NAME_LIST_CAP = 8;
 
 const sessionLabel = (s: Session): string =>
-  s.title || s.projectName || s.sessionId.slice(0, 8);
+  sessionDisplayTitle(s);
 
 export default function RoomKillConfirmModal() {
   const activeModal = useUiStore((s) => s.activeModal);
@@ -28,6 +30,8 @@ export default function RoomKillConfirmModal() {
   const [killing, setKilling] = useState(false);
 
   const isOpen = activeModal === ROOM_KILL_MODAL_ID;
+  const box = useRef<HTMLDivElement>(null);
+  useFocusTrap(box, isOpen && roomKillTargetId !== null);
   if (!isOpen || !roomKillTargetId) return null;
 
   const room = rooms.find((r) => r.id === roomKillTargetId);
@@ -61,6 +65,8 @@ export default function RoomKillConfirmModal() {
   return (
     <div className={styles.overlay} onClick={handleCancel}>
       <div
+        ref={box}
+        tabIndex={-1}
         className={styles.panel}
         onClick={(e) => e.stopPropagation()}
         role="dialog"

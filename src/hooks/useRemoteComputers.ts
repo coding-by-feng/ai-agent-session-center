@@ -16,6 +16,7 @@
  *     lands, and does not hold up the fresh check of the new record (`generation`);
  *   · a list read before a pairing, a Connect or a removal is thrown away and read again (`listEpoch`).
  */
+import { plainError } from '@/lib/requestJson';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { showToast } from '@/components/ui/ToastContainer';
 import { withRecord } from '@/lib/remoteComputerRows';
@@ -30,7 +31,7 @@ const WAIT_POLL_MS = 3_000;
 const WAIT_GIVE_UP_MS = 10 * 60_000;
 
 export function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  return plainError(err instanceof Error ? err.message : String(err));
 }
 
 /** A computer whose Allow is being waited for. Several can wait at once, each on its own clock. */

@@ -162,3 +162,19 @@ describe('a push whose body cannot be built', () => {
     expect(putsFor('s1')).toEqual([]);
   });
 });
+
+describe('a push that got no answer', () => {
+  it('is tried again by itself, so a prompt taken out meanwhile does not come back after a reload', async () => {
+    const store = await openWindow();
+    store.getState().setQueue('s1', [mk(1), mk(2)]);
+    await vi.advanceTimersByTimeAsync(500);
+    failing.add('s1');
+    store.getState().remove('s1', 2);
+    await vi.advanceTimersByTimeAsync(500);
+    failing.clear();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(puts.map((p) => p.items.map((i) => i.id))).toEqual([[1, 2], [1], [1]]);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(puts).toHaveLength(3);
+  });
+});

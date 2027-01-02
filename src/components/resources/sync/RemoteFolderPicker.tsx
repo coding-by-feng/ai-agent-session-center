@@ -3,6 +3,7 @@
  * `folder` picks the folder you are in (a link's server folder); `items` ticks folders and files
  * to pull. Credential folders never show; links are listed but not followed.
  */
+import { plainError } from '@/lib/requestJson';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RemoteListing, SyncDevice } from '@/types/projectSync';
 import { projectSyncApi } from '@/lib/projectSyncApi';
@@ -43,7 +44,7 @@ export default function RemoteFolderPicker(props: Props) {
         })
         .catch((e: unknown) => {
           if (ticket === latest.current)
-            setError(e instanceof Error ? e.message : 'Could not read the server folder.');
+            setError(plainError(e instanceof Error ? e.message : 'Could not read the server folder.'));
         });
     },
     [device.id],

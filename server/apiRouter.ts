@@ -338,7 +338,7 @@ function clientLabelFromRequest(req: Request): string {
 
 /** Sessions that are alive right now — the thing a destructive call would destroy. */
 function liveSessionCount(): number {
-  return Object.keys(getAllSessions()).length;
+  return Object.values(getAllSessions()).filter((s) => s.status !== 'ended').length;
 }
 
 // ---- Last-used Username Persistence ----
@@ -1291,8 +1291,12 @@ router.post('/sessions/clear-all', async (req: Request, res: Response) => {
     // The claim check is deliberately NOT "is this a known device": an attacker
     // or a stale client would pass that. Only the single device the server
     // granted the restore to may destroy state.
+    //
+    // `replace` is a person's own answer to "Close them and import" (Header.tsx), on this Mac (requireLocalOnly):
+    // after that there is nothing left to guard against. An automatic restore never sends it.
     const live = liveSessionCount();
-    if (live > 0 && !presence.holdsRestoreClaim(clientIdFromRequest(req))) {
+    const confirmed = (req.body as { replace?: unknown } | undefined)?.replace === true;
+    if (live > 0 && !confirmed && !presence.holdsRestoreClaim(clientIdFromRequest(req))) {
       const owner = presence.getRestoreClaim();
       log.warn(
         'api',
@@ -5449,6 +5453,7 @@ router.post('/workspace/restore-claim', (req: Request, res: Response) => {
     clientId,
     label: clientLabelFromRequest(req),
     liveSessionCount: liveSessionCount(),
+    runningTerminals: getTerminals().filter((t) => !t.isOps).length,
   });
   res.json({ ...result, liveSessions: liveSessionCount() });
 });

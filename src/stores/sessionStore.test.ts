@@ -469,3 +469,38 @@ describe('sessionStore — recentSelectedIds and leaveSession', () => {
     expect(st.recentSelectedIds).toEqual(['b']);
   });
 });
+
+describe('a name or remark the server never got', () => {
+  const toast = vi.hoisted(() => vi.fn());
+  vi.mock('@/components/ui/ToastContainer', () => ({ showToast: toast }));
+  beforeEach(async () => { await new Promise((r) => setTimeout(r, 50)); toast.mockReset(); }); // earlier tests' saves have failed by now
+  afterEach(() => { vi.unstubAllGlobals(); toast.mockReset(); });
+
+  it.each([['offline', () => Promise.reject(new Error('offline'))], ['refused', () => Promise.resolve({ ok: false })]])('puts the old one back and offers Retry (%s)', async (_n, answer) => {
+    const fetchMock = vi.fn(answer);
+    vi.stubGlobal('fetch', fetchMock);
+    const session = { sessionId: 'n1', title: 'Old', remark: 'was', status: 'idle' } as unknown as Session;
+    useSessionStore.setState({ sessions: new Map([['n1', session]]) });
+    useSessionStore.getState().setSessionTitle('n1', 'New');
+    expect(useSessionStore.getState().sessions.get('n1')?.title).toBe('New');
+    await vi.waitFor(() => expect(useSessionStore.getState().sessions.get('n1')?.title).toBe('Old'));
+    expect(toast.mock.calls[0][0]).toBe('Not saved: "New"');
+    toast.mock.calls[0][3].onClick();
+    expect(useSessionStore.getState().sessions.get('n1')?.title).toBe('New');
+    await vi.waitFor(() => expect(toast).toHaveBeenCalledTimes(2));
+    useSessionStore.getState().setSessionRemark('n1', 'note');
+    await vi.waitFor(() => expect(useSessionStore.getState().sessions.get('n1')?.remark).toBe('was'));
+  });
+
+  it.each([
+    ['sharing', 'toggleRemoteVisible', 'remoteVisible', true], ['mute', 'toggleMute', 'muted', false], ['the alert', 'toggleAlert', 'alerted', false],
+    ['the AI popup', 'toggleAiPopup', 'aiPopupEnabled', true], ['the pin', 'togglePin', 'pinned', false],
+  ] as const)('puts %s back and says so when the change did not arrive', async (_n, action, field, was) => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))));
+    useSessionStore.setState({ sessions: new Map([['n2', { sessionId: 'n2', title: 'T', status: 'idle', [field]: was } as unknown as Session]]) });
+    (useSessionStore.getState()[action] as (id: string) => void)('n2');
+    await vi.waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+    expect(toast.mock.calls[0].slice(0, 2)).toEqual(['That change to "T" was not saved', 'error']);
+    expect(useSessionStore.getState().sessions.get('n2')?.[field]).toBe(was);
+  });
+});

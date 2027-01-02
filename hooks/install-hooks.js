@@ -86,7 +86,7 @@ installHooks({
     console.log(`  ${GREEN}\u2713 Done!${RESET}`);
     console.log(`${GREEN}\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500${RESET}`);
     if (!uninstallMode) {
-      console.log(`\n  Start the dashboard: ${BOLD}npm start${RESET}\n`);
+      console.log(`\n  Start the dashboard: ${BOLD}${process.env.AASC_HEADLESS === '1' ? 'aasc-server serve' : 'npm start'}${RESET}\n`);
     }
     process.exit(0);
   } else {

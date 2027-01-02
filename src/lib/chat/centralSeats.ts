@@ -1,4 +1,5 @@
 /** centralSeats.ts — the built-in central sessions a phone can start, and the agents that can run one. */
+import { plainError } from '@/lib/requestJson';
 import type { BuiltinSeatId } from '@/types/central';
 import type { CentralCli } from '@/lib/macSettings';
 
@@ -12,4 +13,4 @@ export const CENTRAL_CLIS: readonly { cli: CentralCli; label: string }[] = [
   { cli: 'claude', label: 'Claude' }, { cli: 'codex', label: 'Codex' }, { cli: 'opencode', label: 'OpenCode' },
 ];
 
-export const centralErrorText = (e: unknown): string => (e instanceof Error ? e.message : 'That didn’t work. Try again.');
+export const centralErrorText = (e: unknown): string => plainError(e instanceof Error ? e.message : 'That didn’t work. Try again.');

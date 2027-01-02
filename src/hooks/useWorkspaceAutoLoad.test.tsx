@@ -4,10 +4,17 @@ import { useWorkspaceAutoLoad } from './useWorkspaceAutoLoad';
 import RestorePickerModal from '@/components/modals/RestorePickerModal';
 import { useWsStore } from '@/stores/wsStore';
 import { useSessionStore } from '@/stores/sessionStore';
+import { usePresenceStore } from '@/stores/presenceStore';
+import { useRoomStore } from '@/stores/roomStore';
+import { getClientId } from '@/lib/deviceIdentity';
+import { _resetRoomSyncForTests } from '@/lib/roomSync';
 import type { Session } from '@/types';
 import { dismissInterrupted, getInterruptedOffer } from '@/lib/interruptedRestore';
+import { showToast } from '@/components/ui/ToastContainer';
 import { isContinuing, releaseContinue } from '@/lib/continuingSessions';
 import { noteContinued, setAutoResumeAll, setContinueWorking } from '@/lib/restoreChoices';
+
+vi.mock('@/components/ui/ToastContainer', () => ({ showToast: vi.fn() }));
 
 function Harness() { useWorkspaceAutoLoad(); return <RestorePickerModal />; }
 const requests: string[] = [];
@@ -44,6 +51,66 @@ it('still offers snapshot recovery for an ordinary standalone desktop', async ()
   expect(requests).toContain('/api/workspace/load');
   expect(screen.getByRole('dialog', { name: 'Restore workspace' })).toBeInTheDocument();
   expect(requests).not.toContain('/api/sessions/clear-all');
+});
+
+describe('a page opened while agents run', () => {
+  const room = (sessionIds: string[]) => ({ id: 'r1', name: 'A', sessionIds, collapsed: false, createdAt: 1, roomIndex: 0 });
+  /** What the page shows after the server refuses the restore. */
+  async function rooms(server: object[], saved: object[], mine: object[], skip?: () => void) {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('restore-claim')) return { ok: true, status: 200, json: async () => (skip ? { granted: true } : { granted: false, reason: 'agents-running' }) };
+      if (url.endsWith('/workspace/load')) return { ok: true, status: 200, json: async () => ({ version: 1, exportedAt: 5, sessions: skip ? [{ originalSessionId: 's', title: 'Saved', sshConfig: { command: 'claude' } }] : [], rooms: saved }) };
+      return { ok: true, status: 200, json: async () => ({ ok: true, revision: 4, rooms: server }) };
+    }));
+    usePresenceStore.setState({ received: true, workspaceWriter: getClientId() });
+    useRoomStore.setState({ rooms: mine as never });
+    render(<Harness />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    if (skip) { act(skip); await act(async () => { await vi.advanceTimersByTimeAsync(100); }); }
+    return useRoomStore.getState().rooms.map((r) => r.sessionIds);
+  }
+  afterEach(() => { _resetRoomSyncForTests(); usePresenceStore.setState({ received: false, workspaceWriter: null }); useRoomStore.setState({ rooms: [] }); });
+
+  it('keeps a session in the room it was moved to after the workspace was last saved', async () => {
+    expect(await rooms([room(['live-conversation'])], [room([])], [room(['live-conversation'])])).toEqual([['live-conversation']]);
+  });
+  it('takes the running list, not an older one this browser kept', async () => {
+    expect(await rooms([room(['live-conversation'])], [room([])], [room(['old'])])).toEqual([['live-conversation']]);
+  });
+  it('takes the running list too when the person skips the restore: an empty one of its own would wipe everyone\'s rooms', async () => {
+    const skip = () => screen.getByRole('button', { name: /Skip/ }).click();
+    expect(await rooms([room(['live-conversation'])], [room([])], [], skip)).toEqual([['live-conversation']]);
+  });
+  it('keeps its own rooms when the server has none, and reads the saved ones only when it has none either', async () => {
+    expect(await rooms([], [room([])], [room(['live-conversation'])])).toEqual([['live-conversation']]);
+    cleanup(); _resetRoomSyncForTests();
+    expect(await rooms([], [room([])], [])).toHaveLength(1);
+  });
+});
+
+describe('a restore the server did not take', () => {
+  afterEach(() => { _resetRoomSyncForTests(); usePresenceStore.setState({ received: false, workspaceWriter: null }); useRoomStore.setState({ rooms: [] }); localStorage.clear(); });
+  it.each([
+    ['refused', () => Promise.resolve({ ok: false, status: 409, json: async () => ({ liveSessions: 2 }) })],
+    ['unanswered', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('%s: says so, keeps the rooms the server has, and still knows who was working', async (_what, answer) => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/clear-all')) return answer();
+      if (url.endsWith('restore-claim')) return { ok: true, status: 200, json: async () => ({ granted: true }) };
+      if (url.endsWith('/workspace/load')) return { ok: true, status: 200, json: async () => ({ version: 1, exportedAt: 5, closedCleanly: true, rooms: [], sessions: [{ originalSessionId: 's', title: 'Saved', status: 'working', sshConfig: { command: 'claude' } }] }) };
+      return { ok: true, status: 200, json: async () => ({ ok: true, revision: 4, rooms: [{ id: 'r1', name: 'A', sessionIds: ['live-conversation'], collapsed: false, createdAt: 1, roomIndex: 0 }] }) };
+    }));
+    usePresenceStore.setState({ received: true, workspaceWriter: getClientId() });
+    useRoomStore.setState({ rooms: [] });
+    vi.mocked(showToast).mockClear();
+    render(<Harness />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    act(() => screen.getByRole('button', { name: /Resume all/ }).click());
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(vi.mocked(showToast).mock.calls.map((c) => c[1])).toEqual(['error']);
+    expect(useRoomStore.getState().rooms.map((r) => r.name)).toEqual(['A']);
+    expect(localStorage.getItem('restore-picker:continued-save')).toBeNull();
+  });
 });
 
 describe('sessions that were working', () => {

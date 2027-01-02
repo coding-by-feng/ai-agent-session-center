@@ -3,6 +3,7 @@
  * owes, then the run and its progress, Retry for what failed, and Undo. Only the latest run of a
  * link can run or be undone, so the dialog shows no other.
  */
+import { plainError } from '@/lib/requestJson';
 import { useCallback, useEffect, useState } from 'react';
 import type {
   SyncAction,
@@ -183,7 +184,7 @@ export default function ProjectSyncRun({
         if (p.total > 0 && p.offset >= p.total) setPage(Math.max(1, Math.ceil(p.total / PAGE)));
         else setEntries({ list: p.entries, total: p.total });
       })
-      .catch((e) => alive && setError(e instanceof Error ? e.message : 'Could not load the plan.'));
+      .catch((e) => alive && setError(plainError(e instanceof Error ? e.message : 'Could not load the plan.')));
     return () => {
       alive = false;
     };
@@ -208,7 +209,7 @@ export default function ProjectSyncRun({
       } catch (e) {
         if (e instanceof SyncRequestError && isAskCode(e.code))
           setAsk({ code: e.code, message: e.message });
-        else setError(e instanceof Error ? e.message : 'Request failed.');
+        else setError(plainError(e instanceof Error ? e.message : 'Request failed.'));
       } finally {
         setBusy(false);
       }

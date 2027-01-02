@@ -10,6 +10,7 @@
  */
 import { useEffect, useRef } from 'react';
 import { useSessionSwitchHold } from '@/hooks/useSessionSwitchHold';
+import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { isMac } from '@/lib/shortcutKeys';
 import { statusColor, statusLabel, statusOrCompacting } from '@/lib/sessionStatusStyle';
 import { frameAge } from '@/lib/remoteStrip';
@@ -33,7 +34,7 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 function sessionName(s: Session): string {
-  return s.title || s.projectName || s.sessionId.slice(0, 8);
+  return sessionDisplayTitle(s);
 }
 
 /** Another computer's shared session: keep its computer visible even between local rows. */

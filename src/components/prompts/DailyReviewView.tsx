@@ -18,7 +18,7 @@ import TextInput from '@/components/ui/TextInput';
 import { useSessionStore } from '@/stores/sessionStore';
 import { formatDayLabel, isDayKey, localDayKey, shiftDay } from '@/lib/dailyReview';
 import { fetchDailyReview, requestDailySummary } from '@/lib/dailyReviewApi';
-import { canRetry } from '@/lib/requestJson';
+import { canRetry, plainError } from '@/lib/requestJson';
 import type { DailyReview } from '@/types/dailyReview';
 import DailySummaryCard from './DailySummaryCard';
 import DailyReviewTree from './DailyReviewTree';
@@ -74,7 +74,7 @@ export default function DailyReviewView({ viewSwitch }: { viewSwitch: ReactNode 
       // Shown at once; the read that follows confirms it (and the server's own `summarizing` flag).
       queryClient.setQueryData<DailyReview>(['daily-review', target], (old) => (old ? { ...old, summary: written } : old));
     } catch (err: unknown) {
-      setFailure({ day: target, message: err instanceof Error ? err.message : 'Could not summarize this day.' });
+      setFailure({ day: target, message: plainError(err instanceof Error ? err.message : 'Could not summarize this day.') });
     } finally {
       setAsking(null);
       void queryClient.invalidateQueries({ queryKey: ['daily-review', target] });

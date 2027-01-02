@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { plainError } from '@/lib/requestJson';
 import styles from '@/styles/modules/Modal.module.css';
 
 /** A single button on a toast (e.g. "Restore"). Clicking it runs once and dismisses the toast. */
@@ -29,7 +30,7 @@ export function showToast(
 ): void {
   const toast: Toast = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    message,
+    message: plainError(message, 'AASC isn’t answering, so this may not have worked. Try again in a moment.'),
     type,
     duration,
     ...(action ? { action } : {}),

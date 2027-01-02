@@ -22,6 +22,8 @@ import { useEffect, useRef } from 'react';
 import { hostedParent } from '@/lib/hosted';
 import { useWsStore } from '@/stores/wsStore';
 import { useUiStore } from '@/stores/uiStore';
+import { showToast } from '@/components/ui/ToastContainer';
+import { plainError } from '@/lib/requestJson';
 import { useRoomStore } from '@/stores/roomStore';
 import { loadFromConfig, importSnapshot, setRestorePending, type SessionSnapshot } from '@/lib/workspaceSnapshot';
 import { canGoOn, continueInterrupted, offerInterrupted, pickInterrupted } from '@/lib/interruptedRestore';
@@ -29,7 +31,7 @@ import { holdForContinue, releaseContinue } from '@/lib/continuingSessions';
 import { getAutoResumeAll, getContinueWorking, noteContinued, savedAtQuit } from '@/lib/restoreChoices';
 import { reportWorkspaceLoadErrors } from '@/components/ui/WorkspaceLoadingOverlay';
 import { claimWorkspaceRestore, releaseWorkspaceRestore } from '@/lib/presenceClient';
-import { hasServerRooms } from '@/lib/roomSync';
+import { adoptServerRooms, hasServerRooms, isRoomWriter } from '@/lib/roomSync';
 import { requestRestoreSelection } from '@/components/modals/RestorePickerModal';
 
 export function useWorkspaceAutoLoad(): void {
@@ -63,9 +65,11 @@ export function useWorkspaceAutoLoad(): void {
         // Operational info, not debug noise: this line is how you tell a
         // "viewer" device apart from one whose restore silently failed.
         console.info(
-          `[workspace] Restore skipped — already owned by ${claim.by ?? 'another device'}` +
+          `[workspace] Restore skipped — ${claim.reason === 'agents-running' ? 'agents are running' : `already owned by ${claim.by ?? 'another device'}`}` +
             ` (${claim.liveSessions ?? 0} live session(s)). This device is a viewer.`,
         );
+        // Before the writer may push (setRestorePending): its first push would replace the newer list on the server.
+        await adoptServerRooms();
         setRestorePending(false);
         // Rooms ONLY — never sessions. Rooms live in each client's
         // localStorage, so a viewer device (a phone on the LAN) otherwise
@@ -83,8 +87,9 @@ export function useWorkspaceAutoLoad(): void {
         //
         // Skipped once the room list has come from the server (lib/roomSync.ts):
         // that is the writer's current list, and the saved snapshot can only be
-        // older than it.
-        if (hasServerRooms()) return;
+        // older than it. The writer's own rooms are newer than the save too: reading it back undid every move made
+        // since (Jan 2 2027).
+        if (hasServerRooms() || (isRoomWriter() && useRoomStore.getState().rooms.length > 0)) return;
         try {
           const snapshot = await loadFromConfig();
           const rooms = snapshot?.rooms ?? [];
@@ -98,6 +103,7 @@ export function useWorkspaceAutoLoad(): void {
         return;
       }
 
+      let importing = false;
       try {
         const snapshot = await loadFromConfig();
         if (!snapshot || snapshot.sessions.length === 0) {
@@ -163,8 +169,6 @@ export function useWorkspaceAutoLoad(): void {
         const restoreStartedAt = Date.now();
         // A pinned session comes back even when it was left unticked; that one is asked about.
         const goesOn = (s: SessionSnapshot): boolean => goOn === true && canGoOn(s) && (picked === null || picked.has(s.originalSessionId));
-        // Whatever they go on with now, this save no longer says how they ended.
-        noteContinued(snapshot);
         // Clear any stale failed-titles from a previous load before we start.
         reportWorkspaceLoadErrors([]);
         startWorkspaceLoad(willLaunch);
@@ -173,7 +177,8 @@ export function useWorkspaceAutoLoad(): void {
         // failedTitles }.  The legacy onComplete callback signature is preserved
         // for compatibility, but we prefer the return value as the source of
         // truth so we know exactly which sessions failed.
-        const { created, failed, failedTitles } = await importSnapshot(
+        importing = true;
+        const { created, failed, failedTitles, refused } = await importSnapshot(
           snapshot,
           {
             onProgress: (done, _total, currentTitle) => {
@@ -192,6 +197,10 @@ export function useWorkspaceAutoLoad(): void {
           },
           sessionFilter,
         );
+
+        if (refused) throw new Error('AASC already has open sessions, so nothing was reopened. Reload the page to try again.');
+        // Whatever they go on with now, this save no longer says how they ended.
+        noteContinued(snapshot);
 
         if (created > 0 || failed > 0) {
           // intentional: workspace load summary is operational info, not a debug log
@@ -217,12 +226,14 @@ export function useWorkspaceAutoLoad(): void {
           // Brief delay so the bar reaches 100% visually before dismissing
           setTimeout(finishWorkspaceLoad, 600);
         }
-      } catch {
-        // Silent failure — auto-load is best-effort. Hand the claim back so a
+      } catch (err) {
+        if (importing) showToast(plainError(err instanceof Error ? err.message : String(err), 'AASC isn’t answering, so nothing was reopened. Reload the page to try again.'), 'error');
+        // Otherwise silent — auto-load is best-effort. Hand the claim back so a
         // reload can retry: a claim held by a client whose restore died would
         // otherwise make the workspace permanently un-restorable for this
         // server lifetime.
         for (const { terminalId } of restored) releaseContinue(terminalId);
+        importing = false; // nothing of the save is in place: take the rooms the server has
         void releaseWorkspaceRestore();
         useUiStore.getState().finishWorkspaceLoad();
       } finally {
@@ -230,6 +241,9 @@ export function useWorkspaceAutoLoad(): void {
         // regardless of which branch (success, cancel, error, or early-return)
         // we exit through. Without this, a WS reconnect that cancels the 1s
         // startup timer would leave _restorePending=true permanently.
+        // Nothing was restored: take the rooms the server has first. This window may save the list from now on, and a
+        // new browser's own is empty: pressing Skip there wiped every room (Jan 2 2027).
+        if (!importing) await adoptServerRooms();
         setRestorePending(false);
       }
     }, 1000);

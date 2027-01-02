@@ -11,6 +11,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { CanvasAddon } from '@xterm/addon-canvas';
 import { SearchAddon } from '@xterm/addon-search';
 import { terminalTypography } from '@/components/terminal/themes';
+import { createKeyBurst, type KeyBurst } from '@/lib/keyBurst';
 import { phoneTerminalTheme } from '@/lib/phoneThemes';
 import { useUiStore } from '@/stores/uiStore';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -57,6 +58,8 @@ interface ActiveTerminal {
   resizeObserver: ResizeObserver;
   /** Sends a window resize to the PTY only once the size has settled (ptyResizeSettle.ts, Nov 18 2026). */
   ptyResize: PtyResizeSettler;
+  /** Keys typed faster than the server takes them, sent in groups (keyBurst.ts). */
+  keys: KeyBurst;
   /** Watches container visibility so we can refit+repaint when the tab is switched
    *  back to terminal. Without this, xterm's canvas stays blank because
    *  display:none → display:flex doesn't reliably trigger a useful ResizeObserver
@@ -864,6 +867,7 @@ export function useTerminal({ ws, palette, projectPath, onFindRequest, sshHost =
       pendingOutputRef.current.delete(`__active__${terminalId}`);
       activeRef.current.resizeObserver.disconnect();
       activeRef.current.ptyResize.cancel();
+      activeRef.current.keys.flush();
       activeRef.current.visibilityObserver?.disconnect();
       disposeAfterOpenTimers(activeRef.current.term);
       activeRef.current = null;
@@ -1304,21 +1308,26 @@ export function useTerminal({ ws, palette, projectPath, onFindRequest, sshHost =
         // Its parser handlers go with the terminal, so it needs no dispose here.
         const mouseGuard = installAltScreenMouseReset(term);
         term.onSelectionChange(() => { selectionSeqRef.current += 1; });
+        const keys = createKeyBurst((data) => {
+          if (!wsRef.current || wsRef.current.readyState !== 1) return;
+          // A typed key (not a paste): its echo may skip the frame batch.
+          const typed = data.length <= TYPED_KEY_MAX;
+          if (typed) echoCreditRef.current = grantEchoCredit(performance.now());
+          const probe = typed ? probeRef.current?.noteKey(performance.now()) ?? null : null;
+          wsRef.current.send(JSON.stringify(probe === null
+            ? { type: 'terminal_input', terminalId, data }
+            : { type: 'terminal_input', terminalId, data, probe }));
+        });
         term.onData((raw) => {
           const data = mouseGuard.filterInput(raw);
           if (data === null) return;
           const tap = inputTapRef.current;
           if (tap && !pastingRef.current) tap.onData(data, readCaretContext(term));
           if (!wsRef.current || wsRef.current.readyState !== 1) return;
-          if (data.length <= CHUNK_SIZE) {
-            // A typed key (not a paste): its echo may skip the frame batch.
-            const typed = data.length <= TYPED_KEY_MAX;
-            if (typed) echoCreditRef.current = grantEchoCredit(performance.now());
-            const probe = typed ? probeRef.current?.noteKey(performance.now()) ?? null : null;
-            wsRef.current.send(JSON.stringify(probe === null
-              ? { type: 'terminal_input', terminalId, data }
-              : { type: 'terminal_input', terminalId, data, probe }));
+          if (data.length <= TYPED_KEY_MAX) {
+            keys.push(data);
           } else {
+            keys.flush();
             const ws = wsRef.current;
             for (let i = 0; i < data.length; i += CHUNK_SIZE) {
               const chunk = data.slice(i, i + CHUNK_SIZE);
@@ -1411,7 +1420,7 @@ export function useTerminal({ ws, palette, projectPath, onFindRequest, sshHost =
         });
         visibilityObserver.observe(container);
 
-        activeRef.current = { terminalId, term, fitAddon, searchAddon, resizeObserver, ptyResize, visibilityObserver, layoutReady: false, pendingScrollRestore };
+        activeRef.current = { terminalId, term, fitAddon, searchAddon, resizeObserver, ptyResize, keys, visibilityObserver, layoutReady: false, pendingScrollRestore };
         echoCreditRef.current = null;
         probePaintRef.current = false;
         probeRef.current = isTypingProbeEnabled() ? createTypingProbe(terminalId) : null;
@@ -2058,6 +2067,7 @@ export function useTerminal({ ws, palette, projectPath, onFindRequest, sshHost =
         activeRef.current.resizeObserver.disconnect();
         activeRef.current.visibilityObserver?.disconnect();
         activeRef.current.ptyResize.cancel();
+        activeRef.current.keys.flush();
         disposeAfterOpenTimers(activeRef.current.term);
         activeRef.current = null;
       }
