@@ -59,6 +59,7 @@ import { retainRecentProjects, isMostRecentProject } from '@/lib/mountedProjects
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { openTerminalPopupFallback } from '@/lib/popoutTerminalWindow';
 import { restartNeedsConfirm, restartConfirmMessage, requestSessionRestart } from '@/lib/restartSession';
+import { canMakeGlobalCentral, makeGlobalCentralMessage, requestMakeGlobalCentral } from '@/lib/makeGlobalCentral';
 import { showToast } from '@/components/ui/ToastContainer';
 import { isNativeMobileApp } from '@/lib/platform';
 import { IS_LITE } from '@/lib/edition';
@@ -267,6 +268,22 @@ export const TerminalContent = memo(function TerminalContent({
     }
   }, [sessionId]);
 
+  // Only a window that may start a central offers it (never a phone or another computer), as the picker in New Session.
+  const centralsHere = useMcpStore((s) => s.available === true) && !isNativeMobileApp() && !IS_LITE && !IS_LITE_CLIENT;
+  const handleMakeGlobalCentral = useCallback(async () => {
+    const live = useSessionStore.getState().sessions.get(sessionId);
+    const name = sessionDisplayTitle(live);
+    if (!window.confirm(makeGlobalCentralMessage(name, live))) return;
+    setRestartPendingFor(sessionId);
+    try {
+      const result = await requestMakeGlobalCentral(sessionId);
+      if (result.ok) showToast(`★ ${result.name ?? name} is now a Global central`, 'success');
+      else showToast(`${name}: ${result.error}`, 'error');
+    } finally {
+      setRestartPendingFor((pending) => (pending === sessionId ? null : pending));
+    }
+  }, [sessionId]);
+
   const handleFork = useCallback(() => {
     fetch(`/api/sessions/${sessionId}/fork`, { method: 'POST' })
       .then((r) => r.json())
@@ -308,9 +325,11 @@ export const TerminalContent = memo(function TerminalContent({
             onReconnect={canReconnect ? handleReconnect : undefined}
             onFork={isForkableCli ? handleFork : undefined}
             onClone={handleClone}
-            onRestart={isSSH && terminalId && !session?.isFork ? handleRestart : undefined}
+            // A fork that was made a central has a conversation of its own to come back to (server/sessionRestart.ts).
+            onRestart={isSSH && terminalId && (!session?.isFork || session.central) ? handleRestart : undefined}
             restartPending={restartPendingFor === sessionId}
             switchAgentSessionId={(!IS_LITE || IS_LITE_CLIENT) && isSSH && terminalId && !session?.isFork && !session?.isFloating && !session?.central ? sessionId : undefined}
+            onMakeGlobalCentral={centralsHere && session && canMakeGlobalCentral(session) ? handleMakeGlobalCentral : undefined}
             onPopOut={terminalId && !isNativeMobileApp() ? handlePopOut : undefined}
             projectPath={projectPath}
             originSessionId={sessionId}

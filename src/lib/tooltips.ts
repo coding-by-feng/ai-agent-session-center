@@ -131,6 +131,10 @@ export const tooltips = {
     description: 'Quit the agent in this terminal and reconnect the same session in a fresh one, '
       + 'with the same name, model and effort. Asks first if it is mid-turn.',
   },
+  termMakeGlobalCentral: {
+    label: 'Make Global Central',
+    description: 'Let this session read and steer every session on this Mac. It restarts in the same conversation.',
+  },
   termNewSession: {
     label: 'New session like this',
     description: 'Start a new session reusing this session’s command, working directory, and config.',

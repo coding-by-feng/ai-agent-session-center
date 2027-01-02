@@ -156,6 +156,8 @@ export interface TerminalConfig {
   /** The card's place in PINNED (Session.pinOrder), carried through a restore or respawn with `pinned`. */
   pinOrder?: number;
   muted?: boolean;
+  /** Private from every team (Session.groupPrivate), carried through a restore and a respawn. Only ever `true`. */
+  groupPrivate?: boolean;
   /**
    * The person's hands-off switch (server/mcp): no central may type into, task or queue for the session.
    * Carried through a workspace restore like `muted`; only ever `true`, since absent already means steerable.

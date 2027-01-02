@@ -73,6 +73,17 @@ describe('TerminalToolbar — eight buttons, the rest in More by name', () => {
     expect(all.onRestart).not.toHaveBeenCalled();
   });
 
+  it('offers Make Global Central by name, and not while a restart is under way', () => {
+    const onMakeGlobalCentral = vi.fn();
+    const { rerender } = render(<TerminalToolbar {...base} {...all} onMakeGlobalCentral={onMakeGlobalCentral} restartPending />);
+    openMore();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Make Global Central' }));
+    expect(onMakeGlobalCentral).not.toHaveBeenCalled();
+    rerender(<TerminalToolbar {...base} {...all} onMakeGlobalCentral={onMakeGlobalCentral} />);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Make Global Central' }));
+    expect(onMakeGlobalCentral).toHaveBeenCalledTimes(1);
+  });
+
   it('says how to leave the Formatted view while it is open', () => {
     render(<TerminalToolbar {...base} {...all} readerOpen />);
     openMore();

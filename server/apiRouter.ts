@@ -22,7 +22,7 @@ function str(val: unknown): string {
   if (Array.isArray(val)) return String(val[0] ?? '');
   return val != null ? String(val) : '';
 }
-import { findClaudeProcess, killSession, archiveSession, setSessionTitle, setSessionCentralName, setSessionRemark, setSessionPinned, setPinnedOrder, setSessionRecap, setSessionRemoteVisible, setSessionAiPopupEnabled, setSessionHookLevel, setSessionAlertLevel, setSessionCardEffect, setSessionAccentColor, setSessionCharacterModel, setSummary, getSession, getAllSessions, detectSessionSource, createTerminalSession, findActiveSessionByConfig, deleteSessionFromMemory, clearAllSessions, resumeSession, reconnectSessionTerminal, reconnectOpsTerminal, registerSessionAlias, resolveSessionId, resumeQueueAfterCancel, syncPlanUsage, getSessionIdByTerminalId, getSessionByTerminalId, clearSessionCentral, hasSplitTwin, healSplitCard, setLaunchResumeId, resumableIdOf, setSessionAgent } from './sessionStore.js';
+import { findClaudeProcess, killSession, archiveSession, setSessionGroupPrivate, setSessionTitle, setSessionCentralName, setSessionRemark, setSessionPinned, setPinnedOrder, setSessionRecap, setSessionRemoteVisible, setSessionAiPopupEnabled, setSessionHookLevel, setSessionAlertLevel, setSessionCardEffect, setSessionAccentColor, setSessionCharacterModel, setSummary, getSession, getAllSessions, detectSessionSource, createTerminalSession, findActiveSessionByConfig, deleteSessionFromMemory, clearAllSessions, resumeSession, reconnectSessionTerminal, reconnectOpsTerminal, registerSessionAlias, resolveSessionId, resumeQueueAfterCancel, syncPlanUsage, getSessionIdByTerminalId, getSessionByTerminalId, clearSessionCentral, hasSplitTwin, healSplitCard, setLaunchResumeId, resumableIdOf, setSessionAgent } from './sessionStore.js';
 import { planSwitch, prepareHandoff, switchRefusal } from './agentSwitch.js';
 import { noSessionIdError, relaunchLosesNothing } from './restartGuard.js';
 import { config as serverConfig, CONFIG_PATH as SERVER_CONFIG_PATH, CONFIG_DIR as SERVER_DATA_DIR } from './serverConfig.js';
@@ -105,6 +105,7 @@ import { restoreWorker } from './mcp/workerRestore.js';
 import { workers } from './mcp/workers.js';
 import { disownSession, sessionLaunchOf } from './sessionLaunch.js';
 import { isMcpEnabled } from './mcp/runtime.js';
+import { planPromotion } from './mcp/promote.js';
 import { relaunchLineOf, TERMINAL_OPEN_CODE } from './mcp/relaunchRule.js';
 import { typedAsWords } from './shellWords.js';
 import { noteTerminalCloser } from './mcp/closedBy.js';
@@ -128,6 +129,8 @@ import { createCommandUsage, usageForEntries, usageScope } from './commandUsage.
 import { getCodexModelCatalog } from './codexModelCatalog.js';
 import { getClaudeModelCatalog } from './claudeModelCatalog.js';
 import { readClaudeTranscript, resolveResumableClaudeSessionId } from './extractPreviousAnswer.js';
+import { codexRolloutOnDisk } from './codexRollout.js';
+import { expandHome } from './mobile/homeFolders.js';
 import { planHistoryResume } from './historyResume.js';
 import { locateTranscript, transcriptCliOf } from './chat/transcriptLocator.js';
 import { markTranscriptSecrets } from './chat/transcriptMarks.js';
@@ -451,8 +454,14 @@ function stripCodexSessionSubcommand(command: string): string {
     .trim();
 }
 
+/** Does the session run here, so that this disk says whether its conversation exists? */
+function isOnThisMachine(session: { sshConfig?: { host?: string } }): boolean {
+  const host = session.sshConfig?.host;
+  return !host || host === 'localhost' || host === '127.0.0.1';
+}
+
 /**
- * True when the `|| <baseCmd>` fallback is provably unreachable, i.e. the
+ * True when the `|| <baseCmd>` fallback is not needed, i.e. the
  * transcript `--resume` needs is sitting on THIS machine's disk right now.
  *
  * The fallback exists only because the server usually cannot tell in advance
@@ -461,7 +470,10 @@ function stripCodexSessionSubcommand(command: string): string {
  * with 38% of it a verbatim copy, which wraps onto a second line in the
  * 120-column PTY and reads as garbled, duplicated text.
  *
- * Deliberately conservative — it only ever REMOVES a branch we know cannot run:
+ * And it does harm when the resumed CLI is KILLED: the shell reads that as a failed resume and starts a blank
+ * agent, whose SessionStart re-keys the card away from its conversation (Jan 2 2027, 18 killed sessions).
+ *
+ * Deliberately conservative — it only ever REMOVES a branch we know is not wanted:
  *   - remote sessions are excluded outright (their transcript is on another host,
  *     so a local `existsSync` says nothing about it);
  *   - a *negative* answer keeps the fallback, because the encoded-project-dir
@@ -472,8 +484,7 @@ function resumeIsCertain(
   session: { projectPath?: string; transcriptPath?: string | null; sshConfig?: { host?: string } },
   sessionId: string,
 ): boolean {
-  const host = session.sshConfig?.host;
-  if (host && host !== 'localhost' && host !== '127.0.0.1') return false;
+  if (!isOnThisMachine(session)) return false;
   if (!session.projectPath) return false;
   return resolveResumableClaudeSessionId(sessionId, session.projectPath, session.transcriptPath) !== null;
 }
@@ -562,9 +573,11 @@ function buildResumeLine(session: { startupCommand?: string; sshCommand?: string
     // Same rationale as the Claude branch below: fall back to a FRESH codex, NOT
     // `codex resume --last`, which would resume an UNRELATED most-recent session
     // in this dir and hijack it on restore.
-    return canUseSessionId
-      ? `${baseCmd} resume '${safeId}' || ${baseCmd}`
-      : baseCmd;
+    if (!canUseSessionId) return baseCmd;
+    // Its rollout verified on disk: as for Claude below, no fallback. A killed resume would run it, and the card
+    // would be re-keyed to the blank thread it starts.
+    if (isOnThisMachine(session) && codexRolloutOnDisk(sessionId)) return `${baseCmd} resume '${safeId}'`;
+    return `${baseCmd} resume '${safeId}' || ${baseCmd}`;
   }
 
   if (commandStartsWithCli(originalCmd, 'claude')) {
@@ -713,6 +726,8 @@ const terminalCreateSchema = z.object({
   muted: z.boolean().optional(),
   /** The person's hands-off switch (server/mcp), carried through a restore like `muted`. Only ever `true` here. */
   handsOff: z.boolean().optional(),
+  /** Private from every team (Session.groupPrivate), carried through a restore and a respawn. Only ever `true`. */
+  groupPrivate: z.boolean().optional(),
   /** The Automation mark (server/sessionHookLevel.ts), carried through a restore. Anything but 'lite' is dropped, never a 400. */
   hookLevel: z.literal('lite').optional().catch(undefined),
   alerted: z.boolean().optional(),
@@ -779,6 +794,9 @@ const restartSessionSchema = z.object({
   /** Come back without asking for anything (Claude's bypass): a running session can't be switched to it. */
   permissionMode: z.literal('bypassPermissions').optional(),
 });
+
+/** A request that only has to be meant. */
+const confirmedSchema = z.object({ confirm: z.literal(true) });
 
 /** Switch agent (agentSwitch.ts): the CLI the card runs next. A JSON body, so it needs a preflight, like restart. */
 const switchAgentSchema = z.object({
@@ -1582,6 +1600,22 @@ function centralAskOf(
 }
 
 /**
+ * The terminal the card `originalSessionId` left behind, for a request that brings that card back: its agent has
+ * ended, it carries this central, and no other running card uses the terminal. Only its shell is left there, so the
+ * central attached to it is the card's own to move (a pinned respawn, Jan 2 2027: two Globals came back plain,
+ * refused over their own terminals). Null otherwise: a central that runs stays where it is.
+ */
+function leftBehindTerminal(originalSessionId: string | undefined, centralId: string): string | null {
+  const card = originalSessionId === undefined ? null : getSession(originalSessionId);
+  if (!card || card.status !== SESSION_STATUS.ENDED || card.central?.centralId !== centralId) return null;
+  const terminalId = card.terminalId ?? card.lastTerminalId ?? null;
+  if (terminalId === null) return null;
+  const shared = Object.values(getAllSessions()).some((other) =>
+    other.sessionId !== card.sessionId && other.status !== SESSION_STATUS.ENDED && other.terminalId === terminalId);
+  return shared ? null : terminalId;
+}
+
+/**
  * How a workspace restore or a pinned respawn names the session it brings back in a log line: its saved id,
  * when that is shaped like one (the body's `originalSessionId` is not otherwise checked).
  */
@@ -1966,6 +2000,75 @@ router.post('/sessions/:id/restart-terminal', async (req: Request, res: Response
     const msg = err instanceof Error ? err.message : String(err);
     log.error('api', `Restart terminal failed: ${msg}`);
     res.status(500).json({ ok: false, error: 'Failed to restart the session' });
+  }
+});
+
+// Make Global Central (Jan 2 2027, mcp/promote.ts): the session is relaunched on its own card, resuming the same
+// conversation, as a new Global central. Like every NEW central, only this Mac may ask for one, and a central never may.
+router.post('/sessions/:id/make-global-central', async (req: Request, res: Response) => {
+  // Before the body is read, as in POST /terminals. Lower-cased: the header's value is the caller's own.
+  if (str(req.headers['x-aasc-client-id']).toLowerCase().startsWith(MCP_CLIENT_PREFIX)) {
+    log.warn('api', 'Refused to make a session a central for a central');
+    res.status(403).json({ ok: false, code: 'CENTRAL_FROM_CENTRAL', error: 'A central session cannot make another session a central.' });
+    return;
+  }
+  if (!requestIsLocal(req)) {
+    res.status(403).json({ ok: false, error: CENTRAL_LOCAL_ONLY });
+    return;
+  }
+  // An explicit JSON body, like restart's: it needs a preflight, so no web page can fire it.
+  const body = validateBody(confirmedSchema, req.body, res);
+  if (!body) return;
+  const session = getSession(str(req.params.id));
+  if (!session) { res.status(404).json({ ok: false, error: 'Session not found' }); return; }
+  if (refuseSeatHeld(session, res)) return;
+  // For a fork, the conversation it has of its own, never the one it was forked from.
+  const known = session.isFork ? forkParentIdOf(session) : resumableIdOf(session);
+  const resumeId = session.isFork && known === session.originSessionId ? null : known;
+  if (!/^[a-zA-Z0-9_-]+$/.test(session.sessionId) || (resumeId !== null && !/^[a-zA-Z0-9_-]+$/.test(resumeId))) {
+    res.status(400).json({ ok: false, error: 'Invalid session ID format' });
+    return;
+  }
+  // Sharing a session gave other devices that one session, never the reach it is about to get: it stops before the
+  // new agent starts, and comes back if it does not. The person may share the central afterwards, as any session.
+  // The same for teams: a grant over its folder or room would let members steer every session through it.
+  const shared = session.remoteVisible === true;
+  const teamPrivate = session.groupPrivate === true;
+  let giveBack = false;
+  try {
+    const plan = await planPromotion(session, resumeId, {
+      heldByAnotherCard: (id) => Object.values(getAllSessions()).some((s) => s.sessionId === id && id !== session.sessionId),
+      isTerminalLive,
+      isLocalHost,
+      losesNothing: (card, line) => relaunchLosesNothing(card, line, { enabledClis: readEnabledClis(), isLocalHost }),
+      canResumeById: (line, id) => {
+        const kind = agentKindOfCommand(line);
+        return (kind === 'opencode' || kind === 'antigravity') && extraAgentResumeLine(kind, id) !== null;
+      },
+    });
+    if (!plan.ok) { res.status(plan.status).json({ ok: false, error: plan.error }); return; }
+    if (shared) stopSharing(session.sessionId);
+    setSessionGroupPrivate(session.sessionId, true);
+    giveBack = true;
+    const resumed = plan.workingDir === undefined ? session : { ...session, projectPath: plan.workingDir };
+    const outcome = await restartSessionTerminal(
+      session.sessionId,
+      bareCliCommand(buildResumeCommand(resumed, plan.resumeId)),
+      centralCaller(req),
+      { makeGlobalCentral: true, workingDir: plan.workingDir },
+    );
+    if (!outcome.ok) { res.status(outcome.status).json({ ok: false, error: outcome.error }); return; }
+    giveBack = false;
+    log.info('mcp', `Session ${session.sessionId.slice(0, 8)} is now Global central ${outcome.session.central?.centralId ?? '?'}`);
+    res.json({ ok: true, terminalId: outcome.terminalId, central: outcome.session.central, ...(shared ? { unshared: true } : {}) });
+  } catch (err: unknown) {
+    log.error('api', `Make Global central failed: ${err instanceof Error ? err.message : String(err)}`);
+    res.status(500).json({ ok: false, error: 'Failed to make the session a Global central' });
+  } finally {
+    if (giveBack) {
+      if (shared && getSession(session.sessionId)?.remoteVisible === false) setVisibleEverywhere(session.sessionId, true);
+      setSessionGroupPrivate(session.sessionId, teamPrivate);
+    }
   }
 });
 
@@ -2933,6 +3036,21 @@ function setVisibleEverywhere(id: string, visible: boolean): void {
   republishNotifications();
 }
 
+/**
+ * Un-sharing cuts remote devices off at once (AASC-27): their terminal subscriptions end and the card disappears,
+ * instead of streaming on until they happen to resubscribe. wsManager is loaded lazily (see broadcastPresence).
+ */
+function stopSharing(id: string): void {
+  setVisibleEverywhere(id, false);
+  void (async () => {
+    try {
+      const ws = await import('./wsManager.js');
+      ws.revokeRemoteSessionAccess(id);
+      ws.broadcastPresence();
+    } catch { /* ignore */ }
+  })();
+}
+
 /** Share a central a phone just started, as its other new sessions are (index.ts). */
 export function shareStartedCentral(id: string): void {
   if (!isCentralCard(getSession(id))) return;
@@ -2949,20 +3067,11 @@ router.put('/sessions/:id/remote-visible', (req: Request, res: Response) => {
   const id = str(req.params.id);
   if (!getSession(id)) { res.status(404).json({ error: 'Session not found' }); return; }
   const visible = req.body?.remoteVisible === true;
-  setVisibleEverywhere(id, visible);
-  // Un-sharing cuts remote devices off at once (AASC-27): their terminal
-  // subscriptions end and the card disappears, instead of streaming on until
-  // they happen to resubscribe. wsManager is loaded lazily (see broadcastPresence).
-  if (!visible) {
-    void (async () => {
-      try {
-        const ws = await import('./wsManager.js');
-        ws.revokeRemoteSessionAccess(id);
-        ws.broadcastPresence();
-      } catch { /* ignore */ }
-    })();
-  } else {
+  if (visible) {
+    setVisibleEverywhere(id, true);
     void announceShared([id]);
+  } else {
+    stopSharing(id);
   }
   res.json({ success: true, remoteVisible: visible });
 });
@@ -3199,12 +3308,14 @@ router.post('/terminals', async (req: Request, res: Response) => {
   const body = validateBody(terminalCreateSchema, req.body, res);
   if (!body) return;
 
-  // A central (server/mcp). A fork or a popup is never one (its central request, which no client sends, is
-  // dropped rather than failing a restore). A request that brings back a central (a workspace restore, a
+  // A central (server/mcp). A popup is never one, and a fork is not launched as one: its central request is
+  // dropped rather than failing a restore. A fork that was made a Global central since (mcp/promote.ts) names the
+  // central it is, and comes back as it under the same rules as any other card. A request that brings back a central (a workspace restore, a
   // pinned respawn: `centralAskOf`) is never refused over its central (Rulings 16 and 18): it comes back as
   // that central, or as a plain session. A NEW central is refused when it cannot be a working one, and only
   // this Mac may ask for one.
-  const centralRequest = body.isFork || body.isFloating ? undefined : body.central;
+  const promotedFork = body.central?.kind === 'global' && body.central.centralId !== undefined;
+  const centralRequest = body.isFloating || (body.isFork && !promotedFork) ? undefined : body.central;
   if (body.central && !centralRequest) log.warn('api', 'Dropped a central request for a fork or floating session');
   const centralAsk = centralRequest ? centralAskOf(req, centralRequest, body.originalSessionId) : null;
   if (centralAsk?.kind === 'new' && centralRequest?.kind === 'agenda') {
@@ -3312,6 +3423,7 @@ router.post('/terminals', async (req: Request, res: Response) => {
     if (body.pinned && body.pinOrder !== undefined) config.pinOrder = body.pinOrder;
     if (body.muted) config.muted = body.muted;
     if (body.handsOff) config.handsOff = true;
+    if (body.groupPrivate) config.groupPrivate = true;
     if (isLiteHookLevel(body.hookLevel)) config.hookLevel = 'lite';
     if (body.alerted) config.alerted = body.alerted;
     if (body.alertLevel) config.alertLevel = body.alertLevel;
@@ -3381,11 +3493,15 @@ router.post('/terminals', async (req: Request, res: Response) => {
     if (resumeId) holdHistory(resumeId, res);
     let resumeLaunchCmd: string | null = null;
     if (resumeId) {
+      const resumeFolder = expandHome(config.workingDir || '~', homedir());
       resumeLaunchCmd = buildResumeCommand(
         {
           startupCommand: config.startupCommand,
           sshCommand: config.command || 'claude',
-          sshConfig: { command: config.command || 'claude' },
+          sshConfig: { command: config.command || 'claude', host: resolvedHost },
+          // Where the conversation is filed: with its transcript found there, the line carries no blank fallback.
+          // A folder that is gone keeps it: the shell opens in the home folder, where claude would not find it.
+          projectPath: existsSync(resumeFolder) ? resumeFolder : undefined,
           permissionMode: body.permissionMode,
           // Re-apply the session's creation-time model + effort on resume.
           // Without threading these through, applyClaudeLaunchFlags inside
@@ -3427,9 +3543,10 @@ router.post('/terminals', async (req: Request, res: Response) => {
         title: body.sessionTitle ?? null,
       };
       if (centralAsk.kind === 'relaunch') {
-        // A new card: a central live in any terminal stays where it is (`own: null`).
+        // A new card: a central live in any terminal stays where it is, unless that is the shell the card being
+        // brought back left behind when its agent died.
         config.central = relaunchCentralOrPlain(centralAsk.input, centralContext, restoredSessionLabel(body), {
-          own: null,
+          own: leftBehindTerminal(body.originalSessionId, centralAsk.input.centralId),
           isLive: isTerminalLive,
         }).central;
       } else {

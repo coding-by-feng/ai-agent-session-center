@@ -221,6 +221,16 @@ export function RestartIcon() {
   );
 }
 
+/** An outlined star: make this session a Global central, whose mark is the solid ★. */
+export function MakeCentralIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polygon points="12 2.5 15 9 22 9.8 16.8 14.5 18.2 21.5 12 18 5.8 21.5 7.2 14.5 2 9.8 9 9" />
+    </svg>
+  );
+}
+
 /** A phone handset: a voice call with this session (Dec 2 2026). */
 export function CallIcon({ active }: { active?: boolean }) {
   return (

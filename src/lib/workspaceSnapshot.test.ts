@@ -1361,6 +1361,12 @@ describe('importSnapshot — loop round-trip', () => {
     expect(bodies.map((b) => b.central)).toEqual([central, undefined]);
   });
 
+  it('keeps a session private from every team through save and restore', async () => {
+    const own = { ...loopSession('sess-private'), groupPrivate: true } as unknown as Session;
+    const open = loopSession('sess-open') as unknown as Session;
+    expect(buildSnapshot(new Map([['a', own], ['b', open]]), []).sessions.map((s) => s.groupPrivate)).toEqual([true, undefined]);
+  });
+
   it('sends handsOff: true in the restore POST, so a hands-off session comes back hands-off', async () => {
     const { calls } = setupFetchMock({
       '/api/sessions/clear-all': () => mockResponse({ savedOutputs: [] }),

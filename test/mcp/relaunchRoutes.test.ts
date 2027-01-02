@@ -192,6 +192,8 @@ async function plainCard(startupCommand: string, over: Record<string, unknown> =
     ...over,
   });
   const terminal = String(json.terminalId);
+  // Open before its agent reports, as a real PTY is.
+  live.add(terminal);
   store.handleEvent({
     session_id: UUID,
     hook_event_name: 'SessionStart',
@@ -200,7 +202,6 @@ async function plainCard(startupCommand: string, over: Record<string, unknown> =
     tty_path: '/dev/ttys011',
     startup_command: startupCommand,
   } as never);
-  live.add(terminal);
   expect(store.getSession(UUID)?.terminalId).toBe(terminal);
   return terminal;
 }

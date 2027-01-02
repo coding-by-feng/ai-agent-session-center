@@ -288,6 +288,13 @@ function rejoinSplitCard(hookData: HookPayloadBase, twin: Session, sessions: Map
   if (!termId || hookData.hook_event_name === EVENT_TYPES.SESSION_END) return twin;
   if (hookData.parent_session_id || hookData.agent_name) return twin;
   const card = sessions.get(termId);
+  if (card && bringsBack(card, twin)) {
+    const back = foldBroughtBack(card, twin, termId);
+    sessions.delete(termId);
+    sessions.set(twin.sessionId, back);
+    log.info('session', `BROUGHT BACK ${twin.sessionId?.slice(0, 8)}: terminal ${twin.terminalId ?? 'none'} -> ${termId} (event=${hookData.hook_event_name})`);
+    return back;
+  }
   if (!card || card === twin || card.sessionId !== termId || card.terminalId !== termId || card.isFork) return twin;
   // Both bound to this terminal: the unambiguous split. A card with no terminal (a historical
   // origin a fork or clone resumes from) is left alone, and a restart never keeps a twin: the
@@ -299,6 +306,40 @@ function rejoinSplitCard(hookData: HookPayloadBase, twin: Session, sessions: Map
   sessions.set(twin.sessionId, merged);
   log.info('session', `REJOINED split card: ${termId} + ${twin.sessionId?.slice(0, 8)} -> one card ${twin.sessionId?.slice(0, 8)} (event=${hookData.hook_event_name})`);
   return merged;
+}
+
+/**
+ * Was the card keyed by this terminal opened to bring `ended` back (a pinned respawn, a restore)? The server typed
+ * its resume line (`launchResumeId`) and the hook names that very conversation, so they are one session. The ended
+ * card is found first, by id: without this it came back to life on the terminal its dead agent had left, while the
+ * card on the new one waited in `connecting` for good (Jan 2 2027). A fork brings back only itself: one that merely
+ * started from `ended` is a session of its own.
+ */
+function bringsBack(card: Session, ended: Session): boolean {
+  return card !== ended
+    && ended.status === SESSION_STATUS.ENDED
+    && card.launchResumeId === ended.sessionId
+    && card.terminalId === card.sessionId
+    && !!card.isFork === !!ended.isFork;
+}
+
+/**
+ * The ended card on its new terminal. What the person set on the new card meanwhile wins (a Codex can wait hours for
+ * its first prompt). Whether it is a central is the new terminal's to say: only that one can hold a token. Who may
+ * see it stays as it was, unless it was narrowed meanwhile: the device that reopened it cannot widen it.
+ */
+function foldBroughtBack(card: Session, ended: Session, termId: string): Session {
+  const folded = foldSplitPair(card, ended, termId);
+  return {
+    ...folded,
+    central: card.central,
+    pinned: card.pinned,
+    remoteVisible: card.remoteVisible === false ? false : ended.remoteVisible,
+    groupPrivate: card.groupPrivate || ended.groupPrivate,
+    handsOff: card.handsOff || ended.handsOff,
+    opsTerminalId: card.opsTerminalId ?? ended.opsTerminalId,
+    hadOpsTerminal: card.hadOpsTerminal || ended.hadOpsTerminal,
+  };
 }
 
 /**
@@ -384,7 +425,7 @@ export function matchSession(
   if (session && hookData.agent_terminal_id) {
     const termId = hookData.agent_terminal_id;
     const forkCandidate = sessions.get(termId);
-    if (forkCandidate?.isFork &&
+    if (forkCandidate?.isFork && !bringsBack(forkCandidate, session) &&
         (forkCandidate.terminalId === termId || forkCandidate.lastTerminalId === termId)) {
       session = forkCandidate;
     }
@@ -449,7 +490,10 @@ export function matchSession(
     // Fallback: match by projectPath — only if exactly one pendingResume matches.
     // When multiple pending resumes share the same projectPath, path alone is
     // ambiguous and we'd link the wrong session.
-    if (!session && mayBindByPath && hook_event_name === EVENT_TYPES.SESSION_START) {
+    // Never for a hook from a terminal that has a card: that card is its own (Priorities 1 and 1b). Another session
+    // starting, or a `/clear`, in the folder of a card being relaunched used to take that card and its central.
+    const fromAnothersTerminal = !!termId && [...sessions.values()].some((s) => s.terminalId === termId);
+    if (!session && mayBindByPath && !fromAnothersTerminal && hook_event_name === EVENT_TYPES.SESSION_START) {
       const pathMatches: Array<{ pTermId: string; pending: PendingResume; oldSession: Session }> = [];
       const normalizedCwd = (cwd || '').replace(/\/$/, '');
       for (const [pTermId, pending] of pendingResume) {
