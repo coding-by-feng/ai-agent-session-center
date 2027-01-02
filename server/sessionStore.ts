@@ -898,7 +898,8 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
 
   // Match or create session (delegated to sessionMatcher)
   // Returns null when hook doesn't match any SSH terminal (SSH-only mode)
-  const terminalBefore = sessions.get(session_id)?.terminalId ?? null;
+  const cardBefore = sessions.get(session_id);
+  const terminalBefore = cardBefore?.terminalId ?? cardBefore?.lastTerminalId ?? null;
   const session = matchSession(hookData, sessions, pendingResume, pidToSession, projectSessionCounters);
   if (!session) return null;
   // The card was brought back in a new terminal (sessionMatcher `bringsBack`): what its dead agent left is no card's.
@@ -1564,7 +1565,9 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
       // Keep all ended sessions in memory — user must manually close via UI close button
       if (session.source === 'ssh') {
         session.isHistorical = true;
-        session.lastTerminalId = session.terminalId;
+        // The dead-process check may have unlinked it already, when this hook comes late: blanking it here made the
+        // card's own old shell look like another session's, and its central came back plain (Jan 2 2027).
+        session.lastTerminalId = session.terminalId ?? session.lastTerminalId;
         // Keep terminalId alive — the PTY shell is still running even though Claude exited.
         // terminalId is nulled when the PTY actually dies (registerTerminalExitCallback).
       }

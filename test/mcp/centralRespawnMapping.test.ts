@@ -46,6 +46,17 @@ const log = vi.hoisted(() => ({
 }));
 vi.mock('../../server/logger.js', () => ({ default: log }));
 
+// The store starts its monitors when it is imported. Kept, so a test can run the 15 s dead-process check when it wants.
+const everyFifteen = vi.hoisted(() => {
+  const ticks: Array<() => unknown> = [];
+  const real = globalThis.setInterval;
+  globalThis.setInterval = ((fn: () => unknown, ms?: number, ...rest: unknown[]) => {
+    if (ms === 15_000) ticks.push(fn);
+    return (real as (...a: unknown[]) => unknown)(fn, ms, ...rest);
+  }) as typeof globalThis.setInterval;
+  return ticks;
+});
+
 const mocks = vi.hoisted(() => ({
   findClaudeProcess: vi.fn(),
   terminateProcessTree: vi.fn(),
@@ -305,6 +316,23 @@ describe('a pinned central whose agent died comes back as that central', () => {
     });
     expect(cards[0].status).not.toBe('ended');
     expect(centrals.byId(card.central!.centralId)?.terminalId).toBe(terminal);
+  });
+
+  it.each([['before its last hook', true], ['and no hook ever says so', false]])('when the 15 s check finds it dead %s', async (_when, hookToo) => {
+    const card = await pinnedCentral();
+    saveClaudeTranscript(ID, DIR);
+    expect(everyFifteen.length).toBeGreaterThan(0);
+    for (const tick of everyFifteen) await tick();
+    // The check ran, and took the terminal off the card.
+    expect(store.getSession(ID)).toMatchObject({ status: 'ended', terminalId: null, lastTerminalId: card.terminalId });
+    if (hookToo) agentDies(ID);
+
+    const { json } = await api.call('POST', '/terminals', buildRespawnBody(store.getSession(ID)!));
+    expect(warnings()).not.toContain('relaunched as a plain session');
+    store.handleEvent({ session_id: ID, hook_event_name: 'SessionStart', agent_terminal_id: String(json.terminalId), cwd: DIR, tty_path: '/dev/ttys009' } as never);
+    expect(store.getSession(ID)).toMatchObject({ terminalId: json.terminalId, central: card.central });
+    // Its old shell is closed all the same.
+    await vi.waitFor(() => expect(mocks.closeTerminal).toHaveBeenCalledWith(card.terminalId));
   });
 
   it('one card, and no ★ on it, when it had to come back as a plain session', async () => {
