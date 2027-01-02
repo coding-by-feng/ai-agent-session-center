@@ -67,6 +67,8 @@ interface TerminalContainerProps {
   restartPending?: boolean;
   /** Switch agent (Dec 11 2026): the card the toolbar's Switch agent menu acts on. Hidden when omitted. */
   switchAgentSessionId?: string;
+  /** Make this session a Global central: offered in the toolbar's More menu. */
+  onMakeGlobalCentral?: () => void;
   /** Pop this terminal out into its own OS window (Electron only). When omitted
    *  the toolbar pop-out button is hidden (e.g. floating forks / the popout view
    *  itself, which must not re-pop-out). */
@@ -101,6 +103,7 @@ export default memo(function TerminalContainer({
   onRestart,
   restartPending,
   switchAgentSessionId,
+  onMakeGlobalCentral,
   onPopOut,
   originSessionId,
   controlSessionId,
@@ -616,6 +619,7 @@ export default memo(function TerminalContainer({
         onRestart={onRestart}
         restartPending={restartPending}
         switchAgentSessionId={switchAgentSessionId}
+        onMakeGlobalCentral={onMakeGlobalCentral}
         onPopOut={liteDesktop && !IS_LITE_CLIENT ? undefined : onPopOut}
         onToggleSearch={showReader ? searchChat : toggleSearch}
         searchOpen={!showReader && search.open}
@@ -748,6 +752,7 @@ export default memo(function TerminalContainer({
               onRestart={onRestart}
               restartPending={restartPending}
               switchAgentSessionId={switchAgentSessionId}
+              onMakeGlobalCentral={onMakeGlobalCentral}
               onToggleSearch={toggleSearch}
               searchOpen={search.open}
               isFullscreen={isFullscreen}

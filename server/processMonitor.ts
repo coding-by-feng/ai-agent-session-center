@@ -466,6 +466,15 @@ export function listChildPids(pid: unknown): number[] {
   }
 }
 
+/** True only when `pgrep` says so (exit 1, nothing listed): a check that could not run is never "no children". */
+export function hasNoChildren(pid: number): Promise<boolean> {
+  return new Promise((done) => {
+    execFile('pgrep', ['-P', String(pid)], { timeout: 2000 }, (err, stdout) => {
+      done((err as { code?: unknown } | null)?.code === 1 && String(stdout).trim() === '');
+    });
+  });
+}
+
 /**
  * Best-effort reap of a PTY shell's descendant process groups. Called when a
  * terminal/PTY is closed: the login shell's direct children (the agent, e.g.

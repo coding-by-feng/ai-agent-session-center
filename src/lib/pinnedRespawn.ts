@@ -111,6 +111,9 @@ export function buildRespawnBody(session: Session): Record<string, unknown> | nu
     // The person's hands-off switch (server/mcp) survives a crash: the respawned card is the same session, and
     // a central may not steer it any more than it could before. Only ever `true`: absent means steerable.
     handsOff: session.handsOff === true ? true : undefined,
+    // Who may see it, or the new card takes the "share new sessions" default until its agent's first hook.
+    remoteVisible: session.remoteVisible,
+    groupPrivate: session.groupPrivate === true ? true : undefined,
   };
 }
 

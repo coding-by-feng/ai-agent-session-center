@@ -28,7 +28,7 @@ import { matchSession, detectHookSource, findSplitTwin, foldSplitPair } from './
 import { startApprovalTimer, clearApprovalTimer, hasChildProcesses, toolCallInFlight } from './approvalDetector.js';
 import { withBtwAnswer } from './btwCapture.js';
 import { toBackgroundTasks, FINISHED_TASK_STATUSES } from './backgroundTasks.js';
-import { closeTerminal, registerTerminalExitCallback, registerTerminalFaultCallback, registerTerminalUpdateBannerCallback, registerTerminalBtwCallback, registerTerminalSuggestionCallback, watchTerminalForSuggestion, getTerminalOutputBuffer, getTerminalOutputTail, getTerminals, getTerminalByPtyPid, getForegroundProcess, tapTerminalOutput, readTerminalScreenCells } from './sshManager.js';
+import { closeTerminal, registerTerminalExitCallback, registerTerminalFaultCallback, registerTerminalUpdateBannerCallback, registerTerminalBtwCallback, registerTerminalSuggestionCallback, watchTerminalForSuggestion, getTerminalOutputBuffer, getTerminalOutputTail, getTerminals, getTerminalShellPids, isTmuxBackedTerminal, getTerminalByPtyPid, getForegroundProcess, tapTerminalOutput, readTerminalScreenCells } from './sshManager.js';
 import { markUpdatePending } from './cliUpdateRestart.js';
 import { createCodexTrust } from './codexTrust.js';
 import { codexInputOnScreen, watchCodexReady, type CodexReadyWatch } from './codexReadyWatch.js';
@@ -45,7 +45,7 @@ import {
   linkByParentSessionId,
   getTeam, getAllTeams, getTeamForSession, getTeamIdForSession,
 } from './teamManager.js';
-import { startMonitoring, stopMonitoring, startExternalDiscovery, findClaudeProcess as _findClaudeProcess } from './processMonitor.js';
+import { startMonitoring, stopMonitoring, startExternalDiscovery, hasNoChildren, findClaudeProcess as _findClaudeProcess } from './processMonitor.js';
 import { followSessionAlias } from './sessionAliasResolver.js';
 import { trackSubagentEvent, forgetSubagentSession, subagentIdentity, endAllRuns } from './subagentTracker.js';
 import type { DiscoveredProcess } from './processMonitor.js';
@@ -90,6 +90,7 @@ import { nextPinOrder, placeVisiblePins, planPinnedOrder } from '../src/lib/pinO
 import { legacyFlags, ownAlertLevel, type AlertLevel } from '../src/lib/attention.js';
 import { installSessionFamilySink, type OpenerRef } from './mcp/sessionFamily.js';
 import { familyLinkOf, familyWouldLoop, moveFamily, recordFamilyLink } from './sessionFamily.js';
+import type { SessionCentralMarker } from '../src/types/central.js';
 import type { SessionFamilyVia, SessionOpenedBy } from '../src/types/session.js';
 
 const sessions = new Map<string, Session>();
@@ -897,8 +898,15 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
 
   // Match or create session (delegated to sessionMatcher)
   // Returns null when hook doesn't match any SSH terminal (SSH-only mode)
+  const cardBefore = sessions.get(session_id);
+  const terminalBefore = cardBefore?.terminalId ?? cardBefore?.lastTerminalId ?? null;
   const session = matchSession(hookData, sessions, pendingResume, pidToSession, projectSessionCounters);
   if (!session) return null;
+  // The card was brought back in a new terminal (sessionMatcher `bringsBack`): what its dead agent left is no card's.
+  if (session.replacesId && session.sessionId === session_id && terminalBefore && terminalBefore !== session.terminalId
+    && LOCAL_TERMINAL_HOSTS.has(session.sshConfig?.host ?? 'localhost')) {
+    void closeLeftShell(terminalBefore);
+  }
 
   // When a session is re-keyed (replacesId is set), absorb any CONNECTING session for the
   // same path that was created by workspace auto-load. After server restart:
@@ -1557,7 +1565,9 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
       // Keep all ended sessions in memory — user must manually close via UI close button
       if (session.source === 'ssh') {
         session.isHistorical = true;
-        session.lastTerminalId = session.terminalId;
+        // The dead-process check may have unlinked it already, when this hook comes late: blanking it here made the
+        // card's own old shell look like another session's, and its central came back plain (Jan 2 2027).
+        session.lastTerminalId = session.terminalId ?? session.lastTerminalId;
         // Keep terminalId alive — the PTY shell is still running even though Claude exited.
         // terminalId is nulled when the PTY actually dies (registerTerminalExitCallback).
       }
@@ -2033,6 +2043,7 @@ export async function createTerminalSession(terminalId: string, config: Terminal
   if (config.cardEffectOff) session.cardEffectOff = true;
   // Hands-off (server/mcp) survives a restore like the level does, and is on the first broadcast.
   if (config.handsOff) session.handsOff = true;
+  if (config.groupPrivate) session.groupPrivate = true;
   // The Automation mark is on the card from its first broadcast, so the next auto-save keeps it.
   if (config.hookLevel === 'lite') session.hookLevel = 'lite';
   if (config.accentColor) session.accentColor = config.accentColor;
@@ -2916,6 +2927,33 @@ export function clearSessionCentral(sessionId: string): Session | null {
   sessions.set(sessionId, plain);
   invalidateSessionsCache();
   return { ...plain };
+}
+
+/**
+ * Close the shell a dead agent left, once its card runs in another terminal: no card shows it any more, and it would
+ * count against the terminal limit for good. Never one that still runs something, or that a card uses, and never a
+ * remote host's (the caller checks): its shell here is the `ssh` client, which has no children whatever runs there.
+ */
+async function closeLeftShell(terminalId: string): Promise<void> {
+  const shell = getTerminalShellPids().find((t) => t.terminalId === terminalId);
+  if (!shell || isTmuxBackedTerminal(terminalId) || !(await hasNoChildren(shell.pid))) return;
+  if ([...sessions.values()].some((s) => s.terminalId === terminalId || s.opsTerminalId === terminalId)) return;
+  log.info('session', `Closed the shell a dead agent left: ${terminalId}`);
+  closeTerminal(terminalId);
+}
+
+/**
+ * A running session made a central (server/mcp/promote.ts): the marker on its card. Like `clearSessionCentral`, call it
+ * once the terminal that holds the central's token is about to be the card's own, so a relaunch that fails before then
+ * leaves a plain card. The marker holds no token.
+ */
+export function setSessionCentral(sessionId: string, marker: SessionCentralMarker): Session | null {
+  const session = sessions.get(sessionId);
+  if (!session) return null;
+  const updated = { ...session, central: { ...marker } };
+  sessions.set(sessionId, updated);
+  invalidateSessionsCache();
+  return { ...updated };
 }
 
 /** A global central's name on its card, when a relaunch gave it one (from before names) or a number after it. */

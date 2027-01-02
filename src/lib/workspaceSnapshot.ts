@@ -48,6 +48,8 @@ export interface SessionSnapshot {
   /** Its place in PINNED (Session.pinOrder). */
   pinOrder?: number;
   muted?: boolean;
+  /** Private from every team (Session.groupPrivate), carried through a restore and a respawn. Only ever `true`. */
+  groupPrivate?: boolean;
   /**
    * The person's hands-off switch (server/mcp): no central may type into, task or queue for this session. Only
    * ever `true`: absent already means a central may steer it. A restore sends it back with the new terminal.
@@ -257,6 +259,7 @@ export function buildSnapshot(
       ...(session.pinned && session.pinOrder !== undefined ? { pinOrder: session.pinOrder } : {}),
       muted: session.muted,
       ...(session.handsOff === true ? { handsOff: true as const } : {}),
+      ...(session.groupPrivate === true ? { groupPrivate: true as const } : {}),
       ...(session.hookLevel === 'lite' ? { hookLevel: 'lite' as const } : {}),
       alerted: session.alerted,
       ...(session.alertLevel ? { alertLevel: session.alertLevel } : {}),
@@ -572,6 +575,7 @@ function foldSplitCard(card: Session, twin: Session): Session {
     pinOrder: card.pinOrder ?? twin.pinOrder,
     muted: card.muted ?? twin.muted,
     handsOff: card.handsOff ?? twin.handsOff,
+    groupPrivate: card.groupPrivate || twin.groupPrivate,
     hookLevel: card.hookLevel ?? twin.hookLevel,
     alerted: card.alerted ?? twin.alerted,
     alertLevel: card.alertLevel ?? twin.alertLevel,
@@ -1004,6 +1008,7 @@ export async function importSnapshot(
           pinOrder: sessionSnap.pinned ? sessionSnap.pinOrder : undefined,
           muted: sessionSnap.muted || undefined,
           handsOff: sessionSnap.handsOff === true ? true : undefined,
+          groupPrivate: sessionSnap.groupPrivate === true ? true : undefined,
           hookLevel: sessionSnap.hookLevel === 'lite' ? 'lite' : undefined,
           alerted: sessionSnap.alerted || undefined,
           alertLevel: isAlertLevel(sessionSnap.alertLevel) ? sessionSnap.alertLevel : undefined,

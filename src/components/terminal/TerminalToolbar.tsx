@@ -97,6 +97,8 @@ interface TerminalToolbarProps {
   restartPending?: boolean;
   /** Switch agent (Dec 11 2026): the card whose agent the menu after Restart switches. Hidden when omitted. */
   switchAgentSessionId?: string;
+  /** Make this session a Global central (More menu). Hidden when omitted. */
+  onMakeGlobalCentral?: () => void;
   /** Pop this terminal out into its own OS window (Electron only). */
   onPopOut?: () => void;
   /** Open / close find-in-terminal (Nov 6 2026); no button without it. */
@@ -148,6 +150,7 @@ export default function TerminalToolbar({
   onRestart,
   restartPending = false,
   switchAgentSessionId,
+  onMakeGlobalCentral,
   onPopOut,
   onToggleSearch,
   searchOpen = false,
@@ -361,6 +364,7 @@ export default function TerminalToolbar({
         onRestart={onRestart}
         restartPending={restartPending}
         switchAgentSessionId={switchAgentSessionId}
+        onMakeGlobalCentral={onMakeGlobalCentral}
         onClone={onClone}
         onFork={onFork}
         onPopOut={onPopOut}

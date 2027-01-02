@@ -29,6 +29,7 @@ import {
   getSession,
   reconnectSessionTerminal,
   resolveSessionId,
+  setSessionCentral,
   setSessionPinned,
 } from './sessionStore.js';
 import {
@@ -48,13 +49,32 @@ import { refreshPendingSessionUpdate } from './hookProcessor.js';
 import { WS_TYPES } from './constants.js';
 import { hookLevelConfigOf } from './sessionHookLevel.js';
 import log from './logger.js';
-import { prepareCentralRelaunch, spawnCentralTerminal, type CentralCaller } from './mcp/centralLaunch.js';
+import {
+  centralLaunchRefusal,
+  prepareCentralLaunch,
+  prepareCentralRelaunch,
+  spawnCentralTerminal,
+  type CentralCaller,
+  type CentralRefusal,
+  type CentralRelaunchPlan,
+} from './mcp/centralLaunch.js';
+import { centrals } from './mcp/centrals.js';
 import type { TerminalConfig } from '../src/types/terminal.js';
 import type { Session } from '../src/types/session.js';
 
 export type RestartOutcome =
   | { ok: true; terminalId: string; session: Session }
-  | { ok: false; status: 404 | 409 | 500; error: string };
+  | { ok: false; status: 400 | 403 | 404 | 409 | 500; error: string };
+
+export interface RestartOptions {
+  /**
+   * Bring the session back as a NEW Global central (server/mcp/promote.ts, which has checked that its conversation
+   * can be resumed). Unlike a central's own relaunch it is refused when it cannot be one: nothing is stopped then.
+   */
+  makeGlobalCentral?: boolean;
+  /** Where the conversation is filed, when that is not where the agent is now. */
+  workingDir?: string;
+}
 
 /** Sessions with a restart in flight — a double click must not stop the new agent the first one starts. */
 const restarting = new Set<string>();
@@ -83,7 +103,7 @@ export function holdSessionClosing(sessionId: string): () => void {
   };
 }
 
-const refuse = (status: 404 | 409 | 500, error: string): RestartOutcome => ({ ok: false, status, error });
+const refuse = (status: 400 | 403 | 404 | 409 | 500, error: string): RestartOutcome => ({ ok: false, status, error });
 
 /** Single-quote a value for a POSIX shell, the way `shellEscapeSingle` does for ids. */
 const shellQuote = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
@@ -128,7 +148,12 @@ async function abandon(sessionId: string, oldTerminalId: string, newTerminalId: 
  *                      again for the new PTY whoever asks (Ruling 18); when it cannot be, the
  *                      card is restarted as a plain session (Ruling 16)
  */
-export async function restartSessionTerminal(sessionId: string, resumeCommand: string, caller: CentralCaller): Promise<RestartOutcome> {
+export async function restartSessionTerminal(
+  sessionId: string,
+  resumeCommand: string,
+  caller: CentralCaller,
+  options: RestartOptions = {},
+): Promise<RestartOutcome> {
   const resolvedId = resolveSessionId(sessionId) ?? sessionId;
   const session = getSession(resolvedId);
   if (!session) return refuse(404, 'Session not found');
@@ -136,16 +161,49 @@ export async function restartSessionTerminal(sessionId: string, resumeCommand: s
   if (closing.has(session.sessionId)) return refuse(409, 'This session is being closed');
   restarting.add(session.sessionId);
   try {
-    return await restartLiveSession(session, resumeCommand, caller);
+    return await restartLiveSession(session, resumeCommand, caller, options);
   } finally {
     restarting.delete(session.sessionId);
   }
 }
 
-async function restartLiveSession(session: Session, resumeCommand: string, caller: CentralCaller): Promise<RestartOutcome> {
+/** The central a promoted session is to run as: a new one, or why it cannot be one. */
+function newGlobalCentral(
+  session: Session,
+  launch: { command: string; workingDir: string; remoteHost: boolean },
+  caller: CentralCaller,
+): CentralRelaunchPlan | CentralRefusal {
+  try {
+    return {
+      central: prepareCentralLaunch({ kind: 'global' }, {
+        ...launch,
+        permissionMode: session.permissionMode ?? null,
+        isLocal: caller.isLocal,
+        roomExists: caller.roomExists,
+        title: session.title ?? null,
+      }),
+    };
+  } catch (err: unknown) {
+    const refusal = centralLaunchRefusal(err, Object.values(getAllSessions()));
+    if (!refusal) throw err;
+    return refusal;
+  }
+}
+
+async function restartLiveSession(
+  session: Session,
+  resumeCommand: string,
+  caller: CentralCaller,
+  options: RestartOptions,
+): Promise<RestartOutcome> {
+  const promoting = options.makeGlobalCentral === true;
+  // Looked at again here: another request may have made it one since the route looked.
+  if (promoting && session.central) return refuse(409, 'This session is already a central');
   // A fork's agent reports its hooks under its ORIGIN's session id, and its own id (term-*) is not
-  // resumable, so a restart could neither silence the old agent nor bring its conversation back.
-  if (session.isFork || session.isFloating) {
+  // resumable, so a restart could neither silence the old agent nor bring its conversation back. A fork
+  // that was made a central has an id of its own: promote.ts asks for one.
+  const ownConversation = promoting || session.central !== undefined;
+  if (session.isFloating || (session.isFork && !ownConversation)) {
     return refuse(409, 'Restart is not available for forked or floating sessions');
   }
   const oldTerminalId = session.terminalId;
@@ -178,16 +236,23 @@ async function restartLiveSession(session: Session, resumeCommand: string, calle
   const kept = getTerminalRelaunchSettings(oldTerminalId);
   // A local card relaunches where its agent really runs (`projectPath`, corrected from the hook's cwd):
   // `claude --resume` finds its transcript by directory, so the launch directory would not do after a `cd`.
-  const workingDir = isRemote ? (cfg?.workingDir || '~') : (session.projectPath || cfg?.workingDir || '~');
+  const workingDir = isRemote
+    ? (cfg?.workingDir || '~')
+    : (options.workingDir || session.projectPath || cfg?.workingDir || '~');
   // A central's card (server/mcp) gets its central minted again for the new PTY: same id, new token (the old
   // agent's stops working, and it is about to be stopped). After every refusal of the restart's own, so a
   // refused restart leaves the central and its token alone, and right before the spawn. A central that cannot
   // be established again never fails the restart: the card comes back as a plain session (Ruling 16).
-  const plan = prepareCentralRelaunch(session, { command: resumeCommand, workingDir, remoteHost: isRemote }, caller);
+  // A session being made a central is the exception: refused when it cannot be one, with nothing touched yet.
+  const launch = { command: resumeCommand, workingDir, remoteHost: isRemote };
+  const plan = promoting ? newGlobalCentral(session, launch, caller) : prepareCentralRelaunch(session, launch, caller);
+  if ('status' in plan) return refuse(plan.status, plan.body.error);
   const { central } = plan;
+  /** A promotion that fails from here on leaves no central: the card never was one, so nothing would mint it again. */
+  const dropNewCentral = (): void => { if (promoting && central) centrals.revoke(central.centralId); };
   // A central minted again here has already replaced the running agent's token, so a restart that fails from
   // now on says so, and that a restart or resume brings it back (the card keeps its marker).
-  const centralReset = central ? '; its central MCP access was reset, and a restart or resume restores it' : '';
+  const centralReset = central && !promoting ? '; its central MCP access was reset, and a restart or resume restores it' : '';
   const newConfig: TerminalConfig = {
     ...(cfg && cfg.username ? cfg : { host: 'localhost' }),
     workingDir,
@@ -212,7 +277,7 @@ async function restartLiveSession(session: Session, resumeCommand: string, calle
     consumePendingLink(newConfig.workingDir || session.projectPath || '', newTerminalId);
   } catch (err: unknown) {
     log.error('restart', `Could not open a new terminal for ${session.sessionId.slice(0, 8)}: ${err instanceof Error ? err.message : String(err)}`);
-    return refuse(500, central
+    return refuse(500, centralReset
       ? `Could not restart the session: the new terminal failed to open, and the running session was left running${centralReset}`
       : 'Could not restart the session: the new terminal failed to open, and the running session was left untouched');
   }
@@ -220,6 +285,7 @@ async function restartLiveSession(session: Session, resumeCommand: string, calle
   const begun = beginSessionRestart(session.sessionId);
   if ('error' in begun) {
     closeTerminal(newTerminalId);
+    dropNewCentral();
     return refuse(409, `${begun.error}${centralReset}`);
   }
   await broadcastSession(begun.session);
@@ -228,6 +294,7 @@ async function restartLiveSession(session: Session, resumeCommand: string, calle
   const stopped = await closeTerminalAndWait(oldTerminalId);
   if (!stopped) {
     log.error('restart', `Agent in terminal ${oldTerminalId} survived SIGKILL for session ${session.sessionId.slice(0, 8)}`);
+    dropNewCentral();
     return abandon(session.sessionId, oldTerminalId, newTerminalId, `The running session could not be stopped, so it was not restarted${centralReset}`, true);
   }
 
@@ -236,13 +303,16 @@ async function restartLiveSession(session: Session, resumeCommand: string, calle
   const current = getSession(session.sessionId);
   if (!current || current.status === 'ended' || current.terminalId !== oldTerminalId) {
     closeTerminal(newTerminalId);
+    dropNewCentral();
     return refuse(409, 'The session was closed while it was restarting, so it was left closed');
   }
 
   // Restarted as a plain session: the card is no central any more, from the moment the new terminal is its own.
   if (plan.dropped !== undefined) clearSessionCentral(session.sessionId);
+  if (promoting && central) setSessionCentral(session.sessionId, central);
   const linked = reconnectSessionTerminal(session.sessionId, newTerminalId, { archivePrevious: false, launchLine: resumeCommand });
   if ('error' in linked) {
+    dropNewCentral();
     return abandon(session.sessionId, oldTerminalId, newTerminalId, `Failed to restart the session: ${linked.error}`);
   }
 

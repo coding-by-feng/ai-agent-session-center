@@ -128,6 +128,9 @@ export function projectDirCandidates(projectPath: string, projectsRoot = claudeP
   variants.add(projectPath.replace(/^\//, '').replace(/\//g, '-'));
   // Replace dots too (Claude sometimes encodes dots)
   variants.add('-' + projectPath.replace(/^\//, '').replace(/[/.]/g, '-'));
+  // What Claude does now: every character that is no letter or digit becomes a dash. Without it a folder with a space
+  // (AASC's own, under `Application Support`) never matched, so its conversations read as gone (Jan 2 2027).
+  variants.add(projectPath.replace(/(.)\/+$/, '$1').replace(/[^a-zA-Z0-9]/g, '-'));
   return Array.from(variants).map((v) => join(projectsRoot, v));
 }
 
