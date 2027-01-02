@@ -1,4 +1,5 @@
 /** The User Center's times and dates, in the person's language. */
+import { plainError } from '@/lib/requestJson';
 import type { Translate } from '@/lib/i18n';
 import { useLanguageStore } from '@/stores/languageStore';
 
@@ -26,5 +27,5 @@ export function dayOf(at: number, now: number = Date.now()): string {
 }
 
 export function reason(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  return plainError(err instanceof Error ? err.message : String(err));
 }

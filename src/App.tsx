@@ -7,6 +7,7 @@ import SetupWizard from '@/components/setup/SetupWizard';
 import Header from '@/components/layout/Header';
 import NavBar from '@/components/layout/NavBar';
 import DevicePresenceChip from '@/components/layout/DevicePresenceChip';
+import ReconnectingNotice from '@/components/layout/ReconnectingNotice';
 import ToastContainer from '@/components/ui/ToastContainer';
 import ConfirmStack from '@/components/mcp/ConfirmStack';
 import SettingsPanel from '@/components/settings/SettingsPanel';
@@ -110,6 +111,10 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 30_000,
+      // AASC answers on this Mac, or on the home network: no internet is no reason to wait (Jan 2 2027). By default
+      // every request here stands still from the moment the Wi-Fi drops, and says so nowhere.
+      networkMode: 'always',
+      refetchOnReconnect: true, // that mode turns it off
       // One retry, except for a refusal or a missing thing (a RequestError
       // 403/404 from readJson): asking again cannot change those, and the
       // retry only delayed the error by a second.
@@ -190,6 +195,7 @@ function AppLayout() {
         )}
       </main>
       <ToastContainer />
+      <ReconnectingNotice />
       <ConfirmStack />
       <SettingsPanel />
       <NewSessionModal />

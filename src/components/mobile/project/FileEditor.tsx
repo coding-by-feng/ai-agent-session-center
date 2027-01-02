@@ -3,6 +3,7 @@
  * (phoneFileOps drafts), so leaving the tab or the app loses nothing. A file that changed on the Mac since is never
  * overwritten without asking.
  */
+import { plainError } from '@/lib/requestJson';
 import { useState } from 'react';
 import { Button, ConfirmSheet } from '../kit';
 import { showToast } from '@/components/ui/ToastContainer';
@@ -53,7 +54,7 @@ export default function FileEditor({ projectPath, path, name, content: saved, mt
       leave();
     } catch (err) {
       if (err instanceof FileChangedError) setAsk('changed');
-      else setError(err instanceof Error ? err.message : String(err));
+      else setError(plainError(err instanceof Error ? err.message : String(err)));
     } finally {
       setSaving(false);
     }

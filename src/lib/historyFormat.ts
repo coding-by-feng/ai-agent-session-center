@@ -3,6 +3,7 @@
  * durations, dates and the status chip. Pure; `now` is passed in (the query's
  * `dataUpdatedAt`) so render never reads the clock.
  */
+import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import type { ChipTone } from '@/components/ui/Chip';
 import { statusLabel } from '@/lib/sessionStatusStyle';
 import type { DbSessionRow } from '@/types';
@@ -36,7 +37,7 @@ export function statusChip(session: DbSessionRow): { label: string; tone: ChipTo
 }
 
 export function sessionName(session: Pick<DbSessionRow, 'title' | 'project_name' | 'id'>): string {
-  return session.title || session.project_name || session.id;
+  return session.title || session.project_name ? sessionDisplayTitle({ title: session.title, projectName: session.project_name }) : session.id;
 }
 
 /** "1 prompt", "2 prompts" — never "1 prompts". */

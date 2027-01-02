@@ -99,13 +99,16 @@ function listSummary(
   filtered: boolean,
   now: number,
   ref: (sessionId: string) => string,
+  self: boolean,
 ): string {
-  if (total === 0) return 'No sessions in your scope.';
-  if (views.length === 0) return `No sessions match those filters (${plural(total, 'session')} in your scope).`;
+  // A plain session is shown every card (listBase) but may act only within its Reach: "in your scope" would promise more.
+  const where = self ? 'in this AASC' : 'in your scope';
+  if (total === 0) return `No sessions ${where}.`;
+  if (views.length === 0) return `No sessions match those filters (${plural(total, 'session')} ${where}).`;
   const working = views.filter((v) => v.status === 'working' || v.status === 'prompting').length;
   const waiting = views.filter((v) => v.needsYou || v.guessedWait).length;
   const of = filtered ? ` of ${total}` : '';
-  const head = `${plural(views.length, 'session')}${of} in your scope: ${working} working, ${waiting} waiting on you.`;
+  const head = `${plural(views.length, 'session')}${of} ${where}: ${working} working, ${waiting} waiting on you.${self ? ' scope_get says which of them you may use.' : ''}`;
   return `${head}\n${cardsBlock(views.map((v) => cardRow(v, now, ref(v.id), v.guessedWait) + (v.own ? ' · yours' : '')))}`;
 }
 
@@ -158,7 +161,7 @@ const sessionList = defineTool({
     return {
       // The titles are fenced in the data, one by one; the rows in the text sit in one block (listSummary).
       data: { count: views.length, total: base.length, sessions: views.map(dataCard) },
-      summary: listSummary(views, base.length, filtered, ctx.now(), ref),
+      summary: listSummary(views, base.length, filtered, ctx.now(), ref, ctx.central.kind === 'self'),
     };
   },
 });

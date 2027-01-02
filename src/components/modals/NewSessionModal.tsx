@@ -337,8 +337,8 @@ export default function NewSessionModal() {
           ? effectiveRemoteControlName
           : undefined,
       forceNew: true,
-      // A phone's folder must be there: never the home-folder fallback for a missing one.
-      requireExistingDir: phoneApp || undefined,
+      // The folder must be there: never the home-folder fallback for a mistyped one.
+      requireExistingDir: true,
       // The live list is read now, not at the last render: a scope taken since is left out, not refused.
       central: centralOffered
         ? centralRequestFor(central, { roomId, folder: workingDir, centrals: useMcpStore.getState().centrals })

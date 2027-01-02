@@ -4,7 +4,7 @@
   position: fixed;
   right: 16px;
   bottom: 16px;
-  z-index: 50;
+  z-index: 150; /* over an open session (100), under dialogs (200): noticeLayers.test.ts */
   width: 320px;
   max-width: calc(100vw - 32px);
   /* A path or URL has no break point: wrap it inside the box (floatingTextWrap.test.ts). */

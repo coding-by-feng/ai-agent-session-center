@@ -1,6 +1,6 @@
 import { ipcMain, app, BrowserWindow } from 'electron'
 import { execSync } from 'child_process'
-import { writeFileSync, existsSync, mkdirSync, renameSync, unlinkSync } from 'fs'
+import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, unlinkSync } from 'fs'
 import { randomBytes, scryptSync } from 'crypto'
 import path, { join } from 'path'
 
@@ -39,6 +39,8 @@ const getHooksRoot = () => app.isPackaged ? process.resourcesPath : PROJECT_ROOT
 // Validation constants — never accept these from renderer input
 const VALID_DENSITIES = ['high', 'medium', 'low'] as const
 const VALID_CLIS = ['claude', 'codex'] as const
+/** Agents the setup screen doesn't ask about: a second setup leaves them as they are. */
+const UNASKED_CLIS = ['opencode', 'antigravity']
 const MIN_PORT = 1
 const MAX_PORT = 65535
 
@@ -52,6 +54,22 @@ function isValidDensity(density: unknown): density is typeof VALID_DENSITIES[num
 
 function isValidCli(cli: unknown): cli is typeof VALID_CLIS[number] {
   return typeof cli === 'string' && (VALID_CLIS as readonly string[]).includes(cli)
+}
+
+/** What this computer saved before, or nothing at a first setup. */
+function savedConfig(): Record<string, unknown> {
+  try {
+    const saved: unknown = JSON.parse(readFileSync(CONFIG_PATH, 'utf8'))
+    return typeof saved === 'object' && saved !== null && !Array.isArray(saved) ? saved as Record<string, unknown> : {}
+  } catch {
+    return {}
+  }
+}
+
+/** The agents chosen on the screen, plus the saved ones it doesn't ask about. */
+function withUnasked(chosen: readonly string[], saved: Record<string, unknown>): string[] {
+  const on = Array.isArray(saved.enabledClis) ? saved.enabledClis : []
+  return [...new Set([...chosen, ...UNASKED_CLIS.filter((cli) => on.includes(cli))])]
 }
 
 export function registerSetupHandlers() {
@@ -123,9 +141,12 @@ export function registerSetupHandlers() {
       return { ok: false, error: 'Invalid CLI list' }
     }
 
+    const saved = savedConfig()
     const config = {
+      // Keys this screen doesn't ask about (phone pairing, central sessions, …) are kept.
+      ...saved,
       port: c.port,
-      enabledClis: c.enabledClis,
+      enabledClis: withUnasked(c.enabledClis, saved),
       hookDensity: c.hookDensity,
       debug: c.debug === true,
       sessionHistoryHours: typeof c.sessionHistoryHours === 'number'
@@ -152,7 +173,7 @@ export function registerSetupHandlers() {
     // Atomic write: write to temp file then rename to prevent corruption
     const tmpPath = CONFIG_PATH + '.tmp.' + randomBytes(4).toString('hex')
     try {
-      writeFileSync(tmpPath, JSON.stringify(config, null, 2) + '\n')
+      writeFileSync(tmpPath, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 })
       renameSync(tmpPath, CONFIG_PATH)
     } catch (err) {
       try { unlinkSync(tmpPath) } catch { /* best effort cleanup */ }
@@ -173,9 +194,7 @@ export function registerSetupHandlers() {
     const density = isValidDensity(c.hookDensity) ? c.hookDensity : 'medium'
 
     // Validate enabledClis
-    const enabledClis = Array.isArray(c.enabledClis)
-      ? c.enabledClis.filter(isValidCli)
-      : ['claude']
+    const enabledClis = withUnasked(Array.isArray(c.enabledClis) ? c.enabledClis.filter(isValidCli) : ['claude'], savedConfig())
 
     const win = BrowserWindow.fromWebContents(event.sender)
     const send = (line: string) => win?.webContents.send('setup:install-log', line)

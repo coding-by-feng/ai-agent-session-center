@@ -52,6 +52,19 @@ afterAll(() => {
 // 1. bin/cliPlan.js
 // ---------------------------------------------------------------------------
 
+describe('asking aasc-server about itself (Jan 2 2027)', () => {
+  it('explains a command instead of running it when --help follows it', () => {
+    for (const c of ['install-hooks', 'uninstall-hooks', 'setup', 'set-password', 'install-service', 'uninstall-service']) expect(parseCli([c, '--help']).command, c).toBe('help');
+    expect(parseCli(['devices', '--help'])).toMatchObject({ command: 'devices', rest: ['--help'] });
+  });
+
+  it('answers --version and --help wherever they stand, instead of starting a server', () => {
+    for (const argv of [['--version'], ['-v'], ['version'], ['serve', '--version']]) expect(parseCli(argv).command, argv.join(' ')).toBe('version');
+    for (const argv of [['--port', '4000', '--help'], ['serve', '-h']]) expect(parseCli(argv).command, argv.join(' ')).toBe('help');
+    expect(parseCli(['--port', '4000']).command).toBe('serve');
+  });
+});
+
 describe('parseCli', () => {
   it('runs serve when no subcommand is given, and keeps the legacy flags working', () => {
     expect(parseCli([])).toEqual({ command: 'serve', rest: [], setup: false });

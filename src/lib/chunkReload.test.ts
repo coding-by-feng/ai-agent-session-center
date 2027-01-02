@@ -86,4 +86,22 @@ describe('installChunkReloadGuard', () => {
 
     expect(reload).toHaveBeenCalledTimes(1);
   });
+
+  it('waits for the server before reloading: an unreachable one would leave the browser\'s own error page', async () => {
+    vi.useFakeTimers();
+    try {
+      const target = new EventTarget();
+      const reload = vi.fn();
+      let up = false;
+      installChunkReloadGuard({ target, storage: memoryStorage(), reload, now: () => 5_000_000, answers: async () => up });
+      fire(target);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(reload).not.toHaveBeenCalled();
+      up = true;
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

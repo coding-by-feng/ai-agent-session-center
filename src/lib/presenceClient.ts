@@ -74,7 +74,7 @@ export function installClientIdentityHeaders(): void {
 
 export interface RestoreClaimResult {
   granted: boolean;
-  reason?: 'already-restored';
+  reason?: 'already-restored' | 'agents-running';
   /** Label of the device that owns the restore, when denied. */
   by?: string;
   liveSessions?: number;

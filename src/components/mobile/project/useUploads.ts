@@ -2,6 +2,7 @@
  * useUploads — files from the phone into a project folder (Dec 24 2026), one after another. A name that is taken keeps
  * both. Asked for once at the start; when Full control ends on the way, the files that are left say so.
  */
+import { plainError } from '@/lib/requestJson';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { showToast } from '@/components/ui/ToastContainer';
 import { uploadFileToServer } from '@/lib/fileUpload';
@@ -40,7 +41,7 @@ export function useUploads(projectPath: string, onDone: () => void) {
       }
       showToast(sent === 1 ? `Uploaded ${files[0].name}` : `Uploaded ${sent} files`, 'success');
     } catch (err) {
-      const why = err instanceof Error ? err.message : String(err);
+      const why = plainError(err instanceof Error ? err.message : String(err));
       if (!controller.signal.aborted) showToast(`Uploaded ${sent} of ${files.length}. ${why}`, 'error');
     } finally {
       abort.current = null;

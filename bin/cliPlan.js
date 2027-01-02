@@ -12,7 +12,7 @@ import { resolveDataDir, isCheckout } from '../hooks/dataDir.js';
 export const ADMIN_COMMANDS = ['pair', 'devices', 'status', 'doctor', 'logs', 'share-default', 'transfers', 'keep-awake', 'central-grants', 'allow-without-asking', 'peer-control', 'agenda-sync', 'review-link', 'sleep-idle'];
 
 export const COMMANDS = [
-  'serve', 'setup', 'set-password', 'install-service', 'uninstall-service', 'install-hooks', 'uninstall-hooks', 'help',
+  'serve', 'setup', 'set-password', 'install-service', 'uninstall-service', 'install-hooks', 'uninstall-hooks', 'help', 'version',
   ...ADMIN_COMMANDS,
 ];
 
@@ -27,8 +27,12 @@ export function parseCli(argv) {
   if (first === '--uninstall') return { command: 'uninstall-hooks', rest: more, setup: false };
   if (first === undefined || first.startsWith('-') || first === 'serve') {
     const args = first === 'serve' ? more : argv;
+    if (args.some((a) => a === '--help' || a === '-h')) return { command: 'help', rest: args, setup: false };
+    if (args.some((a) => a === '--version' || a === '-v')) return { command: 'version', rest: args, setup: false };
     return { command: 'serve', rest: args.filter((a) => a !== '--setup'), setup: args.includes('--setup') };
   }
+  // They change things and take no --help of their own; the owner's commands do, and answer it themselves.
+  if (COMMANDS.includes(first) && !ADMIN_COMMANDS.includes(first) && more.some((a) => a === '--help' || a === '-h')) return { command: 'help', rest: more, setup: false };
   if (COMMANDS.includes(first)) return { command: first, rest: more, setup: false };
   return { command: 'unknown', rest: more, setup: false, name: first };
 }

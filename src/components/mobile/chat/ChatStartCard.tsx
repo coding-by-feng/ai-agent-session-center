@@ -43,7 +43,7 @@ export default function ChatStartCard({ agent, version, folder, state, error, on
         <span className={styles.startCardAgent}>{agent}</span>
         {version && <span className={styles.startCardVersion}>v{version}</span>}
       </div>
-      {folder && <p className={styles.startCardFolder} title={folder}>{folder}</p>}
+      {folder && <p className={styles.startCardFolder} title={folder}><bdi dir="ltr">{folder}</bdi></p>}
 
       {error ? (
         <div className={styles.startCardError} role="alert">

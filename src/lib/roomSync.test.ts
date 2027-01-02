@@ -89,6 +89,21 @@ describe('the writer pushes its rooms', () => {
     expect(puts()[1].rooms[0].name).toBe('Uno');
   });
 
+  it('tries again by itself when a push did not get through, so a new room is not gone after a reload', async () => {
+    setWriter('me');
+    stop = startRoomSync();
+    await vi.advanceTimersByTimeAsync(ROOM_PUSH_DELAY_MS);
+    fetchMock.mockRejectedValueOnce(new Error('offline'));
+    useRoomStore.getState().renameRoom('r1', 'Kept');
+    await vi.advanceTimersByTimeAsync(ROOM_PUSH_DELAY_MS);
+    expect(puts()).toHaveLength(2); // the one that failed
+    await vi.advanceTimersByTimeAsync(ROOM_RESYNC_MS);
+    expect(puts()).toHaveLength(3);
+    expect(puts()[2].rooms[0].name).toBe('Kept');
+    await vi.advanceTimersByTimeAsync(ROOM_RESYNC_MS * 3);
+    expect(puts()).toHaveLength(3); // saved: no more tries
+  });
+
   it('never pushes the same list twice, and pushes again when a session leaves its store', async () => {
     setWriter('me');
     stop = startRoomSync();

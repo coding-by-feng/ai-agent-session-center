@@ -3,6 +3,7 @@
  * one wrapping row of chips (★, name) in place of a card each. A click opens the central.
  */
 import { useId } from 'react';
+import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import type { Session } from '@/types';
 import Tooltip from '@/components/ui/Tooltip';
 import CentralBadge from './CentralBadge';
@@ -16,7 +17,7 @@ function chipStatus(s: Session): string {
 }
 
 function SessionChip({ session, onSwitch }: { session: Session; onSwitch: (id: string) => void }) {
-  const name = session.title || session.projectName || '(untitled)';
+  const name = sessionDisplayTitle(session);
   const callId = useId();
   const callText = useCardCallDescription(session);
   return (

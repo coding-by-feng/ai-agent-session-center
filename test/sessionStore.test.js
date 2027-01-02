@@ -16,6 +16,7 @@ vi.mock('../server/db.js', () => ({
   insertFullPrompt: vi.fn(),
 }));
 
+import { upsertSession as dbUpsertSession } from '../server/db.js';
 import {
   handleEvent as rawHandleEvent, getAllSessions, getSession, setSessionTitle,
   getEventSeq,
@@ -530,6 +531,14 @@ describe('sessionStore', () => {
       expect(result.archived).toBe(1);
     });
 
+    it('is saved as ended at once, so History does not say "Waiting" until a restart', () => {
+      createSession('store-test-kill-saved');
+      dbUpsertSession.mockClear();
+      killSession('store-test-kill-saved');
+      expect(dbUpsertSession).toHaveBeenCalledTimes(1);
+      expect(dbUpsertSession.mock.calls[0][0]).toMatchObject({ sessionId: 'store-test-kill-saved', status: 'ended', endedAt: expect.any(Number) });
+    });
+
     it('returns null for non-existent session', () => {
       const result = killSession('non-existent-kill');
       expect(result).toBe(null);
@@ -641,6 +650,14 @@ describe('sessionStore', () => {
   });
 
   describe('auto-generated title', () => {
+    it('names a session started without a title from its first prompt, not its folder address', () => {
+      createSession('store-test-folder-title');
+      const made = getSession('store-test-folder-title');
+      setSessionTitle('store-test-folder-title', `localhost:${made.projectPath}`);
+      handleEvent({ session_id: 'store-test-folder-title', hook_event_name: 'UserPromptSubmit', prompt: 'fix the login page' });
+      expect(getSession('store-test-folder-title').title).toMatch(/ #\d+ — Fix the login page$/);
+    });
+
     it('generates title from project name and prompt', () => {
       createSession('store-test-autotitle');
       handleEvent({
@@ -652,5 +669,15 @@ describe('sessionStore', () => {
       expect(session.title.length).toBeGreaterThan(0);
       expect(session.title).toContain('test-project');
     });
+  });
+
+  // Claude Code renamed its Task tool to Agent: the log and the card showed the call's raw JSON (Jan 2 2027).
+  it('names a subagent call by its description, under both of its tool names', () => {
+    for (const tool of ['Agent', 'Task']) {
+      const session_id = `sub-${tool}`;
+      handleEvent({ session_id, hook_event_name: 'SessionStart', cwd: '/tmp/p' });
+      handleEvent({ session_id, hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { description: 'Look at files', prompt: 'look', subagent_type: 'Explore' } });
+      expect(getSession(session_id).toolLog.at(-1).input).toBe('Look at files');
+    }
   });
 });

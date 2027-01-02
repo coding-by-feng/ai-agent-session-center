@@ -37,6 +37,55 @@ interface AttentionState {
   clearHint: () => void;
 }
 
+/**
+ * Finishes marked seen that the Mac has not heard of yet, each with the record that was looked at: a session's next
+ * finish has the same key and a new record, and that one nobody has seen.
+ */
+const unsentSeen = new Map<string, string | undefined>();
+const SEEN_RETRY_MS = 5_000;
+const SEEN_RETRY_MAX_MS = 60_000;
+let seenRetry: ReturnType<typeof setTimeout> | null = null;
+let seenRetryMs = SEEN_RETRY_MS;
+
+const sameSeen = (r: NotificationRecord): boolean => unsentSeen.has(r.key) && unsentSeen.get(r.key) === r.id;
+
+/**
+ * Tell the Mac which finishes were seen. Refused: its own list says what is still open. Out of reach: keep them and try
+ * again, or they came back at the next reload (Jan 2 2027).
+ */
+async function sendSeen(keys: readonly string[]): Promise<void> {
+  const ok = await dismissNotifications(keys);
+  const open = ok ? null : await fetchOpenNotifications();
+  if (!ok && !open) {
+    retrySeenLater();
+    return;
+  }
+  for (const key of keys) unsentSeen.delete(key);
+  seenRetryMs = SEEN_RETRY_MS;
+  if (open) useAttentionStore.getState().setRecords(open);
+}
+
+/** One timer for everything unsent, slower each time the Mac stays away. */
+function retrySeenLater(): void {
+  if (seenRetry) return;
+  seenRetry = setTimeout(() => { seenRetry = null; void retrySeen(); }, seenRetryMs);
+  seenRetryMs = Math.min(seenRetryMs * 2, SEEN_RETRY_MAX_MS);
+}
+
+/** Send only what is still open and still the finish that was looked at. */
+async function retrySeen(): Promise<void> {
+  const open = await fetchOpenNotifications();
+  if (!open) {
+    retrySeenLater();
+    return;
+  }
+  const still = open.filter(sameSeen).map((r) => r.key);
+  for (const key of [...unsentSeen.keys()]) if (!still.includes(key)) unsentSeen.delete(key);
+  useAttentionStore.getState().setRecords(open);
+  if (still.length > 0) await sendSeen(still);
+  else seenRetryMs = SEEN_RETRY_MS;
+}
+
 export const useAttentionStore = create<AttentionState>((set, get) => ({
   alerts: [],
   records: [],
@@ -46,7 +95,7 @@ export const useAttentionStore = create<AttentionState>((set, get) => ({
 
   setAlerts: (alerts) => set({ alerts: Array.isArray(alerts) ? alerts : [] }),
 
-  setRecords: (records) => set({ records: Array.isArray(records) ? records : [] }),
+  setRecords: (records) => set({ records: Array.isArray(records) ? records.filter((r) => !sameSeen(r)) : [] }),
 
   dismiss: (item) => {
     const { hint } = get();
@@ -78,11 +127,10 @@ export const useAttentionStore = create<AttentionState>((set, get) => ({
   markFinishedSeen: (keys) => {
     if (keys.length === 0) return;
     const gone = new Set(keys);
+    const ids = new Map(get().records.map((r) => [r.key, r.id]));
+    for (const key of keys) unsentSeen.set(key, ids.get(key));
     set((s) => ({ records: s.records.filter((r) => !gone.has(r.key)) }));
-    void dismissNotifications(keys).then((ok) => {
-      // Refused or offline: the Mac's own list says what is still open.
-      if (!ok) void fetchNotificationRecords();
-    });
+    void sendSeen(keys);
   },
 
   track: (items, now) => {

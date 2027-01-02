@@ -183,6 +183,7 @@ import { watchCentralLifecycle } from './mcp/lifecycle.js';
 import { isMcpEnabled, recordMcpPort } from './mcp/runtime.js';
 import { discardCentralTerminal } from './mcp/centralLaunch.js';
 import { spawnRespawnTerminal } from './mcp/respawn.js';
+import { apiErrorHandler, apiNotFound } from './apiFallbacks.js';
 import { mountClientStatic } from './clientStatic.js';
 import { httpCompression } from './httpCompression.js';
 import { mountHostedUi } from './hostedUi.js';
@@ -1394,7 +1395,9 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   }
 
   // -- SPA fallback: serve index.html for all non-API routes (React Router) --
+  app.use('/api', authMiddleware, apiNotFound);
   app.get('/{*splat}', sendIndex);
+  app.use(apiErrorHandler);
 
   // -- WebSocket with origin validation + auth --
   wss.on('connection', async (ws, req) => {

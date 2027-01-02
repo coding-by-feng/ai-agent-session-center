@@ -38,7 +38,18 @@ export default function ShortcutRow({
       <div className={styles.row}>
         <span className={styles.rowLabel}>{binding.label}</span>
         <div className={styles.rowRight}>
-          <kbd className={kbdClass} onClick={onStartRecording} tabIndex={0}>
+          <kbd
+            className={kbdClass}
+            role="button"
+            tabIndex={0}
+            aria-label={`Change ${binding.label}: ${displayText}`}
+            onClick={onStartRecording}
+            onKeyDown={(e) => {
+              if (isRecording || (e.key !== 'Enter' && e.key !== ' ')) return;
+              e.preventDefault();
+              onStartRecording();
+            }}
+          >
             {displayText}
           </kbd>
           {isModified && (

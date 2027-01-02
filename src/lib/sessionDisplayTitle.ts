@@ -28,7 +28,11 @@ export const UNTITLED_SESSION_LABEL = 'Unnamed';
  * it runs in, else a last-resort placeholder. Always returns a non-empty string.
  */
 export function sessionDisplayTitle(session: TitledSession | null | undefined): string {
-  return session?.title?.trim()
-    || session?.projectName?.trim()
+  const title = session?.title?.trim();
+  const project = session?.projectName?.trim();
+  // Started without a title, a local session carries its folder's address until the first prompt names it.
+  if (title && project && /^localhost:(?:[/~]|[A-Za-z]:)/.test(title) && title.split(/[/\\]+/).filter(Boolean).pop() === project) return project;
+  return title
+    || project
     || UNTITLED_SESSION_LABEL;
 }

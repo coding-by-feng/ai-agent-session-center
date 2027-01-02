@@ -773,6 +773,8 @@ export async function importSnapshot(
     onSessionCreated: (terminalId: string, snap: SessionSnapshot) => void;
     onProgress?: (done: number, total: number, currentTitle: string) => void;
     onComplete: (created: number, failed: number) => void;
+    /** A person was asked and said to close what is open: the server then needs no restore claim. */
+    replaceConfirmed?: boolean;
   },
   /**
    * Optional restore filter: when provided, only sessions whose
@@ -784,7 +786,7 @@ export async function importSnapshot(
    * Pass `null` / `undefined` to restore every session (current behavior).
    */
   sessionFilter?: Set<string> | null,
-): Promise<{ created: number; failed: number; failedTitles: string[] }> {
+): Promise<{ created: number; failed: number; failedTitles: string[]; /** Sessions the server would not close, so nothing was imported. */ refused?: number }> {
   snapshot = reconcileWorkspaceSnapshot(snapshot, useSessionStore.getState().sessions);
   // Block auto-save for the duration of the import — during clear-all + recreate
   // the Zustand store transiently holds dying old IDs alongside in-flight new IDs,
@@ -809,7 +811,7 @@ export async function importSnapshot(
     const clearRes = await fetch('/api/sessions/clear-all', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ suppressBroadcast: true }),
+      body: JSON.stringify({ suppressBroadcast: true, ...(callbacks.replaceConfirmed ? { replace: true } : {}) }),
     });
 
     // 409 = the server refused because sessions are live and this client does
@@ -826,24 +828,24 @@ export async function importSnapshot(
           `the workspace is owned by ${detail.by ?? 'another device'}.`,
       );
       _importInProgress = false;
-      return { created: 0, failed: 0, failedTitles: [] };
+      return { created: 0, failed: 0, failedTitles: [], refused: detail.liveSessions ?? 1 };
     }
 
-    if (clearRes.ok) {
-      const clearData = await clearRes.json();
-      if (Array.isArray(clearData.savedOutputs)) {
-        savedOutputIndex = buildSavedOutputIndex(clearData.savedOutputs);
-      }
-    }
+    // The same for an error: the open sessions are still there.
+    if (!clearRes.ok) throw new Error(`The open sessions could not be closed (HTTP ${clearRes.status}), so nothing was imported.`);
+
+    const clearData = (await clearRes.json().catch(() => null)) as { savedOutputs?: SavedOutputEntry[] } | null;
+    if (Array.isArray(clearData?.savedOutputs)) savedOutputIndex = buildSavedOutputIndex(clearData.savedOutputs);
     // Clear Zustand session store immediately so stale sessions don't linger.
     // The server-side clearBrowserDb broadcast only clears IndexedDB, not the
     // in-memory store.  Without this, old sessions persist in Zustand until a
     // WebSocket reconnect, causing auto-save to export ghosts and the sidebar
     // to show duplicate entries.
     useSessionStore.getState().setSessions(new Map());
-  } catch {
-    // If the endpoint doesn't respond, continue anyway — dedup will handle it
-    console.warn('[workspace] Failed to clear sessions before import');
+  } catch (err) {
+    // No answer either: going on emptied the screen and its rooms, and started every session a second time (Jan 2 2027).
+    _importInProgress = false;
+    throw err;
   }
 
   let created = 0;

@@ -3,6 +3,7 @@
  * without linking them (Nov 13 2026). Pick → check what changes → Pull → Undo. Files already here
  * stay unless "Replace" is ticked; undo puts back what the pull replaced or added.
  */
+import { plainError } from '@/lib/requestJson';
 import { useEffect, useState } from 'react';
 import type { SyncDevice, SyncPull } from '@/types/projectSync';
 import type { ResourceProject } from '@/types/resources';
@@ -19,7 +20,7 @@ const POLL_MS = 700;
 /** Polls in a row that may fail before the pull is given up on (a 404 gives up at once). */
 const POLL_TRIES = 3;
 const LOST = 'Lost track of this pull: AASC may have restarted. Check the project folder.';
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+const message = (e: unknown, fallback: string) => plainError(e instanceof Error ? e.message : fallback);
 
 function PullResult({ pull }: { pull: SyncPull }) {
   if (pull.state === 'running')

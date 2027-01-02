@@ -5,6 +5,7 @@
  * row or a whole dropped folder (`group`). The tree refreshes once the queue goes quiet, and rows that
  * finished cleanly clear themselves after DONE_CLEAR_MS; failures and questions stay until dismissed.
  */
+import { plainError } from '@/lib/requestJson';
 import { create } from 'zustand';
 import type { FileSystemProvider } from '@/lib/fileSystemProvider';
 import { UploadError, type ExistsPolicy } from '@/lib/fileUpload';
@@ -90,7 +91,7 @@ export const useUploadQueueStore = create<UploadQueueState>((set, get) => {
       const e = err instanceof UploadError ? err : null;
       if (e?.code === 'aborted') patch(row.id, { state: 'cancelled' });
       else if (e?.code === 'exists') patch(row.id, { state: 'exists', existingSize: e.size });
-      else patch(row.id, { state: 'failed', error: err instanceof Error ? err.message : String(err) });
+      else patch(row.id, { state: 'failed', error: plainError(err instanceof Error ? err.message : String(err)) });
     } finally {
       controllers.delete(row.id);
       pump();

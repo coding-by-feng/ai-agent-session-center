@@ -1,3 +1,4 @@
+import { plainError } from '@/lib/requestJson';
 import { hostedUiPath } from '@/lib/hosted';
 /**
  * ProjectTab — interactive file browser for a session's project directory.
@@ -1371,7 +1372,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
       });
       setActiveTabPath(relPath);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = plainError(err instanceof Error ? err.message : String(err));
       setError(msg);
     } finally {
       setLoading(false);
@@ -1555,7 +1556,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
       setEditingNewFile(null);
       loadFile(editingNewFile);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(plainError(err instanceof Error ? err.message : String(err)));
     }
   }, [editingNewFile, newFileContent, projectPath, loadFile, provider]);
 
@@ -1585,7 +1586,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
       setMdEdit(false);
     } catch (err: unknown) {
       if (err instanceof FileChangedError) setSaveConflict(true);
-      else setError(err instanceof Error ? err.message : String(err));
+      else setError(plainError(err instanceof Error ? err.message : String(err)));
     } finally {
       setMdSaving(false);
     }
@@ -1618,7 +1619,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
       // Refresh the file tree instead of loadDir (which would clear the file viewer)
       document.dispatchEvent(new CustomEvent('filetree:refresh'));
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(plainError(err instanceof Error ? err.message : String(err)));
     }
   }, [currentDirPath, projectPath, provider]);
 
@@ -1669,7 +1670,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
     // Folders are walked (droppedFiles.ts); the entries are taken before the first await.
     void collectDropped(e.dataTransfer, currentDirPath).then((items) => {
       useUploadQueueStore.getState().enqueue(projectPath, items, provider);
-    }, (err: unknown) => showToast(`Could not read what was dropped: ${err instanceof Error ? err.message : String(err)}`, 'warning'));
+    }, (err: unknown) => showToast(`Could not read what was dropped: ${plainError(err instanceof Error ? err.message : String(err))}`, 'warning'));
   }, [currentDirPath, projectPath, provider]);
 
   // Delete file or folder — keyed by full rel path (supports FileTree + context menu)
@@ -1706,7 +1707,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
       // Refresh the tree and the current directory view so the removed entry disappears.
       document.dispatchEvent(new CustomEvent('filetree:refresh'));
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(plainError(err instanceof Error ? err.message : String(err)));
     } finally {
       setDeleting(false);
     }
@@ -1823,7 +1824,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
         window.open(hostedUiPath(`/project-browser?path=${encodeURIComponent(resolved.root)}`), '_blank');
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = plainError(err instanceof Error ? err.message : String(err));
       showToast(`Open failed: ${msg}`, 'error');
     }
   }, [provider, onOpenBrowserTab]);
@@ -1832,7 +1833,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
     try {
       await provider.reveal(projectPath, file?.path ?? currentPath);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = plainError(err instanceof Error ? err.message : String(err));
       showToast(`Reveal failed: ${msg}`, 'error');
     }
   }, [projectPath, currentPath, file, provider]);
@@ -1846,7 +1847,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
       await navigator.clipboard.writeText(absPath);
       showToast('Path copied', 'success');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = plainError(err instanceof Error ? err.message : String(err));
       showToast(`Copy failed: ${msg}`, 'error');
     }
   }, [projectPath, file]);

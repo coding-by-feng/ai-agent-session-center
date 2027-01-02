@@ -626,6 +626,8 @@ describe('NewSessionModal — Central session', () => {
     choose('global');
 
     const body = await create();
+    // A mistyped folder is refused, never started in the home folder without a word (Jan 2 2027).
+    expect(body.requireExistingDir).toBe(true);
     expect(body).toMatchObject({ workingDir: '/work/app', command: 'claude', forceNew: true, central: { kind: 'global' } });
   });
 

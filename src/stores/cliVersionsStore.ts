@@ -3,6 +3,7 @@
  * ADVANCED ▸ Agent CLIs and the phone's Settings → Advanced. A view loads it when it opens;
  * `cli_update` broadcasts keep it current while an update runs, on every device.
  */
+import { plainError } from '@/lib/requestJson';
 import { create } from 'zustand';
 import { fetchCliVersions, startCliUpdate } from '@/lib/cliVersionsApi';
 import type { AgentCli, CliVersionInfo } from '@/types/cliVersions';
@@ -35,7 +36,7 @@ export const useCliVersionsStore = create<CliVersionsState>((set, get) => ({
     try {
       set({ items: await fetchCliVersions(refresh), loading: false });
     } catch (err) {
-      set({ loading: false, error: err instanceof Error ? err.message : String(err) });
+      set({ loading: false, error: plainError(err instanceof Error ? err.message : String(err)) });
     }
   },
 
@@ -52,7 +53,7 @@ export const useCliVersionsStore = create<CliVersionsState>((set, get) => ({
       }
       return null;
     } catch (err) {
-      return err instanceof Error ? err.message : String(err);
+      return plainError(err instanceof Error ? err.message : String(err));
     }
   },
 

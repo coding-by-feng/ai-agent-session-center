@@ -4,6 +4,7 @@
  * inside the viewport), the keyboard and outside clicks. Put down itself is the eye-off on each of its cards.
  */
 import Menu, { type MenuSection } from '@/components/ui/Menu';
+import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import Tooltip from '@/components/ui/Tooltip';
 import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
 import type { Session } from '@/types';
@@ -22,7 +23,7 @@ export default function RecentPutDownMenu({ sessions }: { sessions: readonly Ses
       items: sessions.map((s) => ({
         kind: 'action' as const,
         id: s.sessionId,
-        label: s.title || s.projectName || '(untitled)',
+        label: sessionDisplayTitle(s),
         hint: 'Show it in Active now again',
         onSelect: () => putBack(s.sessionId),
       })),

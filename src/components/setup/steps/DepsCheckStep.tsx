@@ -1,3 +1,4 @@
+import { plainError } from '@/lib/requestJson'
 import { useState, useEffect } from 'react'
 import type { DepCheckResult } from '@/types/electron'
 import type { StepProps } from '../SetupWizard'
@@ -25,7 +26,7 @@ export default function DepsCheckStep({ onNext }: StepProps) {
     window.electronAPI.checkDeps()
       .then(setDeps)
       .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : String(err))
+        setError(plainError(err instanceof Error ? err.message : String(err)))
       })
   }, [])
 

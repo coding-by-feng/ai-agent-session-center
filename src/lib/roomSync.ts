@@ -142,6 +142,27 @@ async function fetchRooms(): Promise<void> {
   }
 }
 
+const ADOPT_TRIES = 30;
+const ADOPT_RETRY_MS = 2_000;
+
+/**
+ * Take the server's list whatever this window is, when it has one (Jan 2 2027). For a page that opens onto a running
+ * workspace: the last writer's push is newer than the saved workspace, and than what this browser kept from before.
+ */
+export async function adoptServerRooms(triesLeft = ADOPT_TRIES): Promise<void> {
+  try {
+    const res = await fetch('/api/rooms', { method: 'GET' });
+    const body = res.ok ? (await res.json()) as Partial<RoomList> | null : null;
+    if (typeof body?.revision !== 'number' || !Array.isArray(body.rooms) || body.rooms.length === 0) return;
+    if (body.revision >= lastRevision) take({ revision: body.revision, rooms: body.rooms });
+  } catch {
+    // Out of reach. Its caller lets this window save its own list next, so a first read is worth waiting for.
+    if (triesLeft <= 1) return;
+    await new Promise((resolve) => { setTimeout(resolve, ADOPT_RETRY_MS); });
+    await adoptServerRooms(triesLeft - 1);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Room changes asked for from this device's UI (AASC-55)
 // ---------------------------------------------------------------------------
@@ -245,8 +266,10 @@ async function push(): Promise<void> {
     });
     // 409: another device became the writer; its own push is the list now.
     if (res.ok) lastPushed = json;
+    else if (res.status >= 500) schedulePush(ROOM_RESYNC_MS);
   } catch {
-    /* best-effort, like the workspace auto-save: the next change pushes again */
+    // Nothing else may change for hours, and a reload would then take the server's older list (Jan 2 2027).
+    schedulePush(ROOM_RESYNC_MS);
   } finally {
     pushInFlight = false;
   }
@@ -257,12 +280,12 @@ async function push(): Promise<void> {
 }
 
 /** Push soon. Changes until then go in the same push; a busy session list can't hold it off. */
-function schedulePush(): void {
+function schedulePush(delayMs = ROOM_PUSH_DELAY_MS): void {
   if (pushTimer || !isRoomWriter()) return;
   pushTimer = setTimeout(() => {
     pushTimer = null;
     void push();
-  }, ROOM_PUSH_DELAY_MS);
+  }, delayMs);
 }
 
 // ---------------------------------------------------------------------------

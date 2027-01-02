@@ -97,7 +97,7 @@ export async function sendNow(deps: SendDeps, target: SendTarget, text: string, 
   if (isAskingStatus(session.status)) return said(no(askingWords(ref)));
   if (!opts.force && !isSendableStatus(session.status)) {
     const yes = await deps.confirm(`${ref} is ${cleanText(session.status)}. Send anyway?`);
-    if (!yes) return said(no('Not sent. (--force sends without asking.)'));
+    if (!yes) return said(no(`Not sent: ${ref} is ${cleanText(session.status)}. (--force sends without asking.)`));
   }
   const path = `/api/sessions/${encodeURIComponent(session.sessionId)}/prompt`;
   const key = `aasc-${randomUUID()}`;

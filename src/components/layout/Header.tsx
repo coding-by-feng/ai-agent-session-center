@@ -1,10 +1,11 @@
 import HostedConnectionMenu from '@/components/hosted/HostedConnectionMenu';
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { SettingsButton } from '@/components/settings/SettingsPanel';
 import DevicePresenceChip from './DevicePresenceChip';
 import MemoryChip from './MemoryChip';
 import AttentionBell from './AttentionBell';
 import CallAascButton from './CallAascButton';
+import ImportReplaceModal, { IMPORT_REPLACE_MODAL_ID } from './ImportReplaceModal';
 import { APP_DISPLAY_NAME, IS_LITE } from '@/lib/edition';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useRoomStore } from '@/stores/roomStore';
@@ -18,6 +19,7 @@ import {
   loadFromConfig,
   loadFromFile,
   importSnapshot,
+  type WorkspaceSnapshot,
 } from '@/lib/workspaceSnapshot';
 import styles from '@/styles/modules/Header.module.css';
 
@@ -27,6 +29,8 @@ import styles from '@/styles/modules/Header.module.css';
 
 function WorkspaceButtons() {
   const t = useT();
+  const replacing = useRef(false);
+  const [pendingImport, setPendingImport] = useState<{ snapshot: WorkspaceSnapshot; open: number } | null>(null);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [showImportMenu, setShowImportMenu] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -55,69 +59,88 @@ function WorkspaceButtons() {
     }
   }, []);
 
+  const replaceWith = useCallback(async (snapshot: WorkspaceSnapshot, replaceConfirmed = false) => {
+    if (replacing.current) return; // a double click on the answer
+    replacing.current = true;
+    setImporting(true);
+    try {
+      const { refused } = await importSnapshot(snapshot, {
+        replaceConfirmed,
+        onSessionCreated: (terminalId: string) => {
+          useSessionStore.getState().selectSession(terminalId);
+        },
+        onComplete: (created: number, failed: number) => {
+          const msg = `Imported ${created} session${created !== 1 ? 's' : ''}${failed > 0 ? `, ${failed} failed` : ''}`;
+          showToast(msg, failed > 0 ? 'warning' : 'success');
+        },
+      });
+      if (refused) showToast(t('header.importRefused', { open: refused }), 'warning');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Import failed', 'error');
+    } finally {
+      replacing.current = false;
+      setImporting(false);
+    }
+  }, [t]);
+
+  /** An import replaces the whole workspace: nothing to open means nothing is closed, and running agents are asked about. */
+  const startImport = useCallback((snapshot: WorkspaceSnapshot) => {
+    if (snapshot.sessions.length === 0) {
+      showToast(t('header.importEmpty'), 'warning');
+      return;
+    }
+    const open = [...useSessionStore.getState().sessions.values()].filter((s) => s.status !== 'ended').length;
+    if (open === 0) {
+      void replaceWith(snapshot);
+      return;
+    }
+    setPendingImport({ snapshot, open });
+    useUiStore.getState().openModal(IMPORT_REPLACE_MODAL_ID);
+  }, [replaceWith, t]);
+
   const handleImportSnapshot = useCallback(async (source: 'file' | 'config') => {
     setShowImportMenu(false);
     if (source === 'file') {
       fileInputRef.current?.click();
       return;
     }
-    // Load from AASC config
-    setImporting(true);
     try {
       const snapshot = await loadFromConfig();
-      if (!snapshot) {
-        showToast('No saved workspace found in AASC config', 'warning');
-        return;
-      }
-      await importSnapshot(snapshot, {
-        onSessionCreated: (terminalId: string) => {
-          useSessionStore.getState().selectSession(terminalId);
-        },
-        onComplete: (created: number, failed: number) => {
-          const msg = `Imported ${created} session${created !== 1 ? 's' : ''}${failed > 0 ? `, ${failed} failed` : ''}`;
-          showToast(msg, failed > 0 ? 'warning' : 'success');
-        },
-      });
+      if (snapshot) startImport(snapshot);
+      else showToast('No saved workspace found in AASC config', 'warning');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Import failed', 'error');
-    } finally {
-      setImporting(false);
     }
-  }, []);
+  }, [startImport]);
 
   const handleFileSelected = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    setImporting(true);
     try {
-      const snapshot = await loadFromFile(file);
-      await importSnapshot(snapshot, {
-        onSessionCreated: (terminalId: string) => {
-          useSessionStore.getState().selectSession(terminalId);
-        },
-        onComplete: (created: number, failed: number) => {
-          const msg = `Imported ${created} session${created !== 1 ? 's' : ''}${failed > 0 ? `, ${failed} failed` : ''}`;
-          showToast(msg, failed > 0 ? 'warning' : 'success');
-        },
-      });
+      startImport(await loadFromFile(file));
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Import failed', 'error');
-    } finally {
-      setImporting(false);
     }
-  }, []);
+  }, [startImport]);
 
-  // Close dropdowns on outside click
+  // Close dropdowns on outside click or Escape
   const closeMenus = useCallback(() => {
     setShowExportMenu(false);
     setShowImportMenu(false);
   }, []);
+  const menuOpen = showExportMenu || showImportMenu;
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeMenus(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [menuOpen, closeMenus]);
 
   return (
     <>
       {/* Backdrop to close menus */}
-      {(showExportMenu || showImportMenu) && (
+      {menuOpen && (
         <div
           style={{ position: 'fixed', inset: 0, zIndex: 99 }}
           onClick={closeMenus}
@@ -200,6 +223,13 @@ function WorkspaceButtons() {
         style={{ display: 'none' }}
         onChange={handleFileSelected}
       />
+      {pendingImport && (
+        <ImportReplaceModal
+          open={pendingImport.open}
+          saved={pendingImport.snapshot.sessions.length}
+          onConfirm={() => { void replaceWith(pendingImport.snapshot, true); }}
+        />
+      )}
     </>
   );
 }

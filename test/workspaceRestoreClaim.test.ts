@@ -40,6 +40,7 @@ const sshManagerMocks = vi.hoisted(() => ({
   writeWhenReady: vi.fn(),
   closeTerminal: vi.fn(),
   getTerminalOutputBuffer: vi.fn(),
+  getTerminals: vi.fn(() => [] as Array<{ terminalId: string; isOps: boolean }>),
 }));
 
 vi.mock('../server/sshManager.js', async () => {
@@ -50,6 +51,7 @@ vi.mock('../server/sshManager.js', async () => {
     writeWhenReady: sshManagerMocks.writeWhenReady,
     closeTerminal: sshManagerMocks.closeTerminal,
     getTerminalOutputBuffer: sshManagerMocks.getTerminalOutputBuffer,
+    getTerminals: sshManagerMocks.getTerminals,
   };
 });
 
@@ -59,7 +61,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { mkdirSync, rmSync, existsSync } from 'fs';
 import * as presence from '../server/presenceManager.js';
-import { clearAllSessions, createTerminalSession } from '../server/sessionStore.js';
+import { clearAllSessions, createTerminalSession, getAllSessions, handleEvent } from '../server/sessionStore.js';
 
 let server: Server | null = null;
 let baseUrl = '';
@@ -142,9 +144,28 @@ beforeEach(() => {
   sshManagerMocks.closeTerminal.mockReset();
   sshManagerMocks.getTerminalOutputBuffer.mockReset();
   sshManagerMocks.getTerminalOutputBuffer.mockReturnValue(null);
+  sshManagerMocks.getTerminals.mockReset();
+  sshManagerMocks.getTerminals.mockReturnValue([]);
 });
 
 describe('POST /api/workspace/restore-claim', () => {
+  // Jan 2 2027: the first browser finds nothing to restore (or the person skips) and gives the claim back. A browser
+  // opened later, with agents running, was then offered "Resume all", which clears the workspace and stops them.
+  it('is refused while an agent is running in a terminal, even when nobody holds the claim', async () => {
+    await asDevice(DESKTOP, '/api/workspace/restore-claim', { method: 'POST' });
+    await asDevice(DESKTOP, '/api/workspace/restore-claim/release', { method: 'POST' });
+    sshManagerMocks.getTerminals.mockReturnValue([{ terminalId: 'term-live', isOps: false }]);
+    const later = await (await asDevice(DESKTOP, '/api/workspace/restore-claim', { method: 'POST' })).json();
+    expect(later).toMatchObject({ granted: false, reason: 'agents-running' });
+  });
+
+  it('is granted after a restart: the saved cards are back but nothing runs in them', async () => {
+    await createLiveSession('back from the last run');
+    sshManagerMocks.getTerminals.mockReturnValue([{ terminalId: 'term-shell', isOps: true }]);
+    const first = await (await asDevice(DESKTOP, '/api/workspace/restore-claim', { method: 'POST' })).json();
+    expect(first.granted).toBe(true);
+  });
+
   it('grants the first device and denies the second', async () => {
     const first = await (await asDevice(DESKTOP, '/api/workspace/restore-claim', { method: 'POST' })).json();
     expect(first.granted).toBe(true);
@@ -225,6 +246,22 @@ describe('POST /api/sessions/clear-all — destructive-call guard', () => {
     });
     expect(res.status).toBe(200);
     expect((await res.json()).removed).toBe(1);
+  });
+
+  it('lets a person who confirmed "Close them and import" through without the claim', async () => {
+    await createLiveSession('Live work');
+    const res = await asDevice(DESKTOP, '/api/sessions/clear-all', { method: 'POST', body: JSON.stringify({ suppressBroadcast: true, replace: true }) });
+    expect(res.status).toBe(200);
+    expect((await res.json()).removed).toBe(1);
+  });
+
+  it('does not count ended cards as sessions that are open', async () => {
+    await createLiveSession('Over');
+    const [id] = Object.keys(getAllSessions());
+    handleEvent({ session_id: id, hook_event_name: 'SessionEnd', reason: 'logout' } as Parameters<typeof handleEvent>[0]);
+    expect(getAllSessions()[id].status).toBe('ended');
+    const res = await asDevice(DESKTOP, '/api/sessions/clear-all', { method: 'POST', body: JSON.stringify({ suppressBroadcast: true }) });
+    expect(res.status).toBe(200);
   });
 
   // A cold server has nothing to lose, so the guard must not stand in the way

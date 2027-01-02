@@ -2,6 +2,7 @@
  * FolderMenu — ＋ in the Project tab's header, for the folder on screen (Dec 24 2026): a new folder or file, files
  * from the phone, the folder as a .zip, and the project's Trash. Changes need Full control.
  */
+import { plainError } from '@/lib/requestJson';
 import { useEffect, useRef, useState } from 'react';
 import { Button, EmptyState, ListRow, ListSection, Sheet } from '../kit';
 import { showToast } from '@/components/ui/ToastContainer';
@@ -25,7 +26,7 @@ export interface FolderMenuProps {
 
 const FIT = ['fit'] as const;
 const LARGE = ['large'] as const;
-const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+const messageOf = (err: unknown): string => plainError(err instanceof Error ? err.message : String(err));
 type Step = 'menu' | 'folder' | 'file' | 'trash';
 
 function Trash({ projectPath, onRestored }: { projectPath: string; onRestored: () => void }) {

@@ -7,6 +7,9 @@ import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
 
 const _existsSyncMock = vi.fn<(p: string) => boolean>(() => false)
 const _writeFileSyncMock = vi.fn()
+/** The saved server-config.json; by default there is none. */
+const noFile = (): string => { throw new Error('ENOENT') }
+const _readFileSyncMock = vi.fn<() => string>(noFile)
 const _mkdirSyncMock = vi.fn()
 const _renameSyncMock = vi.fn()
 const _unlinkSyncMock = vi.fn()
@@ -17,6 +20,7 @@ vi.mock('fs', async (importOriginal) => {
     ...orig,
     existsSync: (...args: Parameters<typeof orig.existsSync>) => _existsSyncMock(args[0] as string),
     writeFileSync: (...args: unknown[]) => _writeFileSyncMock(...args),
+    readFileSync: () => _readFileSyncMock(),
     mkdirSync: (...args: unknown[]) => _mkdirSyncMock(...args),
     renameSync: (...args: unknown[]) => _renameSyncMock(...args),
     unlinkSync: (...args: unknown[]) => _unlinkSyncMock(...args),
@@ -72,6 +76,7 @@ beforeEach(async () => {
   // Reset mocks
   _existsSyncMock.mockReset()
   _writeFileSyncMock.mockReset()
+  _readFileSyncMock.mockReset().mockImplementation(noFile)
   _mkdirSyncMock.mockReset()
   _renameSyncMock.mockReset()
   _unlinkSyncMock.mockReset()
@@ -218,6 +223,20 @@ describe('setup:save-config', () => {
     expect(result.ok).toBe(true)
     const parsed = JSON.parse(_writeFileSyncMock.mock.calls[0][1] as string)
     expect(parsed.sessionHistoryHours).toBe(0)
+  })
+
+  // Jan 2 2027: setup wrote only its own answers, so a second run dropped phone pairing, central and every other setting,
+  // and switched OpenCode and Antigravity off, which its screen never asks about.
+  it('keeps the settings and agents a second setup does not ask about', () => {
+    _existsSyncMock.mockReturnValue(true)
+    _readFileSyncMock.mockReturnValue(JSON.stringify({
+      port: 4000, enabledClis: ['claude', 'codex', 'opencode', 'antigravity'], passwordHash: 'old:hash', centralSessions: true, remoteAccess: { on: true },
+    }))
+    const cfg = { port: 3333, enabledClis: ['claude'], hookDensity: 'high', debug: false, sessionHistoryHours: 24 }
+    invokeHandler('setup:save-config', cfg)
+    expect(JSON.parse(_writeFileSyncMock.mock.calls[0][1] as string)).toMatchObject({
+      port: 3333, hookDensity: 'high', enabledClis: ['claude', 'opencode', 'antigravity'], passwordHash: 'old:hash', centralSessions: true, remoteAccess: { on: true },
+    })
   })
 
   it('still resets a negative sessionHistoryHours to 24', () => {

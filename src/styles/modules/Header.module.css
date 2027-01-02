@@ -11,7 +11,8 @@
   padding: 12px 24px;
   background: linear-gradient(180deg, var(--bg-header) 0%, var(--bg-primary) 100%);
   border-bottom: 1px solid var(--border-accent);
-  z-index: var(--z-sticky);
+  /* Over the navigation bar (--z-sticky), which comes later in the page and covered the top of these menus. */
+  z-index: calc(var(--z-sticky) + 1);
   position: relative;
   /* Allow dragging the header as a window drag region */
   -webkit-app-region: drag;

@@ -204,7 +204,7 @@ function SheetForm({ onSubmit, children }: { onSubmit: () => void; children: Rea
 export function RenameSheet({ session, onClose }: { session: Session; onClose: () => void }) {
   // Pre-filled with what the title shows; saving that untouched would count as a
   // manual rename and suppress the automatic title from the first prompt.
-  const [initial] = useState(() => (session.title || session.projectName || '').trim());
+  const [initial] = useState(() => sessionDisplayTitle(session));
   const [draft, setDraft] = useState(initial);
   const trimmed = draft.trim();
   const unchanged = !trimmed || trimmed === initial || trimmed === session.title;

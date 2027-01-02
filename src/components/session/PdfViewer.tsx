@@ -1,3 +1,4 @@
+import { plainError } from '@/lib/requestJson';
 import { useEffect, useRef, useState } from 'react';
 import type { PDFViewer as Viewer } from 'pdfjs-dist/types/web/pdf_viewer';
 import Button from '@/components/ui/Button';
@@ -195,7 +196,7 @@ export default function PdfViewer({
       linkService.setDocument(document);
       viewer.setDocument(document);
     })().catch((e) => {
-      if (!disposed) setFailure({ src, message: e instanceof Error ? e.message : 'Could not open PDF' });
+      if (!disposed) setFailure({ src, message: plainError(e instanceof Error ? e.message : 'Could not open PDF') });
     });
     return () => {
       destroy?.();

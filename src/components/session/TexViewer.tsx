@@ -1,3 +1,4 @@
+import { plainError } from '@/lib/requestJson';
 import { useEffect, useRef, useState } from 'react';
 import { useFileReadingPosition } from '@/hooks/useFileReadingPosition';
 import styles from '@/styles/modules/TexViewer.module.css';
@@ -147,7 +148,7 @@ export default function TexViewer({ source, fileKey, positionKey, compact = fals
         }
       } catch (e) {
         if (cancelled) return;
-        setError(e instanceof Error ? e.message : String(e));
+        setError(plainError(e instanceof Error ? e.message : String(e)));
       } finally {
         if (!cancelled) setLoading(false);
       }

@@ -3,6 +3,7 @@
  * nobody has used for a while. The Mac's rule picks them (server/closeSuggestions.ts: never a busy, pinned, central,
  * asking or queued one) and is asked again right before closing.
  */
+import { plainError } from '@/lib/requestJson';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, ConfirmSheet, EmptyState, ListRow, ListSection, Screen } from '../kit';
 import ChoiceRow from './ChoiceRow';
@@ -32,7 +33,7 @@ async function read(quietMinutes: string): Promise<Reading> {
 /** Never split between the number and its unit. */
 const size = (bytes: number): string => formatMemory(bytes).replaceAll(' ', '\u00a0');
 const count = (n: number): string => `${n} session${n === 1 ? '' : 's'}`;
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : 'That didn’t work. Try again.');
+const errorText = (e: unknown): string => plainError(e instanceof Error ? e.message : 'That didn’t work. Try again.');
 
 /** Closes the ones the Mac still suggests; the others were used meanwhile. */
 async function closeStillQuiet(asked: readonly Session[], quietMinutes: string): Promise<void> {

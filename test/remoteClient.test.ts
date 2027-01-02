@@ -477,7 +477,7 @@ describe('sharedCounts', () => {
       e: { status: 'idle' }, f: { status: 'prompting' }, g: { status: 'ended' }, h: { status: 'connecting' },
     };
     const { fetch, calls } = fakeFetch(() => ({ status: 200, body: sessions }));
-    expect(await sharedCounts(deps(fetch), LAN, SESSION_TOKEN)).toEqual({ sharedSessions: 8, needsYou: 2 });
+    expect(await sharedCounts(deps(fetch), LAN, SESSION_TOKEN)).toEqual({ sharedSessions: 7, needsYou: 2 });
     // From the one list it already read: no second request.
     expect(calls.map((c) => c.url)).toEqual([`${LAN}/api/sessions`]);
   });
@@ -504,7 +504,7 @@ describe('sharedCounts', () => {
 
   it('reads a list too, as it read one before', async () => {
     const { fetch } = fakeFetch(() => ({ status: 200, body: [{ status: 'input' }, { status: 'ended' }, null] }));
-    expect(await sharedCounts(deps(fetch), LAN, SESSION_TOKEN)).toEqual({ sharedSessions: 3, needsYou: 1 });
+    expect(await sharedCounts(deps(fetch), LAN, SESSION_TOKEN)).toEqual({ sharedSessions: 2, needsYou: 1 });
   });
 
   it('gives back the two counts and nothing of the sessions themselves', async () => {
@@ -593,7 +593,7 @@ describe('sharedSnapshot', () => {
     const out = await sharedSnapshot(deps(fetch), LAN, SESSION_TOKEN);
     expect(calls).toHaveLength(1);
     expect(out).toEqual({
-      sharedSessions: 5,
+      sharedSessions: 3, // an ended session and an AI popup aren't ones you can open there
       needsYou: 1,
       sessions: [
         { id: 'b', title: 'deploy', status: 'approval', agent: 'codex', lastActivityAt: NOW },

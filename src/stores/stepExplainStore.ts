@@ -6,6 +6,7 @@
  * An answer already saved for the same key (AI POPUPS, mode 'explain-step') is shown instead of asking again;
  * only Ask again pays for a fresh one. Every fresh answer is saved.
  */
+import { plainError } from '@/lib/requestJson';
 import { create } from 'zustand';
 import {
   explainKey,
@@ -65,7 +66,7 @@ export const useStepExplainStore = create<StepExplainState>((set, get) => {
       try {
         text = await fetchExplanation(subject.sessionId, subject.target, depth);
       } catch (err) {
-        const error = err instanceof Error ? err.message : 'The explainer failed. Try again.';
+        const error = plainError(err instanceof Error ? err.message : 'The explainer failed. Try again.');
         put(key, previous ? { ...previous, refreshing: false, againError: error } : { status: 'error', error });
         return;
       }

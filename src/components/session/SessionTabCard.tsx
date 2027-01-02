@@ -6,6 +6,7 @@ import { useCallback, useState, useRef, useEffect, useId } from 'react';
 import type { Room, Session } from '@/types';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUiStore } from '@/stores/uiStore';
+import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { roomColor } from '@/lib/roomColor';
 import { useLabelStore } from '@/stores/labelStore';
 import { useQueueStore } from '@/stores/queueStore';
@@ -109,7 +110,7 @@ export default function SessionTabCard({
       : busy
       ? statusWords(busy)
       : STATUS_LEGEND.find((s) => s.status === session.status)?.label ?? session.status;
-  const title = session.title || session.projectName || '(untitled)';
+  const title = sessionDisplayTitle(session);
   const cliMark = launcherForKind(detectAgentKind(session));
   const label = useLabelStore((s) => (host ? undefined : s.labels[session.sessionId]));
   const labelColor = useLabelStore((s) => s.labelColor);
@@ -167,11 +168,11 @@ export default function SessionTabCard({
   const beginEdit = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
     if (!currentAtPress.current || (host && !host.onRename)) return;
-    const initial = session.title || session.projectName || '';
+    const initial = sessionDisplayTitle(session);
     editFrom.current = initial.trim();
     setDraft(initial);
     setEditing(true);
-  }, [session.title, session.projectName, host]);
+  }, [session, host]);
 
   const commitEdit = useCallback(() => {
     const trimmed = draft.trim();

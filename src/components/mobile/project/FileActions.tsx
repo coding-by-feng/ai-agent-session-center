@@ -3,6 +3,7 @@
  * Trash. One sheet from a row's ⋯ and from an open file's ⋯. Changing anything needs Full control; reading and
  * downloading don't.
  */
+import { plainError } from '@/lib/requestJson';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Button, ConfirmSheet, EmptyState, ListRow, ListSection, Sheet } from '../kit';
 import { showToast } from '@/components/ui/ToastContainer';
@@ -32,7 +33,7 @@ export interface FileActionsProps {
 type Step = 'menu' | 'rename' | 'move' | 'trash';
 const FIT = ['fit'] as const;
 const LARGE = ['large'] as const;
-const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+const messageOf = (err: unknown): string => plainError(err instanceof Error ? err.message : String(err));
 
 /** One line of text and its button: a new name, a new folder's or file's name. */
 export function NameForm({ label, initial = '', submit, busy, error, onSubmit }: {

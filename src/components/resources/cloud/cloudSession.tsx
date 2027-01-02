@@ -1,3 +1,4 @@
+import { plainError } from '@/lib/requestJson';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { ZodError } from 'zod';
 import { CloudApiError, type CloudReviewBinding } from '@/lib/cloudApi';
@@ -48,7 +49,7 @@ export function cloudError(error: unknown) {
     };
     return messages[error.code] ?? error.message;
   }
-  return error instanceof Error ? error.message : 'Cloud action failed.';
+  return plainError(error instanceof Error ? error.message : 'Cloud action failed.');
 }
 /** Commit inside the guard, never in a later caller continuation. Epoch records leave-and-return. */
 export function useCloudAction() {

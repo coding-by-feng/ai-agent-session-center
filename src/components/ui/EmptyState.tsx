@@ -11,6 +11,7 @@
  * is for a box inside a list.
  */
 import type { ReactNode } from 'react';
+import { plainError } from '@/lib/requestJson';
 import styles from '@/styles/modules/EmptyState.module.css';
 
 interface EmptyStateProps {
@@ -48,7 +49,7 @@ export default function EmptyState({
     <div className={cls} role={tone === 'error' ? 'alert' : 'status'} aria-busy={busy || undefined}>
       {icon && <span className={styles.icon} aria-hidden="true">{icon}</span>}
       <p className={styles.title}>{title}</p>
-      {hint && <p className={styles.hint}>{hint}</p>}
+      {hint && <p className={styles.hint}>{typeof hint === 'string' ? plainError(hint) : hint}</p>}
       {action && <div className={styles.action}>{action}</div>}
     </div>
   );

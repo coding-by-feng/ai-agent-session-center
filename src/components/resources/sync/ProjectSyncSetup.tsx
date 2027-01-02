@@ -4,6 +4,7 @@
  * that credential files travel too, then Link and compare. The server needs only ssh and Node.js
  * 18+; its host key must already be trusted in ~/.ssh/known_hosts.
  */
+import { plainError } from '@/lib/requestJson';
 import { useState } from 'react';
 import {
   DEFAULT_SYNC_EXCLUDES,
@@ -36,7 +37,7 @@ const DIRECTIONS: { value: SyncDirection; label: string }[] = [
   { value: 'two-way', label: DIRECTION_LABEL['two-way'] },
   { value: 'push', label: DIRECTION_LABEL.push },
 ];
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+const message = (e: unknown, fallback: string) => plainError(e instanceof Error ? e.message : fallback);
 
 function AddServer({
   onAdded,

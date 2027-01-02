@@ -1,0 +1,23 @@
+/* "Reconnecting to AASC…" (ReconnectingNotice.tsx): bottom centre, clear of the toasts (top right) and the
+   update card (bottom right). Fixed, so it never shifts the layout, and it lets clicks through. */
+.notice {
+  position: fixed;
+  left: 50%;
+  bottom: 48px;
+  z-index: 150; /* over an open session (100), under dialogs (200): noticeLayers.test.ts */
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 8px 16px;
+  overflow-wrap: break-word;
+  pointer-events: none;
+  background: var(--bg-panel);
+  border: 1px solid var(--accent-orange);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.5;
+}

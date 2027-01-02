@@ -12,7 +12,7 @@
  * Pure apart from `fetchSubagentTranscript`; no store, no React.
  */
 import type { ConversationEntry } from './transcript';
-import { readJson } from './requestJson';
+import { plainError, readJson } from './requestJson';
 
 export interface SubagentTranscriptPage {
   /** The prompt the leader gave the subagent, when its transcript starts with one. */
@@ -51,7 +51,7 @@ export async function fetchSubagentTranscript(
     const body = await readJson<{ success?: boolean; data?: SubagentTranscriptPage | null }>(res, 'Could not load this agent’s messages');
     return { ok: true, page: body.data ?? null };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    return { ok: false, error: plainError(err instanceof Error ? err.message : String(err)) };
   }
 }
 

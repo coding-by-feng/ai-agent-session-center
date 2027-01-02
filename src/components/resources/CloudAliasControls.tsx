@@ -1,4 +1,5 @@
 /** Local controller controls; desired CLI intent remains in the notes store. */
+import { plainError } from '@/lib/requestJson';
 import { useEffect, useRef, useState } from 'react';
 import Button from '@/components/ui/Button';
 import { cloudAliasesApi } from '@/lib/cloudAliasesApi';
@@ -51,7 +52,7 @@ export default function CloudAliasControls({
         })
         .catch((err) => {
           if (!c.signal.aborted && current())
-            setError(err instanceof Error ? err.message : 'Local alias status unavailable.');
+            setError(plainError(err instanceof Error ? err.message : 'Local alias status unavailable.'));
         });
     return () => c.abort();
     // Parent keys this controller to exact active/available identity and resource.
@@ -66,7 +67,7 @@ export default function CloudAliasControls({
     } catch (err) {
       if (current()) {
         setReview(null);
-        setError(err instanceof Error ? err.message : 'Local alias action failed.');
+        setError(plainError(err instanceof Error ? err.message : 'Local alias action failed.'));
       }
     } finally {
       if (current()) setBusy(false);

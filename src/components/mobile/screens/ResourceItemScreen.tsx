@@ -13,6 +13,7 @@
  *
  * Read-only in P1: notes and Uninstall come in P2 and P3.
  */
+import { plainError } from '@/lib/requestJson';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Button, EmptyState, ListRow, ListSection, Screen } from '../kit';
 import { usePhoneNavStore } from '@/stores/phoneNavStore';
@@ -116,7 +117,7 @@ export default function ResourceItemScreen({ id }: { id: string }) {
     const controller = new AbortController();
     fetchPhoneResourceFile(id, filePath, controller.signal)
       .then((f) => { setFile(f); setFileError(null); })
-      .catch((err: unknown) => { if (!controller.signal.aborted) setFileError(err instanceof Error ? err.message : 'Couldn’t read this file.'); });
+      .catch((err: unknown) => { if (!controller.signal.aborted) setFileError(plainError(err instanceof Error ? err.message : 'Couldn’t read this file.')); });
     return () => controller.abort();
   }, [id, filePath]);
 

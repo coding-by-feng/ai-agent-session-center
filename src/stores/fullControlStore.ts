@@ -3,6 +3,7 @@
  * one question on screen. An action that needs it awaits `requireFullControl('Rename a file')`: true at once while it
  * is open, else the sheet asks (FullControlSheet) and answers when it is unlocked or closed.
  */
+import { plainError } from '@/lib/requestJson';
 import { create } from 'zustand';
 import {
   appCanUnlock, askApp, fetchChallenge, loadFullControlStatus, sendProof, type Challenge, type FullControlState,
@@ -33,7 +34,7 @@ interface FullControlStore {
 let challenge: (Challenge & { at: number }) | null = null;
 let lockTimer: ReturnType<typeof setTimeout> | undefined;
 
-const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+const messageOf = (err: unknown): string => plainError(err instanceof Error ? err.message : String(err));
 
 export const useFullControlStore = create<FullControlStore>((set, get) => {
   const opened = (openForMs: number) => {

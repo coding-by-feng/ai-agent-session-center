@@ -7,6 +7,7 @@
  * prompt, and to detect the static "Clone of …" / "Fork of …" template titles so
  * cloned/forked sessions can be re-titled from their own context on first use.
  */
+import { homedir } from 'os';
 
 /**
  * Extract a short title from a prompt: drops a single leading polite prefix,
@@ -41,6 +42,18 @@ const CLONE_FORK_TEMPLATE_RE = /^(?:Clone|Fork) of /;
 export function isCloneForkTemplateTitle(title: string | null | undefined): boolean {
   if (!title) return false;
   return CLONE_FORK_TEMPLATE_RE.test(title);
+}
+
+/**
+ * True for the `<host>:<folder>` a session gets when it is started without a title. Compared exactly, so a name a
+ * person typed (even a web address) is never taken for it. The title has the folder as it was typed, while the first
+ * hook puts the agent's own path in `projectPath` (no slash at the end, /tmp as /private/tmp): both are tried.
+ */
+export function isFolderTitle(session: {
+  title?: string | null; sshHost?: string | null; projectPath?: string | null; sshConfig?: { workingDir?: string } | null;
+}): boolean {
+  const typed = session.sshConfig?.workingDir?.replace(/^~/, homedir());
+  return [session.projectPath, typed].some((folder) => !!folder && session.title === `${session.sshHost || 'localhost'}:${folder}`);
 }
 
 /**

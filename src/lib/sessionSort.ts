@@ -47,7 +47,7 @@ export function isListedSession(s: Session): boolean {
  */
 export function numberedSessions(sessions: Iterable<Session>): Session[] {
   return [...sessions]
-    .filter((s) => s.status !== 'ended')
+    .filter(isListedSession)
     .sort((a, b) => {
       if (a.pinned && !b.pinned) return -1;
       if (!a.pinned && b.pinned) return 1;

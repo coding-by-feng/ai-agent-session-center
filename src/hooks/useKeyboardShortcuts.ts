@@ -6,6 +6,7 @@ import { useEffect } from 'react';
 import { useUiStore } from '@/stores/uiStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useShortcutStore } from '@/stores/shortcutStore';
+import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { isTerminalPassThrough } from '@/lib/shortcutKeys';
 import { showToast } from '@/components/ui/ToastContainer';
 import { jumpToSessionNumber } from '@/lib/sessionJump';
@@ -257,7 +258,7 @@ function switchToPreviousSession(): void {
   // Don't switch to same session
   if (previousSessionId === selectedSessionId) return;
   useSessionStore.getState().selectSession(previousSessionId);
-  const name = prev.title || prev.projectName || 'previous session';
+  const name = sessionDisplayTitle(prev);
   showToast(`Switched to ${name}`, 'info', 1500);
 }
 
@@ -272,7 +273,7 @@ function switchToLatestFinishedSession(): void {
   if (candidates.length === 0) return;
   const target = candidates[0];
   useSessionStore.getState().selectSession(target.sessionId);
-  const name = target.title || target.projectName || 'finished session';
+  const name = sessionDisplayTitle(target);
   showToast(`Jumped to ${name}`, 'info', 1500);
 }
 

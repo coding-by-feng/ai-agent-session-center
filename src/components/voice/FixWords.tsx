@@ -9,6 +9,7 @@
  * Saving keeps a global correction (POST /api/voice/memory/correction): later calls and dictation expect the word
  * (server contextPack.ts), and the Voice central maps it. The line itself is not rewritten: it is what was heard.
  */
+import { plainError } from '@/lib/requestJson';
 import { useId, useState, type FormEvent } from 'react';
 import IconButton from '@/components/ui/IconButton';
 import TextInput from '@/components/ui/TextInput';
@@ -48,7 +49,7 @@ export default function FixWords({ line }: { line: string }) {
       setOpen(false);
       setNote({ ok: true, text: `Saved. Calls will expect “${m}”.` });
     } catch (err) {
-      setNote({ ok: false, text: err instanceof Error ? err.message : 'Could not save that' });
+      setNote({ ok: false, text: plainError(err instanceof Error ? err.message : 'Could not save that') });
     } finally {
       setBusy(false);
     }

@@ -17,7 +17,7 @@ import { hookQueueDir } from './hookQueueDir.js';
 import log from './logger.js';
 import { getWaitingLabel, sanitizeModelInCommand, extractModelFromCommand } from './config.js';
 import { stripCentralLaunch } from './mcp/launch.js';
-import { isCloneForkTemplateTitle, buildAutoTitle } from './sessionTitle.js';
+import { isCloneForkTemplateTitle, isFolderTitle, buildAutoTitle } from './sessionTitle.js';
 import {
   EVENT_TYPES, SESSION_STATUS, ANIMATION_STATE, EMOTE, WS_TYPES,
 } from './constants.js';
@@ -528,7 +528,7 @@ function summarizeToolInput(toolInput: Record<string, unknown> | undefined, tool
     case 'Grep': return `${(toolInput.pattern as string) || ''} in ${(toolInput.path as string) || 'cwd'}`;
     case 'Glob': return (toolInput.pattern as string) || '';
     case 'WebFetch': return (toolInput.url as string) || '';
-    case 'Task': return (toolInput.description as string) || '';
+    case 'Agent': case 'Task': return (toolInput.description as string) || '';
     default: return JSON.stringify(toolInput).substring(0, 100);
   }
 }
@@ -1233,12 +1233,13 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
       eventEntry.detail = (('prompt' in hookData ? hookData.prompt : undefined) || '').substring(0, 80);
 
       // Auto-generate a title from project name + counter + short prompt summary.
-      // Fires when the session has no title yet, OR when it still carries the
+      // Fires when the session has no title yet, when it was started without one
+      // (its title is the folder's address, Jan 2 2027), OR when it still carries the
       // static "Clone of …" / "Fork of …" template — so a cloned/forked session
       // is re-titled from its own first prompt instead of keeping the origin's
       // name. The template check makes this one-shot (the regenerated title no
       // longer matches the template) and never clobbers a manual rename.
-      if (!session.title || isCloneForkTemplateTitle(session.title)) {
+      if (!session.title || isFolderTitle(session) || isCloneForkTemplateTitle(session.title)) {
         const counter = projectSessionCounters.get(session.projectName) || 1;
         session.title = buildAutoTitle(
           session.projectName,
@@ -2300,6 +2301,14 @@ export function updateQueueCount(sessionId: string, count: number): Session | nu
   return { ...session };
 }
 
+/**
+ * Saves an ending no hook reports: a closed Codex, an agent stopped by force, one that died by itself. History said
+ * "Waiting" for it until AASC restarted (Jan 2 2027). A card from the process scan never had a history row.
+ */
+function saveEnded(session: Session): void {
+  if (!session.sessionId.startsWith('external-')) dbUpsertSession(session);
+}
+
 export function killSession(sessionId: string): Session | null {
   const resolvedId = resolveSessionId(sessionId);
   const session = resolvedId ? sessions.get(resolvedId) : null;
@@ -2347,6 +2356,7 @@ export function killSession(sessionId: string): Session | null {
     session.lastTerminalId = session.terminalId;
     session.terminalId = null;
   }
+  saveEnded(session);
   // Intentionally keep ENDED sessions in memory — the KILL action should leave
   // the card visible as ENDED and allow it to persist across page refreshes via
   // the WebSocket session_update broadcast in apiRouter. Removing them here
@@ -3683,6 +3693,7 @@ export function failSessionRestart(sessionId: string, oldTerminalId: string): Se
   });
   if (session.events.length > 50) session.events.shift();
   invalidateSessionsCache();
+  saveEnded(session);
   log.warn('session', `RESTART FAILED: session ${session.sessionId.slice(0, 8)} left ended (was terminal ${oldTerminalId.slice(0, 8)})`);
   return { ...session };
 }
@@ -3704,7 +3715,11 @@ startMonitoring(
   sessions,
   pidToSession,
   clearApprovalTimer,
-  (sid: string) => handleTeamMemberEnd(sid, sessions),
+  (sid: string) => {
+    handleTeamMemberEnd(sid, sessions);
+    const gone = sessions.get(sid);
+    if (gone) saveEnded(gone);
+  },
   broadcastAsync
 );
 

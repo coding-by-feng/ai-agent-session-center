@@ -12,6 +12,7 @@ import CentralBadge from './CentralBadge';
 import HandsOffToggle from './HandsOffToggle';
 import PlanUsageChip from './PlanUsageChip';
 import DiskChip from './DiskChip';
+import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { IS_LITE } from '@/lib/edition';
 import SessionRuntimeChip from './SessionRuntimeChip';
 import { resolveRuntimeDisplay } from '@/lib/sessionRuntime';
@@ -54,7 +55,7 @@ export default function SessionHeading({
   statusLabel, duration, isDisconnected,
   onClose, controls, model, listActions,
 }: Props) {
-  const primaryName = currentSession.title || currentSession.projectName || '(untitled)';
+  const primaryName = sessionDisplayTitle(currentSession);
   const secondaryName = currentSession.title && currentSession.projectName && currentSession.title !== currentSession.projectName
     ? currentSession.projectName
     : null;
@@ -82,11 +83,11 @@ export default function SessionHeading({
   const headerEditFrom = useRef('');
 
   const beginHeaderEdit = useCallback(() => {
-    const initial = currentSession.title || currentSession.projectName || '';
+    const initial = primaryName;
     headerEditFrom.current = initial.trim();
     setHeaderDraft(initial);
     setHeaderEditing(true);
-  }, [currentSession.title, currentSession.projectName]);
+  }, [primaryName]);
 
   const commitHeaderEdit = useCallback(() => {
     const trimmed = headerDraft.trim();

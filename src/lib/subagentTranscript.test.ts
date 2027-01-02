@@ -159,6 +159,6 @@ describe('fetchSubagentTranscript', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: false, error: 'Subagent not found' }), { status: 404 })));
     expect(await fetchSubagentTranscript('s', 'a1')).toEqual({ ok: false, error: 'Subagent not found' });
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
-    expect(await fetchSubagentTranscript('s', 'a1')).toEqual({ ok: false, error: 'Failed to fetch' });
+    expect(await fetchSubagentTranscript('s', 'a1')).toEqual({ ok: false, error: 'AASC isn’t answering. Try again in a moment.' });
   });
 });

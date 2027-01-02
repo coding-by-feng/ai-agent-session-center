@@ -5,6 +5,7 @@
  * OS file manager. Mounted once per React root (AppLayout, PopoutTerminalView,
  * PopoutProjectView, PopoutSessionView).
  */
+import { plainError } from '@/lib/requestJson';
 import { useCallback, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useUiStore } from '@/stores/uiStore';
@@ -75,7 +76,7 @@ export default function FileOpenChooser() {
     const name = targetName(chooser);
     close();
     action(projectPath, filePath).catch((err: unknown) => {
-      showToast(`Couldn’t ${verb} ${name}: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      showToast(`Couldn’t ${verb} ${name}: ${plainError(err instanceof Error ? err.message : String(err))}`, 'error');
     });
   }, [chooser, close]);
 

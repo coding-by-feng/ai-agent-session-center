@@ -9,7 +9,7 @@ import styles from '@/styles/modules/SetupWizard.module.css'
 
 const DENSITY_OPTIONS: { value: SetupConfig['hookDensity']; label: string; desc: string }[] = [
   { value: 'high', label: 'High', desc: 'All 14 events. Full monitoring + approval detection.' },
-  { value: 'medium', label: 'Medium', desc: '12 events. Good balance of monitoring and overhead.' },
+  { value: 'medium', label: 'Medium', desc: '13 events. Good balance of monitoring and overhead.' },
   { value: 'low', label: 'Low', desc: '5 events. Minimal overhead, basic status tracking.' },
 ]
 

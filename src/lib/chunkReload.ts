@@ -7,12 +7,17 @@
 // page that stays until the app is killed. Vite fires `vite:preloadError` for exactly that
 // failure; one reload fetches the new index.html and its new chunk names.
 //
+// The reload waits until the server answers (Jan 2 2027): with the Mac out of reach it would swap the app for the
+// browser's own error page, which in the phone app stays until the app is killed. AppErrorBoundary shows meanwhile.
+//
 // At most one automatic reload per CHUNK_RELOAD_WINDOW_MS: if the fresh page fails too (the Mac
 // is offline or serving a broken build), the error goes on to AppErrorBoundary, which shows a
 // Reload button instead of looping.
 
 export const CHUNK_RELOAD_KEY = 'aasc.chunkReloadAt';
 export const CHUNK_RELOAD_WINDOW_MS = 30_000;
+/** How often an unreachable server is asked again. */
+const ANSWER_RETRY_MS = 2_000;
 
 /** True when no automatic reload happened in the last CHUNK_RELOAD_WINDOW_MS. */
 export function shouldReloadForChunkError(lastReloadAt: string | null, now: number): boolean {
@@ -26,6 +31,8 @@ export interface ChunkReloadDeps {
   storage: Pick<Storage, 'getItem' | 'setItem'>;
   reload: () => void;
   now: () => number;
+  /** Does the server answer? Without it the reload comes at once. */
+  answers?: () => Promise<boolean>;
 }
 
 function readStamp(storage: ChunkReloadDeps['storage']): string | null {
@@ -50,7 +57,16 @@ export function installChunkReloadGuard(deps: ChunkReloadDeps): () => void {
     if (!shouldReloadForChunkError(readStamp(deps.storage), now)) return;
     event.preventDefault();
     writeStamp(deps.storage, String(now));
-    deps.reload();
+    const { answers } = deps;
+    if (!answers) {
+      deps.reload();
+      return;
+    }
+    const tryNow = async (): Promise<void> => {
+      if (await answers()) deps.reload();
+      else setTimeout(() => { void tryNow(); }, ANSWER_RETRY_MS);
+    };
+    void tryNow();
   };
   deps.target.addEventListener('vite:preloadError', onPreloadError);
   return () => deps.target.removeEventListener('vite:preloadError', onPreloadError);
@@ -69,5 +85,6 @@ export function installBrowserChunkReloadGuard(): void {
     storage,
     reload: () => window.location.reload(),
     now: () => Date.now(),
+    answers: () => fetch('/', { method: 'HEAD', cache: 'no-store' }).then((res) => res.ok, () => false),
   });
 }

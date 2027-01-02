@@ -749,16 +749,18 @@ export async function sharedSnapshot(
     if (a.status === 404 && opts.teamMember) return await memberSnapshot(deps, origin, sessionToken)
     if (a.status !== 200 || !a.data || typeof a.data !== 'object') return null
     const raw: unknown[] = Array.isArray(a.data) ? a.data : Object.values(a.data)
-    const needsYou = raw.filter((session) => {
+    // Counted as listed: an ended session or an AI popup isn't one you can open there (Jan 2 2027).
+    const listed = raw.filter((session) => field(session, ['status']) !== 'ended' && field(session, ['isFloating']) !== true)
+    const needsYou = listed.filter((session) => {
       const status = field(session, ['status'])
       return typeof status === 'string' && NEEDS_YOU_STATUSES.has(status)
     }).length
-    const sessions = raw
+    const sessions = listed
       .map(summaryOf)
       .filter((s): s is RemoteSessionSummary => s !== null)
       .sort((x, y) => (y.lastActivityAt ?? 0) - (x.lastActivityAt ?? 0) || x.id.localeCompare(y.id))
       .slice(0, REMOTE_SESSIONS_MAX)
-    return { sharedSessions: raw.length, needsYou, sessions }
+    return { sharedSessions: listed.length, needsYou, sessions }
   } catch {
     return null
   }

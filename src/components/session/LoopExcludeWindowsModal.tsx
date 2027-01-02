@@ -9,6 +9,7 @@
  * two editors feel like siblings.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 import type { ExcludeWindow } from '@/stores/queueStore';
 import TimePicker12 from '@/components/ui/TimePicker12';
 import { useIsMobile } from '@/lib/platform';
@@ -35,6 +36,8 @@ export default function LoopExcludeWindowsModal({
     windows.map((w) => ({ ...w })),
   );
   const overlayRef = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useFocusTrap(box, true);
   // On a phone (AASC-20) the editor takes the screen like the item editor does,
   // with native time pickers and 44px controls.
   const isMobile = useIsMobile();
@@ -77,7 +80,7 @@ export default function LoopExcludeWindowsModal({
       className={`${styles.chainModalOverlay}${isMobile ? ` ${styles.chainModalPhone} ${dress.dress}` : ''}`}
       onClick={handleOverlayClick}
     >
-      <div className={styles.chainModalPanel} role="dialog" aria-modal="true" aria-label="Session quiet hours">
+      <div ref={box} tabIndex={-1} className={styles.chainModalPanel} role="dialog" aria-modal="true" aria-label="Session quiet hours">
         <div className={styles.chainModalHeader}>
           <h3>Session quiet hours</h3>
           <button className={styles.chainCloseBtn} onClick={onClose} aria-label="Close">✕</button>

@@ -492,6 +492,23 @@ describe('importSnapshot', () => {
     expect(headers && headers['Content-Type']).toBe('application/json');
   });
 
+  // Jan 2 2027: it went on anyway, emptying the screen and the rooms and starting every session a second time.
+  it.each([
+    ['gives no answer', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['answers with an error', () => Promise.resolve(new Response('{}', { status: 500 }))],
+  ])('changes nothing when the server %s to closing the open sessions', async (_what, answer) => {
+    const { calls } = setupFetchMock({ '/api/terminals': () => mockResponse({ ok: true, terminalId: 'new-1' }) });
+    const mocked = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => (url.includes('/clear-all') ? answer() : mocked(url, init))));
+    const open = new Map([['a', { sessionId: 'a', title: 'a' } as never]]);
+    useSessionStore.getState().setSessions(open);
+    useRoomStore.setState({ rooms: [{ id: 'r', name: 'Mine', sessionIds: ['a'] } as never] });
+    await expect(importSnapshot({ version: 1, exportedAt: 1, sessions: [makeSnap()], rooms: [] }, { onSessionCreated: () => {}, onComplete: () => {} })).rejects.toThrow();
+    expect([...useSessionStore.getState().sessions.keys()]).toEqual(['a']);
+    expect(useRoomStore.getState().rooms).toHaveLength(1);
+    expect(calls.some((c) => c.url.includes('/api/terminals'))).toBe(false);
+  });
+
   // ---- RC-14 (Fix 3) — term-* sessions with shell metacharacters --------
   it('rewrites term-* command with shell metacharacters via startupCommand', async () => {
     let capturedTerminalBody: Record<string, unknown> | undefined;

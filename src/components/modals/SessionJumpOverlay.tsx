@@ -18,6 +18,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useUiStore } from '@/stores/uiStore';
 import { useSessionStore } from '@/stores/sessionStore';
+import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { numberedSessions } from '@/lib/sessionSort';
 import { resolveJumpInput, jumpToSessionNumber } from '@/lib/sessionJump';
 import { statusColor, statusOrCompacting } from '@/lib/sessionStatusStyle';
@@ -154,7 +155,7 @@ function JumpBox() {
                 style={{ background: statusColor(statusOrCompacting(target)) }}
                 aria-hidden="true"
               />
-              <span className={styles.title}>{target.title || target.projectName || target.sessionId.slice(0, 8)}</span>
+              <span className={styles.title}>{sessionDisplayTitle(target)}</span>
               {target.projectName && target.projectName !== target.title && (
                 <span className={styles.project}>{target.projectName}</span>
               )}

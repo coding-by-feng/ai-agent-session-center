@@ -154,6 +154,11 @@ describe('the tools at work', () => {
     const { ctx } = makeCtx({ central: self, sessions: sessions() });
     const listed = await dataOf<{ sessions: { id: string }[] }>('session_list', {}, ctx);
     expect(listed.sessions.map((s) => s.id).sort()).toEqual(['s1', 's2']);
+    // Jan 2 2027: it said "2 sessions in your scope", and every call on the second one was refused as outside it.
+    const { summary } = await run('session_list', {}, ctx);
+    expect(summary).toMatch(/^2 sessions in this AASC: /);
+    expect(summary).not.toContain('in your scope');
+    expect(summary).toContain('scope_get');
     expect((await runRefused('session_get', { id: 's2' }, ctx)).code).toBe('NOT_IN_SCOPE');
     expect((await run('session_get', { id: 's1' }, ctx)).summary).toBeTruthy();
   });
